@@ -8,6 +8,7 @@ import { getUrlForNode } from '@/core/services/urlUtils.service';
 import { getRelativePath } from '@/core/services/relativePaths.service';
 import { isAbsoluteOrSpecialImageUrl, isExternalOrDataImageUrl } from './images';
 import { remarkSparktypeCards } from './cardDirectives';
+import './cardHandlers/callout';
 import type {
     CollectionDirectiveAttributes,
     HastElementNode,

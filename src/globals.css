@@ -345,3 +345,114 @@
     background-color: var(--primary);
   }
 }
+
+/* callout card */
+@layer components {
+  .callout-card {
+    @apply flex items-start gap-3 rounded-lg px-4 py-3;
+    background-color: var(--callout-editor-bg, #f3f4f6);
+    color: var(--callout-editor-fg, inherit);
+  }
+
+  .callout-card--white {
+    --callout-editor-bg: #ffffff;
+    --callout-editor-fg: #1f2937;
+    @apply border border-border;
+  }
+
+  .callout-card--grey {
+    --callout-editor-bg: #f3f4f6;
+    --callout-editor-fg: #1f2937;
+  }
+
+  .callout-card--blue {
+    --callout-editor-bg: #e8f1fd;
+    --callout-editor-fg: #123a63;
+  }
+
+  .callout-card--green {
+    --callout-editor-bg: #e9f7ef;
+    --callout-editor-fg: #14532d;
+  }
+
+  .callout-card--yellow {
+    --callout-editor-bg: #fef7dd;
+    --callout-editor-fg: #664d03;
+  }
+
+  .callout-card--red {
+    --callout-editor-bg: #fdecec;
+    --callout-editor-fg: #7f1d1d;
+  }
+
+  .callout-card--pink {
+    --callout-editor-bg: #fdeef5;
+    --callout-editor-fg: #831843;
+  }
+
+  .callout-card--purple {
+    --callout-editor-bg: #f3edfd;
+    --callout-editor-fg: #4c1d95;
+  }
+
+  .callout-card--accent {
+    --callout-editor-bg: color-mix(in srgb, var(--primary) 12%, #ffffff);
+    --callout-editor-fg: color-mix(in srgb, var(--primary) 80%, #000000);
+  }
+
+  .callout-card__emoji-button {
+    @apply flex h-7 min-w-7 items-center justify-center rounded text-base leading-none hover:bg-black/5;
+  }
+
+  .callout-emoji-picker {
+    @apply w-64 p-2;
+  }
+
+  .callout-emoji-picker__grid {
+    @apply grid grid-cols-6 gap-1;
+  }
+
+  .callout-emoji-picker__option {
+    @apply flex h-8 w-8 items-center justify-center rounded text-base leading-none hover:bg-accent;
+  }
+
+  .callout-emoji-picker__option--none {
+    @apply col-span-6 w-full text-xs;
+  }
+
+  .callout-swatch--white {
+    background-color: #ffffff;
+  }
+
+  .callout-swatch--grey {
+    background-color: #d1d5db;
+  }
+
+  .callout-swatch--blue {
+    background-color: #b6d4f5;
+  }
+
+  .callout-swatch--green {
+    background-color: #b7e4c7;
+  }
+
+  .callout-swatch--yellow {
+    background-color: #f7e08a;
+  }
+
+  .callout-swatch--red {
+    background-color: #f5b5b5;
+  }
+
+  .callout-swatch--pink {
+    background-color: #f6bcd6;
+  }
+
+  .callout-swatch--purple {
+    background-color: #d6c6f5;
+  }
+
+  .callout-swatch--accent {
+    background-color: color-mix(in srgb, var(--primary) 45%, #ffffff);
+  }
+}

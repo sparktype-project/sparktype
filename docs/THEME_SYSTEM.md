@@ -907,3 +907,32 @@ The Sparktype theme system provides a flexible, template-based approach to stati
 6. **Exported sites** are fully portable with source files included
 
 The system's architecture tightly couples layouts to themes, meaning when users switch themes they also switch to that theme's collection of layouts. This ensures visual consistency and allows theme authors to provide purpose-built layouts that match their theme's design system.
+
+## Card: callout
+
+A highlighted note with an optional emoji and one paragraph of inline text. Stored as a
+`remark-directive` container:
+
+```markdown
+:::callout{color="blue" emoji="💡"}
+Body text, inline markdown only.
+:::
+```
+
+Both attributes are optional. `color` defaults to `green` and is omitted when default. `emoji`
+defaults to 💡 and is omitted when default; `emoji="none"` stores "no emoji". Themes must not
+be given hex values in content: the colour is a named token, and the theme maps it to CSS.
+
+Class contract (no inline `style` is emitted):
+
+| Class | Meaning |
+|-------|---------|
+| `.sparktype-callout` | The coloured box. |
+| `.sparktype-callout--white`, `--grey`, `--blue`, `--green`, `--yellow`, `--red`, `--pink`, `--purple`, `--accent` | Background token for the box. |
+| `.sparktype-callout__emoji` | The optional emoji, a decorative `span`. |
+| `.sparktype-callout__body` | Wrapper around the callout's paragraph. |
+
+The theme sets three variables per colour: `--sparktype-callout-<colour>-bg`,
+`--sparktype-callout-<colour>-fg` and `--sparktype-callout-<colour>-border`. The built-in
+themes define light-mode defaults for all nine; a theme can restyle any of them without
+touching content. With no CSS at all the callout is still a readable block of text.

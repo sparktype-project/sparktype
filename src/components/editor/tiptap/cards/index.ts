@@ -1,5 +1,7 @@
 import type { Extension } from '@tiptap/core';
+import { Callout } from './Callout';
 
+export { Callout } from './Callout';
 export { CardView } from './CardView';
 export type { CardViewProps } from './CardView';
 export { CardToolbar, CardToolbarButton, CardToolbarSeparator } from './CardToolbar';
@@ -22,5 +24,5 @@ export function getCardExtensions(
   opts: { siteId?: string; collections?: Array<{ id: string; name: string }> } = {},
 ): Extension[] {
   void opts;
-  return [];
+  return [Callout];
 }

@@ -8,6 +8,7 @@ import rehypeStringify from 'rehype-stringify';
 import { useMemo } from 'react';
 import DOMPurify from 'dompurify';
 import { remarkSparktypeCards } from '@/core/services/renderer/cardDirectives';
+import '@/core/services/renderer/cardHandlers/callout';
 
 interface MarkdownRendererProps {
   markdown: string;

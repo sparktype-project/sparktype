@@ -10,6 +10,7 @@ import {
   Library,
   List,
   ListOrdered,
+  MessageSquareQuote,
   Minus,
   Pilcrow,
   Quote,
@@ -408,3 +409,20 @@ export function groupCards(cardList: CardDefinition[]): CardGroupSection[] {
     items: cardList.filter((card) => card.group === group),
   })).filter((section) => section.items.length > 0);
 }
+
+registerCard({
+  id: 'callout',
+  title: 'Callout',
+  description: 'Highlighted note with an emoji',
+  group: 'cards',
+  keywords: ['callout', 'note', 'tip', 'warning', 'info', 'aside', 'banner'],
+  icon: icon(MessageSquareQuote),
+  insert: ({ editor, range }) => {
+    editor
+      .chain()
+      .focus()
+      .deleteRange(range)
+      .insertContent({ type: 'callout', content: [{ type: 'paragraph' }] })
+      .run();
+  },
+});
