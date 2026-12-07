@@ -24,7 +24,7 @@ import CharacterCount from '@tiptap/extension-character-count';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import FileHandler from '@tiptap/extension-file-handler';
 import { common, createLowlight } from 'lowlight';
-import { Columns3, Image as ImageIcon, Library, Link2, Quote, Video } from 'lucide-react';
+import { Link2, Quote } from 'lucide-react';
 import { Button } from '@/core/components/ui/button';
 import {
   Dialog,
@@ -42,7 +42,8 @@ import type { ImageRef, VideoRef } from '@/core/types';
 import { CollectionView } from './extensions/CollectionView';
 import { Column, ColumnGroup } from './extensions/Columns';
 import { MediaEmbed } from './extensions/MediaEmbed';
-import { SlashCommands, type SlashCommandItem } from './extensions/SlashCommands';
+import { getCards, type CardDefinition } from './cards/cardRegistry';
+import { SlashCommands } from './extensions/SlashCommands';
 import { SparktypeImage } from './extensions/SparktypeImage';
 import { SparktypeVideo } from './extensions/SparktypeVideo';
 import { MEDIA_TYPES, NODE_NAMES } from './constants';
@@ -61,7 +62,6 @@ import {
 } from './videoInsert';
 import { PasteMarkdown } from './paste';
 import {
-  DEFAULT_COLLECTION_VIEW_ATTRS,
   getEmbedProvider,
   getEmbedSrc,
   isDirectVideoUrl,
@@ -96,10 +96,14 @@ export interface EditorExtensionOptions {
   placeholder?: string;
   siteId?: string;
   collections?: CollectionDefinition[];
-  slashItems?: SlashCommandItem[];
+  cards?: CardDefinition[];
   supportsFilePickerVideoUpload?: boolean;
   onPasteFiles?: (files: File[]) => void;
   onDropFiles?: (files: File[]) => void;
+  onRequestImageUpload?: () => void;
+  onOpenImageUrlDialog?: () => void;
+  onRequestVideoUpload?: () => void;
+  onOpenVideoUrlDialog?: () => void;
 }
 
 /**
@@ -113,10 +117,14 @@ export function getEditorExtensions(options: EditorExtensionOptions = {}): Exten
     placeholder,
     siteId,
     collections = [],
-    slashItems = [],
+    cards = getCards(),
     supportsFilePickerVideoUpload = false,
     onPasteFiles,
     onDropFiles,
+    onRequestImageUpload,
+    onOpenImageUrlDialog,
+    onRequestVideoUpload,
+    onOpenVideoUrlDialog,
   } = options;
 
   return [
@@ -163,7 +171,11 @@ export function getEditorExtensions(options: EditorExtensionOptions = {}): Exten
     }),
     PasteMarkdown,
     SlashCommands.configure({
-      items: slashItems,
+      items: cards,
+      onRequestImageUpload,
+      onOpenImageUrlDialog,
+      onRequestVideoUpload,
+      onOpenVideoUrlDialog,
     }),
     SparktypeImage.configure({
       siteId,
@@ -350,25 +362,6 @@ export const TipTapEditor = forwardRef<TipTapEditorRef, TipTapEditorProps>(
       mediaType: MEDIA_TYPES.video,
     });
 
-    const createCollectionViewContent = useCallback(
-      () => ({
-        type: NODE_NAMES.collectionView,
-        attrs: DEFAULT_COLLECTION_VIEW_ATTRS,
-      }),
-      [],
-    );
-
-    const createThreeColumnContent = useCallback(
-      () => ({
-        type: NODE_NAMES.columnGroup,
-        content: Array.from({ length: 3 }, () => ({
-          type: NODE_NAMES.column,
-          content: [{ type: 'paragraph' }],
-        })),
-      }),
-      [],
-    );
-
     const handleFileInsert = useCallback(async (files: File[]) => {
       const currentEditor = liveEditorRef.current;
       if (!currentEditor || !siteId || files.length === 0) {
@@ -474,85 +467,12 @@ export const TipTapEditor = forwardRef<TipTapEditorRef, TipTapEditorProps>(
       supportsFilePickerVideoUpload,
     ]);
 
-    const slashItems = useMemo<SlashCommandItem[]>(
-      () => {
-        const items: SlashCommandItem[] = [
-          {
-          title: 'Collection View',
-          keywords: ['collection', 'posts', 'listing'],
-          icon: <Library className="h-4 w-4" />,
-          command: ({ editor, range }) => {
-            editor
-              .chain()
-              .focus()
-              .deleteRange(range)
-              .insertContent(createCollectionViewContent())
-              .run();
-          },
-        },
-        {
-          title: '3 Columns',
-          keywords: ['columns', 'layout'],
-          icon: <Columns3 className="h-4 w-4" />,
-          command: ({ editor, range }) => {
-            editor
-              .chain()
-              .focus()
-              .deleteRange(range)
-              .insertContent(createThreeColumnContent())
-              .run();
-          },
-        },
-          {
-          title: 'Upload Image',
-          keywords: ['image', 'photo', 'upload'],
-          icon: <ImageIcon className="h-4 w-4" />,
-          command: ({ editor, range }) => {
-            editor.chain().focus().deleteRange(range).run();
-            void handleImageInsertRequest();
-          },
-        },
-          {
-          title: 'Image by URL',
-          keywords: ['image', 'photo', 'url'],
-          icon: <ImageIcon className="h-4 w-4" />,
-          command: ({ editor, range }) => {
-            editor.chain().focus().deleteRange(range).run();
-            setUrlDialogMode('image');
-          },
-        },
-          {
-          title: 'Video by URL',
-          keywords: ['video', 'url', 'embed'],
-          icon: <Video className="h-4 w-4" />,
-          command: ({ editor, range }) => {
-            editor.chain().focus().deleteRange(range).run();
-            setUrlDialogMode('video');
-          },
-          },
-        ];
-
-        if (supportsVideoUpload) {
-          items.splice(4, 0, {
-            title: 'Upload Video',
-            keywords: ['video', 'upload'],
-            icon: <Video className="h-4 w-4" />,
-            command: ({ editor, range }) => {
-              editor.chain().focus().deleteRange(range).run();
-              void handleVideoInsertRequest();
-            },
-          });
-        }
-
-        return items;
-      },
-      [
-        createCollectionViewContent,
-        createThreeColumnContent,
-        handleImageInsertRequest,
-        handleVideoInsertRequest,
-        supportsVideoUpload,
-      ],
+    const cards = useMemo<CardDefinition[]>(
+      () =>
+        getCards().filter(
+          (card) => card.id !== 'video-upload' || supportsVideoUpload,
+        ),
+      [supportsVideoUpload],
     );
 
     const extensions = useMemo(
@@ -560,7 +480,7 @@ export const TipTapEditor = forwardRef<TipTapEditorRef, TipTapEditorProps>(
         placeholder,
         siteId,
         collections,
-        slashItems,
+        cards,
         supportsFilePickerVideoUpload,
         onPasteFiles: (files) => {
           void handleFileInsert(files);
@@ -568,8 +488,25 @@ export const TipTapEditor = forwardRef<TipTapEditorRef, TipTapEditorProps>(
         onDropFiles: (files) => {
           void handleFileInsert(files);
         },
+        onRequestImageUpload: () => {
+          void handleImageInsertRequest();
+        },
+        onOpenImageUrlDialog: () => setUrlDialogMode('image'),
+        onRequestVideoUpload: () => {
+          void handleVideoInsertRequest();
+        },
+        onOpenVideoUrlDialog: () => setUrlDialogMode('video'),
       }),
-      [collections, handleFileInsert, placeholder, siteId, slashItems, supportsFilePickerVideoUpload],
+      [
+        cards,
+        collections,
+        handleFileInsert,
+        handleImageInsertRequest,
+        handleVideoInsertRequest,
+        placeholder,
+        siteId,
+        supportsFilePickerVideoUpload,
+      ],
     );
 
     const editor = useEditor({

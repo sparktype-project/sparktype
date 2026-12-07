@@ -1,260 +1,73 @@
-import { forwardRef, useEffect, useImperativeHandle, useState } from 'react';
 import { Extension, type Editor, type Range } from '@tiptap/core';
 import Suggestion, {
   type SuggestionKeyDownProps,
-  type SuggestionOptions,
+  type SuggestionProps,
 } from '@tiptap/suggestion';
 import { ReactRenderer } from '@tiptap/react';
 import {
-  Code2,
-  Columns3,
-  Heading1,
-  Heading2,
-  Heading3,
-  Image as ImageIcon,
-  Library,
-  List,
-  ListOrdered,
-  Minus,
-  Pilcrow,
-  Quote,
-  Table2,
-  Video,
-} from 'lucide-react';
+  filterCards,
+  getCards,
+  groupCards,
+  parseSlashQuery,
+  type CardDefinition,
+} from '../cards/cardRegistry';
+import { SlashMenu, type SlashMenuProps, type SlashMenuRef } from '../menus/SlashMenu';
 import {
   SLASH_MENU_CHROME_HEIGHT,
   getSlashMenuAnchorRect,
   getSlashMenuPosition,
 } from './slashMenuPosition';
 
-type SlashCommandHandler = (props: { editor: Editor; range: Range }) => void;
-
-export interface SlashCommandItem {
-  title: string;
-  keywords: string[];
-  icon: React.ReactNode;
-  command: SlashCommandHandler;
+export interface SlashCommandSelection {
+  item: CardDefinition;
+  query: string;
 }
 
 export interface SlashCommandsOptions {
-  items: SlashCommandItem[];
+  /** Cards offered by the menu. Defaults to the registry. */
+  items?: CardDefinition[];
+  onRequestImageUpload?: () => void;
+  onOpenImageUrlDialog?: () => void;
+  onRequestVideoUpload?: () => void;
+  onOpenVideoUrlDialog?: () => void;
 }
 
-type SlashMenuProps = {
-  items: SlashCommandItem[];
-  command: (item: SlashCommandItem) => void;
-  listMaxHeight?: number;
-};
+type SuggestionRendererProps = SuggestionProps<CardDefinition, SlashCommandSelection>;
 
-type SlashMenuRef = {
-  onKeyDown: (props: SuggestionKeyDownProps) => boolean;
-};
+/**
+ * Run a selected card. A typed parameter (`/image https://...`) reaches the
+ * card only when the card accepts one.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function runSlashCard(
+  card: CardDefinition,
+  { editor, range, query }: { editor: Editor; range: Range; query: string },
+): void {
+  const { param } = parseSlashQuery(query);
 
-const DEFAULT_ITEMS: SlashCommandItem[] = [
-  {
-    title: 'Text',
-    keywords: ['paragraph', 'text'],
-    icon: <Pilcrow className="h-4 w-4" />,
-    command: ({ editor, range }) => {
-      editor.chain().focus().deleteRange(range).setParagraph().run();
-    },
-  },
-  {
-    title: 'Heading 1',
-    keywords: ['h1', 'title', 'heading'],
-    icon: <Heading1 className="h-4 w-4" />,
-    command: ({ editor, range }) => {
-      editor.chain().focus().deleteRange(range).setHeading({ level: 1 }).run();
-    },
-  },
-  {
-    title: 'Heading 2',
-    keywords: ['h2', 'subtitle', 'heading'],
-    icon: <Heading2 className="h-4 w-4" />,
-    command: ({ editor, range }) => {
-      editor.chain().focus().deleteRange(range).setHeading({ level: 2 }).run();
-    },
-  },
-  {
-    title: 'Heading 3',
-    keywords: ['h3', 'subheading', 'heading'],
-    icon: <Heading3 className="h-4 w-4" />,
-    command: ({ editor, range }) => {
-      editor.chain().focus().deleteRange(range).setHeading({ level: 3 }).run();
-    },
-  },
-  {
-    title: 'Bulleted List',
-    keywords: ['list', 'bullet', 'ul'],
-    icon: <List className="h-4 w-4" />,
-    command: ({ editor, range }) => {
-      editor.chain().focus().deleteRange(range).toggleBulletList().run();
-    },
-  },
-  {
-    title: 'Numbered List',
-    keywords: ['list', 'ordered', 'ol', 'numbered'],
-    icon: <ListOrdered className="h-4 w-4" />,
-    command: ({ editor, range }) => {
-      editor.chain().focus().deleteRange(range).toggleOrderedList().run();
-    },
-  },
-  {
-    title: 'Blockquote',
-    keywords: ['quote', 'blockquote'],
-    icon: <Quote className="h-4 w-4" />,
-    command: ({ editor, range }) => {
-      editor.chain().focus().deleteRange(range).toggleBlockquote().run();
-    },
-  },
-  {
-    title: 'Code Block',
-    keywords: ['code', 'snippet', 'pre'],
-    icon: <Code2 className="h-4 w-4" />,
-    command: ({ editor, range }) => {
-      editor.chain().focus().deleteRange(range).toggleCodeBlock().run();
-    },
-  },
-  {
-    title: 'Divider',
-    keywords: ['divider', 'hr', 'rule'],
-    icon: <Minus className="h-4 w-4" />,
-    command: ({ editor, range }) => {
-      editor.chain().focus().deleteRange(range).setHorizontalRule().run();
-    },
-  },
-  {
-    title: 'Table',
-    keywords: ['table', 'grid'],
-    icon: <Table2 className="h-4 w-4" />,
-    command: ({ editor, range }) => {
-      editor.chain().focus().deleteRange(range).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
-    },
-  },
-  {
-    title: 'Collection View',
-    keywords: ['collection', 'posts', 'listing'],
-    icon: <Library className="h-4 w-4" />,
-    command: () => {},
-  },
-  {
-    title: '3 Columns',
-    keywords: ['columns', 'layout'],
-    icon: <Columns3 className="h-4 w-4" />,
-    command: () => {},
-  },
-  {
-    title: 'Upload Image',
-    keywords: ['image', 'photo', 'upload'],
-    icon: <ImageIcon className="h-4 w-4" />,
-    command: () => {},
-  },
-  {
-    title: 'Image by URL',
-    keywords: ['image', 'url', 'photo'],
-    icon: <ImageIcon className="h-4 w-4" />,
-    command: () => {},
-  },
-  {
-    title: 'Upload Video',
-    keywords: ['video', 'upload'],
-    icon: <Video className="h-4 w-4" />,
-    command: () => {},
-  },
-  {
-    title: 'Video by URL',
-    keywords: ['video', 'url', 'embed'],
-    icon: <Video className="h-4 w-4" />,
-    command: () => {},
-  },
-];
+  card.insert({
+    editor,
+    range,
+    param: card.acceptsParam ? param : undefined,
+  });
+}
 
-const SlashMenu = forwardRef<SlashMenuRef, SlashMenuProps>(function SlashMenu(
-  { items, command, listMaxHeight },
-  ref,
-) {
-  const [selectedIndex, setSelectedIndex] = useState(0);
-
-  useEffect(() => {
-    setSelectedIndex(0);
-  }, [items]);
-
-  const selectItem = (index: number) => {
-    const item = items[index];
-
-    if (item) {
-      command(item);
-    }
-  };
-
-  useImperativeHandle(ref, () => ({
-    onKeyDown: ({ event }) => {
-      if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        setSelectedIndex((selectedIndex + items.length - 1) % items.length);
-        return true;
-      }
-
-      if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        setSelectedIndex((selectedIndex + 1) % items.length);
-        return true;
-      }
-
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        selectItem(selectedIndex);
-        return true;
-      }
-
-      return false;
-    },
-  }));
-
-  if (items.length === 0) {
-    return (
-      <div className="w-72 rounded-xl border bg-popover p-2 text-sm text-muted-foreground shadow-xl">
-        No results
-      </div>
-    );
-  }
-
-  return (
-    <div className="w-72 overflow-hidden rounded-xl border bg-popover p-2 shadow-xl">
-      <div className="mb-1 px-2 py-1 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
-        Insert
-      </div>
-      <div
-        data-slash-menu-list="true"
-        className="overflow-y-auto"
-        style={listMaxHeight ? { maxHeight: `${listMaxHeight}px` } : undefined}
-      >
-        {items.map((item, index) => (
-          <button
-            key={item.title}
-            type="button"
-            className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm ${
-              index === selectedIndex ? 'bg-accent text-accent-foreground' : 'text-foreground'
-            }`}
-            onMouseDown={(event) => {
-              event.preventDefault();
-              selectItem(index);
-            }}
-          >
-            <span className="text-muted-foreground">{item.icon}</span>
-            <span>{item.title}</span>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-});
-
+/**
+ * True when a no-match query has moved on to a space, which is the signal to
+ * close the menu and let the user keep typing plain text.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function shouldCloseSlashMenu(
+  query: string,
+  cards: CardDefinition[] = getCards(),
+): boolean {
+  return query.endsWith(' ') && filterCards(cards, query).length === 0;
+}
 
 function buildSuggestionRenderer() {
   let component: ReactRenderer<SlashMenuRef, SlashMenuProps> | null = null;
 
-  const updatePosition = (props: Parameters<NonNullable<ReturnType<NonNullable<SuggestionOptions<SlashCommandItem>['render']>>['onStart']>>[0]) => {
+  const updatePosition = (props: SuggestionRendererProps) => {
     const rect = getSlashMenuAnchorRect({
       editor: props.editor,
       range: props.range,
@@ -286,7 +99,8 @@ function buildSuggestionRenderer() {
 
     component.updateProps({
       items: props.items,
-      command: props.command,
+      query: props.query,
+      command: (item: CardDefinition, query: string) => props.command({ item, query }),
       listMaxHeight: position.maxHeight,
     });
     component.element.style.position = 'fixed';
@@ -296,12 +110,13 @@ function buildSuggestionRenderer() {
   };
 
   return {
-    onStart: (props: Parameters<NonNullable<ReturnType<NonNullable<SuggestionOptions<SlashCommandItem>['render']>>['onStart']>>[0]) => {
+    onStart: (props: SuggestionRendererProps) => {
       component = new ReactRenderer(SlashMenu, {
         editor: props.editor,
         props: {
           items: props.items,
-          command: props.command,
+          query: props.query,
+          command: (item: CardDefinition, query: string) => props.command({ item, query }),
           listMaxHeight: 320,
         },
       });
@@ -310,23 +125,11 @@ function buildSuggestionRenderer() {
       updatePosition(props);
     },
 
-    onUpdate: (props: Parameters<NonNullable<ReturnType<NonNullable<SuggestionOptions<SlashCommandItem>['render']>>['onUpdate']>>[0]) => {
-      component?.updateProps({
-        items: props.items,
-        command: props.command,
-      });
+    onUpdate: (props: SuggestionRendererProps) => {
       updatePosition(props);
     },
 
-    onKeyDown: (props: SuggestionKeyDownProps) => {
-      if (props.event.key === 'Escape') {
-        component?.destroy();
-        component = null;
-        return true;
-      }
-
-      return component?.ref?.onKeyDown(props) ?? false;
-    },
+    onKeyDown: (props: SuggestionKeyDownProps) => component?.ref?.onKeyDown(props) ?? false,
 
     onExit: () => {
       component?.destroy();
@@ -338,7 +141,12 @@ function buildSuggestionRenderer() {
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
     slashCommands: {
-      openSlashMenu: () => ReturnType;
+      /** Insert a slash on its own line and open the menu, optionally after a block. */
+      openSlashMenu: (position?: number) => ReturnType;
+      requestImageUpload: () => ReturnType;
+      openImageUrlDialog: () => ReturnType;
+      requestVideoUpload: () => ReturnType;
+      openVideoUrlDialog: () => ReturnType;
     };
   }
 }
@@ -348,52 +156,79 @@ export const SlashCommands = Extension.create<SlashCommandsOptions>({
 
   addOptions() {
     return {
-      items: [],
+      items: getCards(),
+      onRequestImageUpload: undefined,
+      onOpenImageUrlDialog: undefined,
+      onRequestVideoUpload: undefined,
+      onOpenVideoUrlDialog: undefined,
     };
   },
 
   addCommands() {
     return {
       openSlashMenu:
+        (position?: number) =>
+        ({ chain, state }) => {
+          if (typeof position !== 'number') {
+            return chain().focus().insertContent('/').run();
+          }
+
+          const insertAt = Math.min(
+            Math.max(0, position),
+            Math.max(0, state.doc.content.size - 1),
+          );
+          const node = state.doc.nodeAt(insertAt);
+          const after = node ? insertAt + node.nodeSize : state.doc.content.size;
+
+          return chain()
+            .focus()
+            .insertContentAt(after, {
+              type: 'paragraph',
+              content: [{ type: 'text', text: '/' }],
+            })
+            .run();
+        },
+      requestImageUpload:
         () =>
-        ({ commands }) =>
-          commands.insertContent('/'),
+        () => {
+          this.options.onRequestImageUpload?.();
+          return true;
+        },
+      openImageUrlDialog:
+        () =>
+        () => {
+          this.options.onOpenImageUrlDialog?.();
+          return true;
+        },
+      requestVideoUpload:
+        () =>
+        () => {
+          this.options.onRequestVideoUpload?.();
+          return true;
+        },
+      openVideoUrlDialog:
+        () =>
+        () => {
+          this.options.onOpenVideoUrlDialog?.();
+          return true;
+        },
     };
   },
 
   addProseMirrorPlugins() {
+    const cards = this.options.items ?? getCards();
+
     return [
-      Suggestion<SlashCommandItem>({
+      Suggestion<CardDefinition, SlashCommandSelection>({
         editor: this.editor,
         char: '/',
         startOfLine: true,
         allowSpaces: true,
-        items: ({ query }) => {
-          const mergedItems = new Map(
-            DEFAULT_ITEMS.map((item) => [item.title, item]),
-          );
-
-          for (const item of this.options.items) {
-            mergedItems.set(item.title, item);
-          }
-
-          const normalizedQuery = query.trim().toLowerCase();
-
-          return Array.from(mergedItems.values()).filter((item) => {
-            if (!normalizedQuery) {
-              return true;
-            }
-
-            return (
-              item.title.toLowerCase().includes(normalizedQuery) ||
-              item.keywords.some((keyword) =>
-                keyword.toLowerCase().includes(normalizedQuery),
-              )
-            );
-          });
-        },
+        items: ({ query }) =>
+          groupCards(filterCards(cards, query)).flatMap((section) => section.items),
+        shouldShow: ({ query }) => !shouldCloseSlashMenu(query, cards),
         command: ({ editor, range, props }) => {
-          props.command({ editor, range });
+          runSlashCard(props.item, { editor, range, query: props.query });
         },
         render: buildSuggestionRenderer,
       }),
