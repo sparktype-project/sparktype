@@ -11,7 +11,7 @@ Sparktype stays a browser-based static site generator. A separate, optional serv
 - A newsletter with subscribers owned by the service.
 - Later: ActivityPub (and Bluesky via Bridgy Fed).
 
-It is not a host. Sites are still published to Netlify or GitHub. It is offered hosted, and can be self-deployed.
+It is not a host. Sites are still published to Netlify or GitHub. It is offered hosted on Render, and can be self-deployed with the same Node image.
 
 ## 2. Decisions
 
@@ -19,13 +19,14 @@ It is not a host. Sites are still published to Netlify or GitHub. It is offered 
 | --- | --- |
 | Repo | Separate repo, `sparktype-services`. Shared payload and signing types stay small. |
 | Auth | Better Auth, magic link (sent via Resend) plus passkeys. |
-| Database | Neon Postgres hosted, Postgres in Docker for self-host. One SQL dialect. |
-| Compute | Hono. Cloudflare Workers hosted, Node in Docker for self-host. |
-| Queue | Cloudflare Queues hosted, Postgres-backed or in-process queue for self-host. Behind one interface. |
-| File storage | R2 hosted, S3-compatible (MinIO or disk) for self-host. Behind one interface. |
+| Database | Neon Postgres hosted, Postgres in Docker for self-host. One SQL dialect. Plain `pg` pool. |
+| Compute | Hono on Node, one Docker image. Render hosted, any Docker host for self-host. Cloudflare Workers is dropped (deployed CPU measurement: auth routes took 10 to 70 ms CPU, over the 10 ms free limit). |
+| Queue | Postgres-backed job queue, run by the same Node process. No external queue service. |
+| File storage | Cloudflare R2 hosted via its S3-compatible API, any S3-compatible store (MinIO or disk) for self-host. Behind one small interface. |
+| Keep-warm | A Cloudflare Worker on a cron trigger pings the Render health endpoint about every 10 minutes, so a free Render instance does not sleep. Not needed on a paid always-on instance. |
 | Store model | Content-addressed files plus versioned manifests. Keep the last N manifests. Stale pushes are rejected. |
-| Uploads | Browser uploads directly to R2 with presigned URLs. Workers never handle file bodies. |
-| Deploy | Server-side, chunked through the queue. GitHub via a GitHub App, Netlify via OAuth. |
+| Uploads | Browser uploads directly to R2 with presigned URLs. The Node service never handles file bodies. |
+| Deploy | Server-side background jobs. GitHub via a GitHub App, Netlify via OAuth. |
 | Newsletter | Service owns subscribers. Pluggable sender, Resend first. For now each user connects their own Resend account with a verified custom domain. |
 | Newsletter trigger | On deploy, for posts flagged "send as email". Per-post toggle with a site default. Idempotency key per issue. |
 | Build order | 1. Core. 2. Newsletter. 3. ActivityPub and Bluesky. |
@@ -35,8 +36,9 @@ It is not a host. Sites are still published to Netlify or GitHub. It is offered 
 - Value of N for retained manifests.
 - Whether self-host offers a personal-access-token fallback for GitHub and Netlify.
 - Testing approach (proposal: unit tests plus a local integration suite run against both runtimes).
-- Better Auth on Workers: Spike A says GO with Docker Postgres (magic link, passkeys, Node parity). The Neon serverless driver also passed on workerd (magic link, passkeys, 500-entry manifest) against a throwaway Neon project, since deleted; auth requests took roughly 200 to 650 ms each from here, so measure latency from a deployed Worker. Deployed CPU measurement (2026-12-07): auth requests took roughly 10 to 70 ms CPU, so the 10 ms free-tier limit does not hold for auth routes. Plan for Workers Paid, or test Neon HTTP mode or Hyperdrive to cut CPU. Still open: the cross-origin strategy (bearer tokens are the proven option; cookies need `SameSite=None; Secure`). Postgres client must be created per request on workers; Hyperdrive was suggested for pooling but not verified here.
+- Better Auth: Spike A says GO (magic link, passkeys, Node parity, Neon). Workers is dropped after the deployed CPU measurement (2026-12-07: auth requests 10 to 70 ms CPU). Still open: the cross-origin strategy (bearer tokens are the proven option; cookies need `SameSite=None; Secure`).
 - Resend connection method: OAuth or API key. Resend does offer OAuth (see 7.5). Needs a spike before choosing: does `emails:send` cover `POST /emails/batch`, can a `full_access` token create webhooks, and how is a client registered and approved.
+- Render free-instance behavior (sleep, restarts on deploy, hours) and whether the keep-warm ping is acceptable under Render's terms. Verify.
 - Neon free-plan suspension behavior when compute hours run out. Sources disagreed.
 
 ## 4. Architecture
@@ -45,30 +47,34 @@ It is not a host. Sites are still published to Netlify or GitHub. It is offered 
 Browser (Sparktype)
   |  session cookie (Better Auth)
   v
-Hono app (Workers or Node)
+Hono app on Node (Render / Docker)
   |-- Postgres (Neon / Docker): accounts, sites, manifest pointers, subscribers, issues, deliveries
   |-- Object store (R2 / S3): content blobs, manifests, built output
-  |-- Queue (Cloudflare Queues / local): deploy chunks, email batches
+  |-- Job queue (Postgres-backed, same process): deploy jobs, email batches
   |-- External: GitHub App, Netlify OAuth, Resend
 ```
 
 Rules:
 
 - Every table that holds tenant data carries `site_id`, and every query is scoped by it. Postgres row-level security is a second layer.
-- Workers do routing and metadata only. File bodies go browser to R2 directly.
-- Anything that talks to Netlify or GitHub, or sends email, runs as chunked queue jobs, not inside a request.
-- Runtime differences live in two adapters: queue and object storage. Keep both thin from the start.
+- The service does routing and metadata only. File bodies go browser to R2 directly.
+- Anything that talks to Netlify or GitHub, or sends email, runs as a background job, not inside a request. Jobs live in Postgres, so they survive restarts and retry.
+- One runtime (Node). The only adapter is object storage (R2 or any S3-compatible store). Keep it thin.
+- The service must tolerate restarts and a cold start: no in-memory state that matters, jobs resumed from Postgres on boot.
+- A Cloudflare Worker (cron, about every 10 minutes) calls the health endpoint to keep a free Render instance awake. It holds no data and no secrets.
 
 ## 5. Free-tier fit (as of this research)
 
 | Service | Free allowance | Our usage |
 | --- | --- | --- |
-| Workers | 100k requests/day, 10 ms CPU, 50 subrequests per request | Routing and JSON only. Chunk deploys. |
-| Queues | 10k operations/day, 24 h retention | Newsletter of 10k subscribers is roughly 100 messages. |
+| Render web service | Free instance, about 750 instance-hours/month, 512 MB RAM, sleeps after about 15 minutes without traffic | One always-on instance fits the hours. The keep-warm ping stops it sleeping. |
+| Cloudflare Worker (keep-warm) | 100k requests/day, cron triggers | About 144 pings a day. |
 | R2 | 10 GB, 1M writes/month, 10M reads/month, free egress | Content-addressed, so syncs upload changed files only. |
 | Neon | 1 GB per project, 100 CU-hours/month | Metadata only. Manifests live in R2, Postgres holds pointers. |
 
-Self-deployers each get their own allowance and fit comfortably. A shared hosted service should plan to move to paid plans once it has real users. Re-verify these figures before relying on them.
+Caveats: a free Render instance still restarts on every deploy, and is a single instance, so expect short outages. The keep-warm ping is a workaround for the free tier. Check Render's terms and current limits before relying on it, and move to a paid always-on instance once there are real users, at which point the Worker can be removed.
+
+Self-deployers each run the Docker image on their own host. A shared hosted service should plan to move to paid plans once it has real users. Re-verify these figures before relying on them.
 
 ## 6. Core
 
@@ -93,7 +99,7 @@ Self-deployers each get their own allowance and fit comfortably. A shared hosted
 ### 6.3 Deploy
 
 - Deploy takes a manifest revision and a target (Netlify or GitHub).
-- It runs as queued chunks because of the per-request subrequest limit.
+- It runs as background jobs, split into resumable steps so a restart does not lose progress.
 - GitHub: GitHub App. The user installs it on chosen repos. The service mints short-lived installation tokens on demand, so only the installation ID is stored per user, plus one app private key.
 - Netlify: OAuth. A per-user token is stored encrypted at rest. Netlify's OAuth details are not yet verified.
 - Disconnecting deletes stored tokens.
@@ -127,7 +133,7 @@ Self-deployers each get their own allowance and fit comfortably. A shared hosted
 - Sender interface: `sendBatch(messages, idempotencyKey)`.
 - Resend adapter: batches of up to 100 per request. Validation is all-or-nothing per request (one invalid email fails the request), so addresses are validated first. Delivery is otherwise independent per email, and response entry `i` maps to request email `i`. Resend's default limit is 10 requests/second per team. One message per recipient so each carries its own unsubscribe token.
 - Idempotency key: `issue/<issueId>/batch/<n>`.
-- Failed jobs retry within the 24-hour queue retention window.
+- Failed jobs retry with backoff, and are marked failed after a fixed number of attempts.
 - Bounced, complained and unsubscribed addresses are skipped.
 - HTML is rendered in the browser at build time from the Handlebars theme. The service does not re-render content.
 
@@ -179,8 +185,8 @@ Sketch only, not designed in detail.
 
 1. Create `sparktype-services` repo: Hono, TypeScript, lint, CI, Docker image, wrangler config.
 2. Postgres schema and migrations for accounts, sites, manifests.
-3. Prototype Better Auth on Workers with Neon (magic link and passkeys). Go or no-go gate.
-4. Queue and object-storage adapters with a Workers implementation and a Node implementation.
+3. Better Auth on Node with Neon (magic link and passkeys). Spike A passed on Node.
+4. Postgres-backed job queue, and the object-storage adapter (R2 via S3 API, MinIO for local).
 5. Store: push, pull, presigned upload, retained manifests, garbage collection.
 6. Sparktype client: sign-in, connect site, push and pull.
 7. Deploy: GitHub App flow, then Netlify OAuth flow, chunked jobs.
