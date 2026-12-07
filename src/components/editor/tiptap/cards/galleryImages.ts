@@ -100,11 +100,55 @@ export function appendGalleryImages(
   };
 }
 
+export interface GalleryInsertPlan {
+  /** How many incoming images fit and will be previewed and uploaded. */
+  acceptedCount: number;
+  /** How many incoming images must be dropped. */
+  dropped: number;
+}
+
+/** Decide how many incoming images fit, given how many the gallery already holds. */
+export function planGalleryInsert(currentCount: number, incomingCount: number): GalleryInsertPlan {
+  const current = Number.isFinite(currentCount) ? Math.max(0, Math.floor(currentCount)) : 0;
+  const incoming = Number.isFinite(incomingCount) ? Math.max(0, Math.floor(incomingCount)) : 0;
+  const room = Math.max(0, GALLERY_MAX_IMAGES - current);
+  const acceptedCount = Math.min(room, incoming);
+
+  return { acceptedCount, dropped: incoming - acceptedCount };
+}
+
+/** Move one image to another position, leaving the input untouched on invalid moves. */
+export function moveGalleryImage(
+  images: GalleryImage[],
+  from: number,
+  to: number,
+): GalleryImage[] {
+  if (
+    from === to ||
+    !Number.isInteger(from) ||
+    !Number.isInteger(to) ||
+    from < 0 ||
+    to < 0 ||
+    from >= images.length ||
+    to >= images.length
+  ) {
+    return images;
+  }
+
+  const next = [...images];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+
+  return next;
+}
+
 /** Message shown inside the card when an insert is capped. */
 export function galleryOverflowMessage(dropped: number): string {
-  const noun = dropped === 1 ? 'image' : 'images';
+  if (dropped === 1) {
+    return `A gallery holds up to ${GALLERY_MAX_IMAGES} images. 1 image was not added.`;
+  }
 
-  return `A gallery holds up to ${GALLERY_MAX_IMAGES} images. ${dropped} ${noun} were not added.`;
+  return `A gallery holds up to ${GALLERY_MAX_IMAGES} images. ${dropped} images were not added.`;
 }
 
 interface JsonNode {

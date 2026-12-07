@@ -24,7 +24,9 @@ import {
   captionFromContent,
   galleryOverflowMessage,
   imagesFromContent,
+  moveGalleryImage,
   normalizeGalleryImages,
+  planGalleryInsert,
   serializeGallery,
   type GalleryAttrs,
   type GalleryImage,
@@ -161,14 +163,13 @@ export function GalleryNode(props: ReactNodeViewProps<HTMLDivElement>) {
         return;
       }
 
-      const previews = imageFiles
-        .slice(0, Math.max(0, GALLERY_MAX_IMAGES - images.length))
-        .map((file) => {
-          const url = URL.createObjectURL(file);
-          objectUrlsRef.current.add(url);
+      const plan = planGalleryInsert(images.length, imageFiles.length);
+      const previews = imageFiles.slice(0, plan.acceptedCount).map((file) => {
+        const url = URL.createObjectURL(file);
+        objectUrlsRef.current.add(url);
 
-          return { file, url };
-        });
+        return { file, url };
+      });
 
       const previewImages: GalleryImage[] = previews.map((preview) => ({
         src: preview.url,
@@ -177,8 +178,9 @@ export function GalleryNode(props: ReactNodeViewProps<HTMLDivElement>) {
         imageRef: null,
       }));
       const appended = appendGalleryImages(images, previewImages);
+      const dropped = plan.dropped + appended.dropped;
 
-      setError(appended.dropped > 0 ? galleryOverflowMessage(appended.dropped) : null);
+      setError(dropped > 0 ? galleryOverflowMessage(dropped) : null);
 
       let working = appended.images;
       commitImages(working);
@@ -247,20 +249,17 @@ export function GalleryNode(props: ReactNodeViewProps<HTMLDivElement>) {
 
   const moveImage = useCallback(
     (from: number, to: number) => {
-      if (from === to || from < 0 || to < 0 || from >= images.length || to >= images.length) {
-        return;
-      }
+      const next = moveGalleryImage(images, from, to);
 
-      const next = [...images];
-      const [moved] = next.splice(from, 1);
-      next.splice(to, 0, moved);
-      commitImages(next);
+      if (next !== images) {
+        commitImages(next);
+      }
     },
     [commitImages, images],
   );
 
   const handleDrop = useCallback(
-    (event: DragEvent<HTMLElement>) => {
+    (event: DragEvent<HTMLElement>, targetIndex?: number) => {
       event.preventDefault();
       setDragOver(false);
 
@@ -272,12 +271,14 @@ export function GalleryNode(props: ReactNodeViewProps<HTMLDivElement>) {
       const from = dragIndexRef.current;
       dragIndexRef.current = null;
 
-      if (from !== null) {
-        const to = Number(event.dataTransfer.getData('text/plain'));
+      if (from === null) {
+        return;
+      }
 
-        if (Number.isInteger(to)) {
-          moveImage(from, to);
-        }
+      const to = targetIndex ?? Number(event.dataTransfer.getData('text/plain'));
+
+      if (Number.isInteger(to)) {
+        moveImage(from, to);
       }
     },
     [addFiles, moveImage],
@@ -385,7 +386,7 @@ export function GalleryNode(props: ReactNodeViewProps<HTMLDivElement>) {
                         onDragOver={(event) => event.preventDefault()}
                         onDrop={(event) => {
                           event.stopPropagation();
-                          handleDrop(event);
+                          handleDrop(event, index);
                         }}
                       >
                         <span className="gallery-card__grip" aria-hidden="true">

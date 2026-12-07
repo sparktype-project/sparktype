@@ -20,6 +20,8 @@ import { Gallery } from '../Gallery';
 import {
   appendGalleryImages,
   galleryOverflowMessage,
+  moveGalleryImage,
+  planGalleryInsert,
   serializeGallery,
   type GalleryImage,
 } from '../galleryImages';
@@ -176,6 +178,44 @@ describe('gallery card markdown', () => {
     expect(result.dropped).toBe(1);
     expect(galleryOverflowMessage(result.dropped)).toContain('9');
     expect(galleryOverflowMessage(2)).toContain('2');
+    expect(galleryOverflowMessage(1)).toBe('A gallery holds up to 9 images. 1 image was not added.');
+    expect(galleryOverflowMessage(2)).toBe('A gallery holds up to 9 images. 2 images were not added.');
+  });
+
+  test('appending seven images to three existing ones accepts six and reports one', () => {
+    const existing = [image('a.jpg'), image('b.jpg'), image('c.jpg')];
+    const incoming = Array.from({ length: 7 }, (_value, index) => image(`new-${index + 1}.jpg`));
+
+    const result = appendGalleryImages(existing, incoming);
+
+    expect(result.images).toHaveLength(9);
+    expect(result.accepted).toHaveLength(6);
+    expect(result.dropped).toBe(1);
+  });
+
+  test('planning an insert accepts only the room that is left', () => {
+    expect(planGalleryInsert(3, 7)).toEqual({ acceptedCount: 6, dropped: 1 });
+    expect(planGalleryInsert(0, 4)).toEqual({ acceptedCount: 4, dropped: 0 });
+    expect(planGalleryInsert(9, 2)).toEqual({ acceptedCount: 0, dropped: 2 });
+    expect(planGalleryInsert(0, 12)).toEqual({ acceptedCount: 9, dropped: 3 });
+  });
+
+  test('moving an image reorders it and ignores invalid moves', () => {
+    const images = [image('a.jpg'), image('b.jpg'), image('c.jpg')];
+
+    expect(moveGalleryImage(images, 0, 2).map((entry) => entry.src)).toEqual([
+      'b.jpg',
+      'c.jpg',
+      'a.jpg',
+    ]);
+    expect(moveGalleryImage(images, 2, 0).map((entry) => entry.src)).toEqual([
+      'c.jpg',
+      'a.jpg',
+      'b.jpg',
+    ]);
+    expect(moveGalleryImage(images, 1, 1)).toBe(images);
+    expect(moveGalleryImage(images, -1, 2)).toBe(images);
+    expect(moveGalleryImage(images, 0, 3)).toBe(images);
   });
 
   test('never serializes an unfinished blob preview', () => {
@@ -241,6 +281,19 @@ describe('gallery render handler', () => {
     expect(html).toContain('class="sparktype-gallery__caption"');
     expect(html).toContain('A shared caption');
     expect(html).toContain('title="First"');
+  });
+
+  test('the real pipeline keeps gallery classes and does not mistake rows for columns', async () => {
+    const html = await renderMarkdownToHtml(
+      pipelineInput(
+        ':::gallery\n![One](bcc-1)\n![Two](bcc-2)\n![Three](bcc-3)\n![Four](bcc-4)\n:::',
+        { id: 'local' } as unknown as ImageService,
+      ),
+    );
+
+    expect(html).toContain('class="sparktype-gallery"');
+    expect(html.match(/class="sparktype-gallery-row"/g)).toHaveLength(2);
+    expect(html).not.toContain('column-group');
   });
 
   test('images inside the gallery still pass through image URL rewriting', async () => {
