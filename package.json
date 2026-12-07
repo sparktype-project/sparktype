@@ -82,8 +82,6 @@
     "@tiptap/extension-table-row": "^3.35.2",
     "@tiptap/extension-task-item": "^3.35.2",
     "@tiptap/extension-task-list": "^3.35.2",
-    "@tiptap/extension-text-align": "^3.35.2",
-    "@tiptap/extension-underline": "^3.35.2",
     "@tiptap/markdown": "^3.35.2",
     "@tiptap/pm": "^3.35.2",
     "@tiptap/react": "^3.35.2",

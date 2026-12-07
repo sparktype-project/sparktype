@@ -8,11 +8,10 @@ import {
   useState,
 } from 'react';
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
+import type { Extensions } from '@tiptap/core';
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from '@tiptap/markdown';
-import Underline from '@tiptap/extension-underline';
-import TextAlign from '@tiptap/extension-text-align';
 import Link from '@tiptap/extension-link';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
@@ -92,6 +91,94 @@ interface TipTapEditorProps {
 }
 
 type UrlDialogMode = 'image' | 'video' | 'link' | null;
+
+export interface EditorExtensionOptions {
+  placeholder?: string;
+  siteId?: string;
+  collections?: CollectionDefinition[];
+  slashItems?: SlashCommandItem[];
+  supportsFilePickerVideoUpload?: boolean;
+  onPasteFiles?: (files: File[]) => void;
+  onDropFiles?: (files: File[]) => void;
+}
+
+/**
+ * The editor's extension list, exported so tests can assert what the editor
+ * actually offers. Marks that markdown cannot store are deliberately absent.
+ */
+// The editor and its extension list belong together; tests import this helper.
+// eslint-disable-next-line react-refresh/only-export-components
+export function getEditorExtensions(options: EditorExtensionOptions = {}): Extensions {
+  const {
+    placeholder,
+    siteId,
+    collections = [],
+    slashItems = [],
+    supportsFilePickerVideoUpload = false,
+    onPasteFiles,
+    onDropFiles,
+  } = options;
+
+  return [
+    StarterKit.configure({
+      codeBlock: false,
+      link: false,
+      underline: false,
+    }),
+    Markdown,
+    Link.configure({
+      openOnClick: false,
+      autolink: true,
+      defaultProtocol: 'https',
+      HTMLAttributes: {
+        rel: 'noopener noreferrer',
+        target: '_blank',
+      },
+    }),
+    TaskList,
+    TaskItem.configure({
+      nested: true,
+    }),
+    Table.configure({
+      resizable: true,
+    }),
+    TableRow,
+    TableCell,
+    TableHeader,
+    Placeholder.configure({
+      placeholder: placeholder || "Type '/' for commands...",
+    }),
+    CharacterCount,
+    CodeBlockLowlight.configure({
+      lowlight,
+    }),
+    FileHandler.configure({
+      allowedMimeTypes: supportsFilePickerVideoUpload ? ['image/*', 'video/*'] : ['image/*'],
+      onPaste: (_editor, files) => {
+        onPasteFiles?.(files);
+      },
+      onDrop: (_editor, files) => {
+        onDropFiles?.(files);
+      },
+    }),
+    PasteMarkdown,
+    SlashCommands.configure({
+      items: slashItems,
+    }),
+    SparktypeImage.configure({
+      siteId,
+    }),
+    SparktypeVideo,
+    MediaEmbed,
+    CollectionView.configure({
+      collections,
+      siteId,
+    }),
+    Column,
+    ColumnGroup,
+  ];
+}
+
 
 function ToolbarButton({
   active = false,
@@ -469,68 +556,19 @@ export const TipTapEditor = forwardRef<TipTapEditorRef, TipTapEditorProps>(
     );
 
     const extensions = useMemo(
-      () => [
-        StarterKit.configure({
-          codeBlock: false,
-          link: false,
-          underline: false,
-        }),
-        Markdown,
-        Underline,
-        Link.configure({
-          openOnClick: false,
-          autolink: true,
-          defaultProtocol: 'https',
-          HTMLAttributes: {
-            rel: 'noopener noreferrer',
-            target: '_blank',
-          },
-        }),
-        TextAlign.configure({
-          types: ['heading', 'paragraph'],
-        }),
-        TaskList,
-        TaskItem.configure({
-          nested: true,
-        }),
-        Table.configure({
-          resizable: true,
-        }),
-        TableRow,
-        TableCell,
-        TableHeader,
-        Placeholder.configure({
-          placeholder: placeholder || "Type '/' for commands...",
-        }),
-        CharacterCount,
-        CodeBlockLowlight.configure({
-          lowlight,
-        }),
-        FileHandler.configure({
-          allowedMimeTypes: supportsFilePickerVideoUpload ? ['image/*', 'video/*'] : ['image/*'],
-          onPaste: (_editor, files) => {
-            void handleFileInsert(files);
-          },
-          onDrop: (_editor, files) => {
-            void handleFileInsert(files);
-          },
-        }),
-        PasteMarkdown,
-        SlashCommands.configure({
-          items: slashItems,
-        }),
-        SparktypeImage.configure({
-          siteId,
-        }),
-        SparktypeVideo,
-        MediaEmbed,
-        CollectionView.configure({
-          collections,
-          siteId,
-        }),
-        Column,
-        ColumnGroup,
-      ],
+      () => getEditorExtensions({
+        placeholder,
+        siteId,
+        collections,
+        slashItems,
+        supportsFilePickerVideoUpload,
+        onPasteFiles: (files) => {
+          void handleFileInsert(files);
+        },
+        onDropFiles: (files) => {
+          void handleFileInsert(files);
+        },
+      }),
       [collections, handleFileInsert, placeholder, siteId, slashItems, supportsFilePickerVideoUpload],
     );
 
@@ -654,9 +692,6 @@ export const TipTapEditor = forwardRef<TipTapEditorRef, TipTapEditorProps>(
               </ToolbarButton>
               <ToolbarButton active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}>
                 I
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()}>
-                U
               </ToolbarButton>
               <ToolbarButton active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}>
                 S

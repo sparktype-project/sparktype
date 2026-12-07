@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from '@tiptap/markdown';
-import Underline from '@tiptap/extension-underline';
 import Link from '@tiptap/extension-link';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
@@ -11,6 +10,7 @@ import TableRow from '@tiptap/extension-table-row';
 import TableCell from '@tiptap/extension-table-cell';
 import TableHeader from '@tiptap/extension-table-header';
 import { Column, ColumnGroup } from '../extensions/Columns';
+import { getEditorExtensions } from '../TipTapEditor';
 import { CollectionView } from '../extensions/CollectionView';
 import { MediaEmbed } from '../extensions/MediaEmbed';
 import { SparktypeImage } from '../extensions/SparktypeImage';
@@ -29,7 +29,6 @@ function createEditor(markdown = '') {
         underline: false,
       }),
       Markdown,
-      Underline,
       Link,
       TaskList,
       TaskItem.configure({ nested: true }),
@@ -132,5 +131,21 @@ describe('TipTap markdown persistence', () => {
     expect(markdown).toContain('- [x] Ship migration');
     expect(markdown).toMatch(/\|\s*Name\s*\|\s*Value\s*\|/);
     expect(markdown).toMatch(/\|\s*TipTap\s*\|\s*3\s*\|/);
+  });
+
+  test('underline and text alignment do not survive markdown, so the editor does not offer them', () => {
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: getEditorExtensions(),
+      content: '',
+      contentType: 'markdown',
+    });
+
+    const names = editor.extensionManager.extensions.map((extension) => extension.name);
+
+    expect(names).not.toContain('underline');
+    expect(names).not.toContain('textAlign');
+
+    editor.destroy();
   });
 });
