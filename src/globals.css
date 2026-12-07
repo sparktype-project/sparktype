@@ -322,7 +322,7 @@
   }
 
   .editor-block-handle__controls {
-    @apply flex items-center gap-0.5 rounded-md border bg-popover p-0.5 shadow-sm;
+    @apply flex items-center rounded-md border bg-popover p-0.5 shadow-sm;
   }
 
   .editor-block-handle__grip {
