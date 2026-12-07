@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createElement } from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Editor, Node } from '@tiptap/core';
 import type { ReactNodeViewProps } from '@tiptap/react';
@@ -311,5 +311,54 @@ describe('callout node view', () => {
     const { container } = renderCalloutNode({ color: 'green', emoji: '' });
 
     expect(container.querySelector('.sparktype-callout__emoji')).toBeNull();
+  });
+});
+
+describe('callout selection', () => {
+  test('putting the cursor inside the callout shows the card chrome', async () => {
+    const { EditorContent, useEditor, EditorContext } = await import('@tiptap/react');
+    let current: Editor | null = null;
+
+    function Harness() {
+      const editor = useEditor({
+        extensions: [
+          StarterKit.configure({ codeBlock: false, link: false, underline: false }),
+          Markdown,
+          Link,
+          ...getCardExtensions(),
+        ],
+        content: ':::callout\nBody text\n:::',
+        contentType: 'markdown',
+        immediatelyRender: true,
+      });
+      current = editor;
+
+      return editor
+        ? createElement(EditorContext.Provider, { value: { editor } }, createElement(EditorContent, { editor }))
+        : null;
+    }
+
+    render(createElement(Harness));
+
+    await waitFor(() => {
+      expect(document.querySelector('.sparktype-callout')).not.toBeNull();
+    });
+
+    expect(current).not.toBeNull();
+    let calloutPos = -1;
+    current!.state.doc.forEach((node, offset) => {
+      if (node.type.name === 'callout') {
+        calloutPos = offset;
+      }
+    });
+    expect(calloutPos).toBeGreaterThanOrEqual(0);
+
+    // A text selection inside the card (not a node selection) is enough to edit it.
+    current!.commands.setTextSelection(calloutPos + 2);
+
+    await waitFor(() => {
+      expect(screen.getByRole('toolbar', { name: 'Callout tools' })).toBeInTheDocument();
+    });
+    expect(screen.getByRole('region', { name: 'Callout settings' })).toBeInTheDocument();
   });
 });

@@ -262,6 +262,8 @@ export const Callout = Node.create({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(CalloutNodeView);
+    // Show the card chrome while the cursor is inside the card, not only for a
+    // node selection: a content card is edited by typing into it.
+    return ReactNodeViewRenderer(CalloutNodeView, { selectedOnTextSelection: true });
   },
 });

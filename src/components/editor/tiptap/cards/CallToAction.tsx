@@ -276,7 +276,7 @@ export function CallToActionNodeView(props: ReactNodeViewProps<HTMLDivElement>) 
       settings={<CallToActionSettings attrs={attrs} onChange={(patch) => updateAttributes(patch)} />}
     >
       <div
-        className={`sparktype-cta sparktype-cta--${layout} sparktype-cta--align-${align} sparktype-cta--${color} cta-card cta-card--${layout} callout-card--${color}`}
+        className={`sparktype-cta sparktype-cta--${layout} sparktype-cta--align-${align} sparktype-cta--${color} cta-card cta-card--${layout} cta-card--align-${align} callout-card--${color}`}
       >
         {displayUrl ? (
           <img className="sparktype-cta__image" src={displayUrl} alt="" contentEditable={false} />
@@ -407,6 +407,8 @@ export const CallToAction = Node.create({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(CallToActionNodeView);
+    // Show the card chrome while the cursor is inside the card, not only for a
+    // node selection: a content card is edited by typing into it.
+    return ReactNodeViewRenderer(CallToActionNodeView, { selectedOnTextSelection: true });
   },
 });

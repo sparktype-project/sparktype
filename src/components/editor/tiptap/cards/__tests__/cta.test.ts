@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createElement } from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Editor } from '@tiptap/core';
-import type { ReactNodeViewProps } from '@tiptap/react';
+import { EditorContent, EditorContext, useEditor, type ReactNodeViewProps } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from '@tiptap/markdown';
 import Link from '@tiptap/extension-link';
@@ -256,6 +256,8 @@ describe('CTA node view', () => {
 
     expect(card?.className).toContain('sparktype-cta--minimal');
     expect(card?.className).toContain('sparktype-cta--align-center');
+    // Editor chrome mirrors the alignment too, so the canvas matches the site.
+    expect(card?.className).toContain('cta-card--align-center');
     expect(card?.className).toContain('sparktype-cta--blue');
     expect(card).not.toHaveAttribute('style');
     expect(screen.getByText('Go')).toBeInTheDocument();
@@ -320,5 +322,56 @@ describe('CTA settings', () => {
 
     await user.click(screen.getByRole('switch', { name: 'Open in new tab' }));
     expect(onChange).toHaveBeenCalledWith({ target: '_blank' });
+  });
+});
+
+describe('CTA selection', () => {
+  test('putting the cursor inside the CTA shows the card chrome', async () => {
+    let current: Editor | null = null;
+
+    function Harness() {
+      const editor = useEditor({
+        extensions: [
+          StarterKit.configure({ codeBlock: false, link: false, underline: false }),
+          Markdown,
+          Link,
+          ...getCardExtensions(),
+        ],
+        content: ':::cta{button="Go" href="/go"}\nBody text\n:::',
+        contentType: 'markdown',
+        immediatelyRender: true,
+      });
+      current = editor;
+
+      return editor
+        ? createElement(
+            EditorContext.Provider,
+            { value: { editor } },
+            createElement(EditorContent, { editor }),
+          )
+        : null;
+    }
+
+    render(createElement(Harness));
+
+    await waitFor(() => {
+      expect(document.querySelector('.sparktype-cta')).not.toBeNull();
+    });
+
+    expect(current).not.toBeNull();
+    let ctaPos = -1;
+    current!.state.doc.forEach((node, offset) => {
+      if (node.type.name === 'cta') {
+        ctaPos = offset;
+      }
+    });
+    expect(ctaPos).toBeGreaterThanOrEqual(0);
+
+    current!.commands.setTextSelection(ctaPos + 2);
+
+    await waitFor(() => {
+      expect(screen.getByRole('toolbar', { name: 'Call to action tools' })).toBeInTheDocument();
+    });
+    expect(screen.getByRole('region', { name: 'Call to action settings' })).toBeInTheDocument();
   });
 });
