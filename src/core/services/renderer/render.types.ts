@@ -31,6 +31,13 @@ export interface CollectionDirectiveAttributes {
     [key: string]: unknown;
 }
 
+/** hast overrides a remark plugin can attach to an mdast node (honoured by mdast-util-to-hast). */
+export interface MdastDataOverrides {
+    hName?: string;
+    hProperties?: Record<string, unknown>;
+    hChildren?: unknown;
+}
+
 /** Minimal shape of an mdast node produced by remark-directive. */
 export interface MdastDirectiveNode {
     type: string;
@@ -38,6 +45,7 @@ export interface MdastDirectiveNode {
     attributes?: CollectionDirectiveAttributes;
     children?: unknown[];
     value?: string;
+    data?: MdastDataOverrides;
 }
 
 export interface MdxJsxAttribute {

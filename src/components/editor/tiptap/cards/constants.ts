@@ -1,0 +1,67 @@
+/**
+ * Card constants shared by the registry, the menus and the card nodes.
+ *
+ * Only what more than one module needs lives here. Card-specific values are
+ * added by the task that builds the card.
+ */
+
+export const CARD_GROUP_LABELS = {
+  text: 'Text',
+  media: 'Media',
+  cards: 'Cards',
+  layout: 'Layout',
+  embeds: 'Embeds',
+} as const;
+
+export type CardGroup = keyof typeof CARD_GROUP_LABELS;
+
+/** Most images one gallery card can hold. */
+export const GALLERY_MAX_IMAGES = 9;
+
+/** Most images a gallery puts on a single row. */
+export const GALLERY_MAX_PER_ROW = 3;
+
+/** The order groups appear in the slash menu and the "+" menu. */
+export const CARD_GROUP_ORDER: readonly CardGroup[] = [
+  'text',
+  'media',
+  'cards',
+  'layout',
+  'embeds',
+];
+
+/**
+ * Callout and CTA background colours. Named tokens only: the value is stored
+ * in markdown and mapped to a `sparktype-*--<colour>` class, never to a hex
+ * code, so themes own the actual colours.
+ */
+export const CALLOUT_COLORS = [
+  'white',
+  'grey',
+  'blue',
+  'green',
+  'yellow',
+  'red',
+  'pink',
+  'purple',
+  'accent',
+] as const;
+
+export type CalloutColor = (typeof CALLOUT_COLORS)[number];
+
+export const DEFAULT_CALLOUT_COLOR: CalloutColor = 'green';
+export const DEFAULT_CALLOUT_EMOJI = '💡';
+/** Stored form of "no emoji". The attribute default is {@link DEFAULT_CALLOUT_EMOJI}. */
+export const NO_CALLOUT_EMOJI = 'none';
+/** CTA background defaults to grey, matching Koenig. */
+export const DEFAULT_CTA_COLOR: CalloutColor = 'grey';
+
+/** True when a value is one of the named colour tokens. */
+export function isCalloutColor(value: unknown): value is CalloutColor {
+  return typeof value === 'string' && (CALLOUT_COLORS as readonly string[]).includes(value);
+}
+
+/** Map an arbitrary stored colour to a known token, falling back to the default. */
+export function resolveCalloutColor(value: unknown, fallback: CalloutColor): CalloutColor {
+  return isCalloutColor(value) ? value : fallback;
+}

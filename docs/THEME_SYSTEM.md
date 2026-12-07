@@ -907,3 +907,166 @@ The Sparktype theme system provides a flexible, template-based approach to stati
 6. **Exported sites** are fully portable with source files included
 
 The system's architecture tightly couples layouts to themes, meaning when users switch themes they also switch to that theme's collection of layouts. This ensures visual consistency and allows theme authors to provide purpose-built layouts that match their theme's design system.
+
+---
+
+## Card: figure
+
+The image, video and embed cards share one wrapper directive, `:::figure`. A
+media item with a default width, no caption and no link is stored as a plain
+line (`![alt](src)` or `<video …>`), so existing content is unchanged. Anything
+else is wrapped:
+
+```markdown
+:::figure{width="wide" href="https://example.com"}
+![Alt text](assets/images/hero.jpg)
+A plain-text caption
+:::
+```
+
+The renderer emits a `<figure>` containing the media element and an optional
+`<figcaption>`. Links are wrapped in an `<a>` around the image only when the
+`href` uses http, https, mailto or a site-relative path; `javascript:` and
+`data:` links are stripped.
+
+Classes emitted (prefix `sparktype-`):
+
+| Class | Applied when |
+|-------|--------------|
+| `sparktype-figure` | Always, on the wrapper `<figure>`. |
+| `sparktype-figure--wide` | `width="wide"`. |
+| `sparktype-figure--full` | `width="full"`. |
+| (none) | `width="regular"` (the default). |
+
+Elements inside: `<img>` or `<video>` or `<iframe>`, optionally wrapped in `<a>`,
+then `<figcaption>` when a caption is present. With no theme CSS a figure still
+reads as an image (or video) followed by its caption; themes may restyle the
+widths and caption but must keep the classes above.
+
+### Card: video and embed
+
+Video and embed cards use the same `:::figure` wrapper and classes as the image
+card (see above). A video with a default width, no caption and no link is
+stored as a plain `<video …>` element; an embed with the same defaults stays a
+plain `<iframe …>`. A captioned or resized video or embed is wrapped:
+
+```markdown
+:::figure{width="wide"}
+<video src="assets/video/demo.mp4" controls preload="metadata"></video>
+A clip
+:::
+```
+
+Looping videos carry both `loop` and `data-sparktype-loop="true"` on the
+`<video>` element; the data attribute is what the editor reads back, and `loop`
+is what the browser plays. There are no extra video-specific classes beyond the
+`sparktype-figure*` ones; the theme block `sparktype-video` only shapes the
+`<video>` element (aspect ratio and background).
+## Card: gallery
+
+A gallery holds one to nine images (`GALLERY_MAX_IMAGES = 9`) laid out in rows of at most
+three (`GALLERY_MAX_PER_ROW = 3`). Rows are computed from the image count at render time, so
+seven images render as three rows of 3, 3 and 1.
+
+Markdown source:
+
+```markdown
+:::gallery
+![One](assets/originals/one.jpg "First photo")
+![Two](assets/originals/two.png)
+![Three](assets/originals/three.webp "Third photo")
+An optional shared caption
+:::
+```
+
+Each image's markdown title is its per-image caption. The optional trailing line is the gallery
+caption. A gallery with no images emits nothing.
+
+Rendered HTML:
+
+```html
+<div class="sparktype-gallery">
+  <div class="sparktype-gallery-row">
+    <img src="…" alt="One" title="First photo">
+    <img src="…" alt="Two">
+    <img src="…" alt="Three" title="Third photo">
+  </div>
+  <p class="sparktype-gallery__caption">An optional shared caption</p>
+</div>
+```
+
+Classes a theme can style:
+
+| Class | Element | Purpose |
+|-------|---------|---------|
+| `sparktype-gallery` | `div` | The gallery block |
+| `sparktype-gallery-row` | `div` | One row of images |
+| `sparktype-gallery__caption` | `p` | The shared gallery caption |
+
+Images inside a row are plain `<img>` elements. Without CSS the gallery degrades to a stack of
+readable images. Use the theme's own spacing, border and muted-text tokens; do not add inline
+styles or colour values in the renderer.
+## Card: callout
+
+A highlighted note with an optional emoji and one paragraph of inline text. Stored as a
+`remark-directive` container:
+
+```markdown
+:::callout{color="blue" emoji="💡"}
+Body text, inline markdown only.
+:::
+```
+
+Both attributes are optional. `color` defaults to `green` and is omitted when default. `emoji`
+defaults to 💡 and is omitted when default; `emoji="none"` stores "no emoji". Themes must not
+be given hex values in content: the colour is a named token, and the theme maps it to CSS.
+
+Class contract (no inline `style` is emitted):
+
+| Class | Meaning |
+|-------|---------|
+| `.sparktype-callout` | The coloured box. |
+| `.sparktype-callout--white`, `--grey`, `--blue`, `--green`, `--yellow`, `--red`, `--pink`, `--purple`, `--accent` | Background token for the box. |
+| `.sparktype-callout__emoji` | The optional emoji, a decorative `span`. |
+| `.sparktype-callout__body` | Wrapper around the callout's paragraph. |
+
+The theme sets three variables per colour: `--sparktype-callout-<colour>-bg`,
+`--sparktype-callout-<colour>-fg` and `--sparktype-callout-<colour>-border`. The built-in
+themes define light-mode defaults for all nine; a theme can restyle any of them without
+touching content. With no CSS at all the callout is still a readable block of text.
+
+## Card: cta
+
+A call-to-action panel with body paragraphs, an optional image, and one button. Stored as a
+`remark-directive` container:
+
+```markdown
+:::cta{layout="minimal" align="center" color="grey" button="Get started" href="/signup" target="_blank"}
+Body text, one or more paragraphs.
+:::
+```
+
+Every attribute is optional. Defaults are omitted from the stored directive: `layout` is
+`immersive` (the other value is `minimal`), `align` is `left` (or `center`), `color` is `grey`
+(the callout colour tokens), `button` and `href` are empty, `target` is the same tab
+(`_blank` asks for a new tab), `buttoncolor` is `accent` (or `dark` / `light`) and `image` is
+empty.
+
+`href` accepts `http`, `https`, `mailto` or a relative/site path. `javascript:` and `data:`
+URLs are rejected in the editor and stripped when rendering; the button then renders as a
+non-link element. A `_blank` target always renders `rel="noopener noreferrer"`.
+
+Class contract (no inline `style` is emitted):
+
+| Class | Meaning |
+|-------|---------|
+| `.sparktype-cta` | The panel. |
+| `.sparktype-cta--minimal`, `--immersive` | Layout: minimal drops the panel background and padding. |
+| `.sparktype-cta--align-left`, `--align-center` | Content alignment. |
+| `.sparktype-cta--white`, `--grey`, `--blue`, `--green`, `--yellow`, `--red`, `--pink`, `--purple`, `--accent` | Background token, reusing the callout variables `--sparktype-callout-<colour>-bg` / `-fg`. |
+| `.sparktype-cta__image` | Optional image above the body. |
+| `.sparktype-cta__body` | Wrapper around the body paragraphs. |
+| `.sparktype-cta__button` | The button; `.sparktype-cta__button--accent`, `--dark`, `--light` set its colours. |
+
+The CTA deliberately reuses the callout colour variables, so restyling a callout colour also
+restyles the matching CTA background. With no CSS the CTA is still readable text plus a link.

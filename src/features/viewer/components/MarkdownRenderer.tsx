@@ -7,6 +7,8 @@ import remarkRehype from 'remark-rehype';
 import rehypeStringify from 'rehype-stringify';
 import { useMemo } from 'react';
 import DOMPurify from 'dompurify';
+import { remarkSparktypeCards } from '@/core/services/renderer/cardDirectives';
+import '@/core/services/renderer/cardHandlers';
 
 interface MarkdownRendererProps {
   markdown: string;
@@ -20,6 +22,7 @@ export default function MarkdownRenderer({ markdown }: MarkdownRendererProps) {
       // Use remark to parse with directive support
       const processor = remark()
         .use(remarkDirective)
+        .use(remarkSparktypeCards)
         .use(remarkRehype, { allowDangerousHtml: true })
         .use(rehypeStringify, { allowDangerousHtml: true });
 

@@ -75,13 +75,13 @@ New folder `src/components/editor/tiptap/cards/`.
 |------|----------|
 | Image (plain) | `![alt](src "title")` unchanged. Emitted whenever width, caption and link are all default. |
 | Image (card) | `:::figure{width="wide" href="https://..."}` then `![alt](src)` then the caption line, then `:::` |
-| Video | existing `<video ...>` markup, wrapped in the same `:::figure{width loop}` when it has a caption or non-default width |
-| Gallery | `:::gallery` then 2 to 9 `![alt](src "caption")` lines, then optional gallery caption line, then `:::` |
-| Callout | `:::callout{color="blue" emoji="💡"}` then one paragraph of inline markdown, then `:::` |
-| CTA | `:::cta{layout="immersive" align="center" color="grey" button="Get started" href="/signup"}` then body paragraph(s), then `:::` |
+| Video | existing `<video ...>` markup, wrapped in `:::figure{width="wide"}` when it has a caption or non-default width; `loop` stays on the `<video>` element (`loop` plus `data-sparktype-loop="true"`) |
+| Gallery | `:::gallery` then 1 to 9 `![alt](src "caption")` lines, then an optional shared gallery-level caption line, then `:::` |
+| Callout | `:::callout{color="blue" emoji="💡"}` then one paragraph of inline markdown, then `:::`; `emoji="none"` stores "no emoji" |
+| CTA | `:::cta{layout="immersive" align="center" color="grey" button="Get started" href="/signup" target="_blank" buttoncolor="dark" image="assets/images/hero.jpg"}` then body paragraph(s), then `:::` |
 | Collection view | `::collection_view{...}` unchanged |
 
-Rules: attribute names are lower-case; defaults are omitted from output so files stay clean; unknown attributes are preserved on round-trip where practical.
+Rules: attribute names are lower-case, except the legacy camelCase `collection_view` attributes (`displayType`, `maxItems`, `sortBy`, `sortOrder`, `tagFilters`); defaults are omitted from output so files stay clean. A `"` in an attribute value is written as `&quot;` and a bare `&` as `&amp;`, because micromark's directive grammar has no backslash escaping inside quoted values. Unknown attributes are not preserved on round-trip: only each card's known attribute set is read back.
 
 ## Feature specs
 
@@ -201,3 +201,17 @@ Each phase ships on its own, with tests: markdown round-trip tests (as in `__tes
 3. Gallery limit of 9 images (3 per row) is fine for now. Keep it a single constant so it is easy to change.
 
 No open questions remain.
+
+## As built
+
+The following records how the shipped implementation differs from, or pins down, the draft above. It was verified against the code on branch `MattKevan/editor-cards-final` after Tasks 1-15.
+
+- **Directive attribute escaping.** `serializeDirectiveAttrs` writes `"` as `&quot;` and a bare `&` as `&amp;`; `parseDirectiveAttrs` decodes both. This is required: `micromark-extension-directive` has no escape handling inside a quoted value, so `\"` ends the value and the whole directive stops parsing. Backslashes are doubled (`\\`) and decoded on the editor side; braces stay literal because values are always quoted. On the render side micromark does not unescape `\\`, so an attribute value containing a literal backslash reads back doubled in a render handler; card attributes are tokens, short captions and URLs, so this was accepted for v1.
+- **Callout with no emoji.** The default emoji is 💡 and is omitted from output. "No emoji" is stored as `emoji="none"`, not `emoji=""`, because the shared serializer omits empty values by contract. A legacy `emoji=""` still reads as no emoji.
+- **CTA attribute names.** The stored attributes are `layout`, `align`, `color`, `button`, `href`, `target`, `buttoncolor` (`accent` | `dark` | `light`) and `image` (a stored image URL). `imageRef` is editor-only and never written. Defaults are omitted, so the canonical fully-configured form is the one in the table above.
+- **Gallery caption.** A gallery has one shared, gallery-level caption, stored as the trailing line after the last image. Per-image captions are the markdown image titles. Rows are computed at render time; nothing about row layout is stored. A gallery holds one to nine images and an empty gallery serializes to an empty string.
+- **Video and embed.** Both reuse `:::figure` for width and caption. `loop` is not a figure attribute: it is emitted on the `<video>` element as both `loop` and `data-sparktype-loop="true"`.
+- **Render-handler registration.** `src/core/services/renderer/cardHandlers/index.ts` exports the `CARD_RENDER_HANDLERS` record; `cardDirectives.ts` seeds its handler map from that record. That file is the single place to register a card render handler, and the build pipeline and in-app viewer both run the same plugin, so they cannot drift.
+- **Editor registration.** `getCardExtensions(opts)` in `src/components/editor/tiptap/cards/index.ts` returns `Extensions`; `TipTapEditor` calls it once. Adding a card is one entry there plus one registry entry for the menus.
+- **Collection view is unchanged.** It keeps the legacy `::collection_view{...}` camelCase syntax and the `data-collection-directive` placeholder stage; card handlers never touch it.
+- **Only known attributes round-trip.** Each card reads its own attribute set; unknown attributes are dropped when the page is saved, rather than preserved.
