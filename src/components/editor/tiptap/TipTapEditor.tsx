@@ -46,6 +46,7 @@ import { SlashCommands, type SlashCommandItem } from './extensions/SlashCommands
 import { SparktypeImage } from './extensions/SparktypeImage';
 import { SparktypeVideo } from './extensions/SparktypeVideo';
 import { MEDIA_TYPES, NODE_NAMES } from './constants';
+import { getCardExtensions } from './cards';
 import {
   createInsertedImageContent,
   insertProviderImage,
@@ -176,6 +177,7 @@ export function getEditorExtensions(options: EditorExtensionOptions = {}): Exten
     }),
     Column,
     ColumnGroup,
+    ...getCardExtensions({ siteId, collections }),
   ];
 }
 

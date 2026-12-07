@@ -251,3 +251,66 @@
     content: attr(data-placeholder);
   }
 }
+
+/* card chrome */
+@layer components {
+  .card-chrome {
+    @apply relative my-6 rounded-lg border border-transparent transition-shadow;
+  }
+
+  .card-chrome--selected {
+    @apply ring-2 ring-primary ring-offset-2 ring-offset-background;
+  }
+
+  .card-chrome__toolbar {
+    @apply absolute -top-11 left-0 z-30 rounded-md border bg-background p-1 shadow-sm;
+  }
+
+  .card-chrome__settings {
+    @apply mt-3 rounded-md border bg-muted/30 p-3;
+  }
+
+  .card-toolbar {
+    @apply flex items-center gap-0.5;
+  }
+
+  .card-toolbar__button {
+    @apply h-7 min-w-7 px-1.5;
+  }
+
+  .card-toolbar__separator {
+    @apply mx-1 h-5 w-px shrink-0 bg-border;
+  }
+
+  .card-settings {
+    @apply grid gap-3 text-sm;
+  }
+
+  .card-settings__row {
+    @apply grid gap-1.5;
+  }
+
+  .card-settings__row--inline {
+    @apply grid-cols-[1fr_auto] items-center gap-x-3;
+  }
+
+  .card-settings__label {
+    @apply text-xs font-medium text-muted-foreground;
+  }
+
+  .card-settings__swatches {
+    @apply flex flex-wrap gap-2;
+  }
+
+  .card-settings__swatch {
+    @apply h-6 w-6 min-w-6 rounded-full border border-border p-0;
+  }
+
+  .card-settings__swatch--selected {
+    @apply ring-2 ring-primary ring-offset-2 ring-offset-background;
+  }
+
+  .card-settings__segments {
+    @apply inline-flex items-center gap-1;
+  }
+}
