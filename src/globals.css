@@ -312,6 +312,8 @@
 
   .card-settings__segments {
     @apply inline-flex items-center gap-1;
+  }
+}
 
 /* editor menus */
 @layer components {
