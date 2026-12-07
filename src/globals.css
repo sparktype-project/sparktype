@@ -384,3 +384,26 @@
     @apply m-0 text-xs text-destructive;
   }
 }
+
+/* video card */
+@layer components {
+  .card-video {
+    @apply relative;
+  }
+
+  .card-video__player {
+    @apply block aspect-video w-full rounded-md border border-border/50 bg-black;
+  }
+
+  .card-video__player-wrapper {
+    @apply aspect-video w-full overflow-hidden rounded-md border border-border/50 bg-black;
+  }
+
+  .card-video__meta {
+    @apply m-0 mt-2 flex items-center justify-between text-xs text-muted-foreground;
+  }
+
+  .card-video__link {
+    @apply rounded-md border border-border/50 bg-muted/20 p-4 text-sm;
+  }
+}

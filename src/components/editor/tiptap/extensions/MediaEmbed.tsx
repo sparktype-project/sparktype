@@ -1,31 +1,88 @@
 import ReactPlayer from 'react-player';
 import { Node } from '@tiptap/core';
-import { ReactNodeViewRenderer, NodeViewWrapper, type ReactNodeViewProps } from '@tiptap/react';
+import { ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
+import { Replace, Trash2 } from 'lucide-react';
+import { CardToolbar, CardToolbarButton } from '../cards/CardToolbar';
+import { CardView } from '../cards/CardView';
+import { SegmentedSetting, SettingsPanel } from '../cards/SettingsPanel';
+import {
+  DEFAULT_FIGURE_WIDTH,
+  FIGURE_WIDTH_OPTIONS,
+  createFigureTokenizer,
+  isEmbedMediaLine,
+  isFigureToken,
+  normalizeFigureWidth,
+  readFigureToken,
+  serializeFigure,
+} from '../cards/Figure';
 import { escapeHtmlAttribute, getEmbedProvider, getEmbedSrc } from '../helpers';
 import { NODE_NAMES } from '../constants';
 
-function MediaEmbedView({ node, selected }: ReactNodeViewProps<HTMLDivElement>) {
+function MediaEmbedView({ node, selected, updateAttributes, editor }: ReactNodeViewProps<HTMLDivElement>) {
   const url = node.attrs.url as string;
   const provider = (node.attrs.provider as string | null) ?? getEmbedProvider(url);
+  const width = normalizeFigureWidth(node.attrs.width);
+  const caption = (node.attrs.caption as string) || '';
 
   return (
-    <NodeViewWrapper className="my-4" contentEditable={false}>
-      <div className={`overflow-hidden rounded-md border border-border/50 bg-muted/20 ${selected ? 'ring-2 ring-primary ring-offset-2' : ''}`}>
+    <CardView
+      selected={selected}
+      readOnly={!editor.isEditable}
+      label="Embed"
+      toolbar={
+        <CardToolbar>
+          <CardToolbarButton
+            icon={<Replace className="h-4 w-4" />}
+            label="Replace embed"
+            onClick={() => editor.commands.openVideoUrlDialog?.()}
+          />
+          <CardToolbarButton
+            icon={<Trash2 className="h-4 w-4" />}
+            label="Remove embed"
+            onClick={() => editor.chain().focus().deleteSelection().run()}
+          />
+        </CardToolbar>
+      }
+      settings={
+        <SettingsPanel>
+          <SegmentedSetting
+            label="Width"
+            options={FIGURE_WIDTH_OPTIONS.map((option) => ({ ...option }))}
+            value={width}
+            onChange={(value) => updateAttributes({ width: normalizeFigureWidth(value) })}
+          />
+        </SettingsPanel>
+      }
+    >
+      <div className={`card-video card-figure--${width}`} contentEditable={false}>
         {provider === 'twitter' ? (
-          <div className="p-4 text-sm">
+          <div className="card-video__link">
             <a href={url} target="_blank" rel="noreferrer" className="text-primary underline">
               {url}
             </a>
           </div>
         ) : (
-          <div className="aspect-video w-full bg-black">
+          <div className="card-video__player-wrapper">
             <ReactPlayer src={url} width="100%" height="100%" controls />
           </div>
         )}
+
+        <input
+          type="text"
+          aria-label="Embed caption"
+          className="card-figure__caption"
+          placeholder="Add a caption"
+          value={caption}
+          onChange={(event) =>
+            updateAttributes({ caption: event.target.value === '' ? null : event.target.value })
+          }
+        />
       </div>
-    </NodeViewWrapper>
+    </CardView>
   );
 }
+
+const figureEmbedTokenizer = createFigureTokenizer('figureEmbed', 'mediaEmbed', isEmbedMediaLine);
 
 export const MediaEmbed = Node.create({
   name: NODE_NAMES.mediaEmbed,
@@ -44,6 +101,15 @@ export const MediaEmbed = Node.create({
       },
       provider: {
         default: null,
+      },
+      width: {
+        default: DEFAULT_FIGURE_WIDTH,
+      },
+      caption: {
+        default: null,
+      },
+      fence: {
+        default: 3,
       },
     };
   },
@@ -93,11 +159,55 @@ export const MediaEmbed = Node.create({
     ];
   },
 
-  renderMarkdown(node) {
-    const url = (node.attrs?.url as string) || '';
-    const embedSrc = ((node.attrs?.embedSrc as string) || getEmbedSrc(url)) || url;
+  markdownTokenName: 'mediaEmbed',
 
-    return `<iframe src="${escapeHtmlAttribute(embedSrc)}" data-sparktype-embed-url="${escapeHtmlAttribute(url)}" allowfullscreen="true"></iframe>`;
+  markdownTokenizer: figureEmbedTokenizer,
+
+  parseMarkdown: (token, helpers) => {
+    if (!isFigureToken(token)) {
+      return [];
+    }
+
+    const figure = readFigureToken(token);
+    if (!figure) {
+      return [];
+    }
+
+    const iframe = new DOMParser()
+      .parseFromString(figure.mediaLine, 'text/html')
+      .querySelector('iframe');
+
+    if (!iframe) {
+      return [];
+    }
+
+    const url = iframe.getAttribute('data-sparktype-embed-url') || iframe.getAttribute('src') || '';
+
+    return helpers.createNode(NODE_NAMES.mediaEmbed, {
+      url,
+      embedSrc: iframe.getAttribute('src') || getEmbedSrc(url),
+      provider: getEmbedProvider(url),
+      width: normalizeFigureWidth(figure.attrs.width),
+      caption: figure.caption,
+      fence: figure.fence,
+    });
+  },
+
+  renderMarkdown(node) {
+    const attrs = node.attrs ?? {};
+    const url = (attrs.url as string) || '';
+    const embedSrc = ((attrs.embedSrc as string) || getEmbedSrc(url)) || url;
+
+    const markup = `<iframe src="${escapeHtmlAttribute(embedSrc)}" data-sparktype-embed-url="${escapeHtmlAttribute(url)}" allowfullscreen="true"></iframe>`;
+
+    return serializeFigure(
+      {
+        width: attrs.width,
+        caption: attrs.caption,
+        fence: attrs.fence,
+      },
+      markup,
+    );
   },
   addNodeView() {
     return ReactNodeViewRenderer(MediaEmbedView);

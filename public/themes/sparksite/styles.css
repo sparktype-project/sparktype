@@ -42,3 +42,11 @@
   margin-right: calc(50% - 50vw);
 }
 /* sparktype-figure: end */
+
+/* sparktype-video: begin */
+.sparktype-figure video {
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: #000;
+}
+/* sparktype-video: end */

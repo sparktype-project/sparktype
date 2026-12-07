@@ -148,11 +148,12 @@ export function createFigureTokenizer(
   accepts: (mediaLine: string) => boolean,
 ): MarkdownTokenizer {
   const container = figureDirective.markdownTokenizer;
+  const containerStart = container.start;
 
   return {
     ...container,
     name,
-    start: (source: string) => container.start?.(source) ?? -1,
+    start: (source: string) => (typeof containerStart === 'function' ? containerStart(source) : -1),
     tokenize: (source, tokens, lexer) => {
       const token = container.tokenize?.(source, tokens, lexer);
 

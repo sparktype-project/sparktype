@@ -942,3 +942,23 @@ Elements inside: `<img>` or `<video>` or `<iframe>`, optionally wrapped in `<a>`
 then `<figcaption>` when a caption is present. With no theme CSS a figure still
 reads as an image (or video) followed by its caption; themes may restyle the
 widths and caption but must keep the classes above.
+
+### Card: video and embed
+
+Video and embed cards use the same `:::figure` wrapper and classes as the image
+card (see above). A video with a default width, no caption and no link is
+stored as a plain `<video …>` element; an embed with the same defaults stays a
+plain `<iframe …>`. A captioned or resized video or embed is wrapped:
+
+```markdown
+:::figure{width="wide"}
+<video src="assets/video/demo.mp4" controls preload="metadata"></video>
+A clip
+:::
+```
+
+Looping videos carry both `loop` and `data-sparktype-loop="true"` on the
+`<video>` element; the data attribute is what the editor reads back, and `loop`
+is what the browser plays. There are no extra video-specific classes beyond the
+`sparktype-figure*` ones; the theme block `sparktype-video` only shapes the
+`<video>` element (aspect ratio and background).

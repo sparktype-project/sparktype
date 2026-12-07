@@ -107,6 +107,18 @@ describe('figure card rendering', () => {
     expect(html).toContain('<figcaption>Watch this</figcaption>');
   });
 
+  test('a looping video inside a figure renders the loop attribute', async () => {
+    const html = await renderMarkdownToHtml(
+      pipelineInput(
+        ':::figure\n<video src="https://cdn.example.com/demo.mp4" controls preload="metadata" loop data-sparktype-loop="true"></video>\nLooping\n:::',
+      ),
+    );
+
+    expect(html).toContain('<video src="https://cdn.example.com/demo.mp4" controls preload="metadata" loop');
+    expect(html).toContain('data-sparktype-loop="true"');
+    expect(html).toContain('<figcaption>Looping</figcaption>');
+  });
+
   test('the sanitised output keeps the figure classes and caption', async () => {
     const html = await renderMarkdownToHtml(
       pipelineInput(':::figure{width="full"}\n![Uploaded image](assets/originals/mk)\nCaption text\n:::'),
