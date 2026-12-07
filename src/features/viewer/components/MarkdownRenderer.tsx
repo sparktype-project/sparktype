@@ -9,6 +9,7 @@ import { useMemo } from 'react';
 import DOMPurify from 'dompurify';
 import { remarkSparktypeCards } from '@/core/services/renderer/cardDirectives';
 import '@/core/services/renderer/cardHandlers/callout';
+import '@/core/services/renderer/cardHandlers/cta';
 
 interface MarkdownRendererProps {
   markdown: string;

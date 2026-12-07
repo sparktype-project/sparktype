@@ -1,7 +1,9 @@
-import type { Extension } from '@tiptap/core';
+import type { Extensions } from '@tiptap/core';
 import { Callout } from './Callout';
+import { CallToAction } from './CallToAction';
 
 export { Callout } from './Callout';
+export { CallToAction } from './CallToAction';
 export { CardView } from './CardView';
 export type { CardViewProps } from './CardView';
 export { CardToolbar, CardToolbarButton, CardToolbarSeparator } from './CardToolbar';
@@ -22,7 +24,7 @@ export type {
  */
 export function getCardExtensions(
   opts: { siteId?: string; collections?: Array<{ id: string; name: string }> } = {},
-): Extension[] {
+): Extensions {
   void opts;
-  return [Callout];
+  return [Callout, CallToAction];
 }

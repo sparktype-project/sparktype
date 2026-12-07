@@ -10,6 +10,7 @@ import {
   Library,
   List,
   ListOrdered,
+  Megaphone,
   MessageSquareQuote,
   Minus,
   Pilcrow,
@@ -423,6 +424,26 @@ registerCard({
       .focus()
       .deleteRange(range)
       .insertContent({ type: 'callout', content: [{ type: 'paragraph' }] })
+      .run();
+  },
+});
+
+registerCard({
+  id: 'cta',
+  title: 'Call to action',
+  description: 'Panel with a button and a link',
+  group: 'cards',
+  keywords: ['cta', 'call to action', 'button', 'signup', 'banner', 'promo'],
+  icon: icon(Megaphone),
+  insert: ({ editor, range }) => {
+    editor
+      .chain()
+      .focus()
+      .deleteRange(range)
+      .insertContent({
+        type: 'cta',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Tell people what happens next.' }] }],
+      })
       .run();
   },
 });

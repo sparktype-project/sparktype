@@ -456,3 +456,56 @@
     background-color: color-mix(in srgb, var(--primary) 45%, #ffffff);
   }
 }
+
+/* cta card */
+@layer components {
+  .cta-card {
+    @apply grid justify-items-start gap-3 rounded-lg px-4 py-4;
+    background-color: var(--callout-editor-bg, #f3f4f6);
+    color: var(--callout-editor-fg, inherit);
+  }
+
+  .cta-card--minimal {
+    @apply px-0;
+    background-color: transparent;
+    color: inherit;
+  }
+
+  .cta-card--align-left {
+    @apply justify-items-start text-left;
+  }
+
+  .cta-card--align-center {
+    @apply justify-items-center text-center;
+  }
+
+  .cta-card .sparktype-cta__image {
+    @apply w-full rounded-md border border-border/50;
+  }
+
+  .cta-card .sparktype-cta__button {
+    @apply inline-flex items-center justify-center rounded-md border border-transparent px-4 py-2 text-sm font-semibold no-underline;
+  }
+
+  .cta-card .sparktype-cta__button--accent {
+    background-color: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  .cta-card .sparktype-cta__button--dark {
+    background-color: #1f2937;
+    color: #ffffff;
+  }
+
+  .cta-card .sparktype-cta__button--light {
+    @apply border-border bg-background text-foreground;
+  }
+
+  .cta-toolbar__input {
+    @apply h-7 w-56;
+  }
+
+  .card-settings__error {
+    @apply text-xs text-destructive;
+  }
+}
