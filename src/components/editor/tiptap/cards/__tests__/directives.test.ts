@@ -231,7 +231,7 @@ describe('container directive tokenizer factory', () => {
   });
 
   test('attribute values with quotes, braces, backslashes, emoji and unicode round-trip', () => {
-    const source = ':::callout{title="He said \\"hi\\" {x}" emoji="💡" alt="café 日本" note="C:\\\\path\\\\{x}"}\nText\n:::';
+    const source = ':::callout{title="He said &quot;hi&quot; {x}" emoji="💡" alt="café 日本" note="C:\\\\path\\\\{x}"}\nText\n:::';
     const editor = createEditor(source);
     const node = blocks(editor)[0];
 
@@ -267,12 +267,24 @@ describe('container directive tokenizer factory', () => {
     ).toBe('keep="x" zero="0" truthy="true"');
   });
 
-  test('parseDirectiveAttrs reverses the escaping', () => {
-    expect(parseDirectiveAttrs('title="He said \\"hi\\" {x}" emoji="💡" empty=""')).toEqual({
+  test('parseDirectiveAttrs decodes entities and legacy backslash escapes', () => {
+    expect(parseDirectiveAttrs('title="He said &quot;hi&quot; {x}" emoji="💡" empty=""')).toEqual({
       title: 'He said "hi" {x}',
       emoji: '💡',
       empty: '',
     });
+    expect(parseDirectiveAttrs('title="He said \\"hi\\""')).toEqual({
+      title: 'He said "hi"',
+    });
+  });
+
+  test('serializeDirectiveAttrs writes quotes and ampersands as character references', () => {
+    expect(
+      serializeDirectiveAttrs({
+        title: 'He said "hi" & left',
+        note: 'C:\\path\\{x}',
+      }),
+    ).toBe('title="He said &quot;hi&quot; &amp; left" note="C:\\\\path\\\\{x}"');
   });
 
   test('renderLeafDirective emits a single-line leaf directive', () => {

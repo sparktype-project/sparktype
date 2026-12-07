@@ -116,7 +116,8 @@ does not apply: the helper exists and works.
   the closing `}` with quote awareness, so `{x}` stays literal. Escaping braces would rewrite
   every caption containing `{` into `\{` and risk a mismatch with `remark-directive`'s own
   attribute grammar on the render side; the plan's own round-trip fixture
-  (`title="He said \"hi\" {x}"`) can only pass byte-for-byte with braces unescaped.
+  (`title="He said \"hi\" {x}"`) can only pass byte-for-byte with braces unescaped. (Wave 2 later
+  changed how the quote is written; see the Wave 2 note below.)
 - `serializeDirectiveAttrs` also omits `null`, not just `undefined` / `''` / `false`, because
   TipTap attribute defaults are often `null`.
 - `tokenFor` returns `{ attrs, content, fence, bodyMarkdown }`: a neutral shape the card node
@@ -132,3 +133,29 @@ does not apply: the helper exists and works.
 - `npx eslint` on the new files → clean.
 
 
+
+## Wave 2 note: directive attribute escaping
+
+Task 8's escaping check asked whether `micromark`/`remark-directive` understand a backslash-escaped
+quote inside a quoted attribute value. They do not: `micromark-extension-directive` 4's
+attribute factory has no escape handling in `valueQuoted`, so the value ends at the inner quote
+and the attribute block fails. Running both forms through `remark().use(remarkDirective)` (the
+pipeline's chain) gives:
+
+- `:::callout{title="He said \"hi\""}\ntext\n:::` is **not a directive at all**. It stays one
+  paragraph of literal text: `:::callout{title="He said "hi""} text :::`.
+- `:::callout{title="He said &quot;hi&quot;"}\ntext\n:::` parses, and `mdast-util-directive`
+  decodes the references (`parseEntities(..., { attribute: true })`) to `He said "hi"`.
+
+So `serializeDirectiveAttrs` in `src/components/editor/tiptap/cards/directives.ts` now writes `"`
+as `&quot;` and a bare `&` as `&amp;`, and `parseDirectiveAttrs` decodes both (quotes first, then
+ampersands, so a literal `&quot;` round-trips). Backslashes are still written as `\\` and decoded,
+so values with a literal `\` still round-trip and legacy `\"` input still parses. Braces remain
+unescaped, as in Task 3. `src/core/services/renderer/__tests__/cardDirectives.test.ts` pins the
+micromark behaviour; the directives tests pin the new serialized form plus the existing unicode,
+brace and backslash cases.
+
+Note for the render side: `\\` is doubled in the stored form but `micromark` does not unescape it,
+so an attribute value that actually contains a backslash reads back doubled in a render handler.
+Card attributes are tokens (colour names, widths, URLs, short captions), so this was accepted for
+v1 rather than changing the editor-side round-trip guarantee.

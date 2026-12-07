@@ -7,6 +7,7 @@ import { imagePreprocessor } from '@/core/services/images/imagePreprocessor.serv
 import { getUrlForNode } from '@/core/services/urlUtils.service';
 import { getRelativePath } from '@/core/services/relativePaths.service';
 import { isAbsoluteOrSpecialImageUrl, isExternalOrDataImageUrl } from './images';
+import { remarkSparktypeCards } from './cardDirectives';
 import type {
     CollectionDirectiveAttributes,
     HastElementNode,
@@ -28,12 +29,15 @@ import type {
  * 1. `::collection_view` directives become `<div data-collection-directive="true" ...>`
  *    placeholders in the mdast, so the expanded HTML is produced later, once, in
  *    collectionDirectives.ts.
- * 2. MDX JSX elements are classified before conversion: `column_group`/`column` get their
+ * 2. Registered card directives (`:::callout`, `:::figure`, `:::gallery`, `:::cta`) get their
+ *    hast `data.hName` / `data.hProperties` while their children are still mdast, so images
+ *    inside a card are still images for the rewrite stage below.
+ * 3. MDX JSX elements are classified before conversion: `column_group`/`column` get their
  *    classes, and raw HTML elements the editor emitted (video, audio, embed iframes) are
  *    turned back into HTML so they survive remark-mdx.
- * 3. Markdown image URLs are rewritten to preprocessed URLs *before* `remarkRehype`, while
+ * 4. Markdown image URLs are rewritten to preprocessed URLs *before* `remarkRehype`, while
  *    the alt text and node structure are still available.
- * 4. `remarkRehype` with `allowDangerousHtml: true` converts the tree; `rehypeStringify` with
+ * 5. `remarkRehype` with `allowDangerousHtml: true` converts the tree; `rehypeStringify` with
  *    the same option emits the raw HTML nodes. Without `allowDangerousHtml` the
  *    `data-sparktype-*` markers disappear and the later image/directive stages silently
  *    no-op.
@@ -165,6 +169,11 @@ export async function renderMarkdownToHtml({
 
           visit(tree, 'leafDirective', processCollectionDirective);
           visit(tree, 'containerDirective', processCollectionDirective);
+
+          // Apply registered card handlers now, between the collection placeholder stage and
+          // image URL rewriting. Handlers only set `data` on the directive node, so the image
+          // nodes inside a figure or gallery stay mdast images for the rewrite pass below.
+          remarkSparktypeCards()(tree);
 
           // Track unique column configurations to generate CSS
           const columnConfigs = new Set<number>();

@@ -11,26 +11,40 @@ import { parseDirectiveAttributes } from '../helpers';
  * Directive attribute helpers.
  *
  * Stored form: `:::callout{color="blue" emoji="💡"}`.
- * Attribute names are lower-case; values are double-quoted. `"` and `\` are
- * backslash-escaped inside values so an attribute can hold a caption such as
- * `He said "hi"` without breaking the directive. Braces stay literal: values
- * are always quoted, and both the tokenizer and the parser scan for the
- * closing `}` with quote awareness, so `{x}` survives unchanged (which is what
- * `remark-directive` also expects). Defaults are the caller's responsibility:
- * `undefined`, `null`, `''` and `false` are omitted.
+ * Attribute names are lower-case; values are double-quoted. A `"` is written
+ * as `&quot;` and a bare `&` as `&amp;`, because micromark's directive grammar
+ * has no backslash escaping inside quoted values: `\"` ends the value at the
+ * inner quote and the whole directive then fails to parse. Character
+ * references are decoded by `mdast-util-directive`, so both sides read the
+ * same value. Backslashes are still doubled so the tokenizer's quote-aware
+ * attribute scan and `parseDirectiveAttributes` round-trip a literal `\`.
+ * Braces stay literal: values are always quoted, and both the tokenizer and
+ * the parser scan for the closing `}` with quote awareness, so `{x}` survives
+ * unchanged (which is what `remark-directive` also expects). Defaults are the
+ * caller's responsibility: `undefined`, `null`, `''` and `false` are omitted.
  */
-const ATTRIBUTE_ESCAPE_PATTERN = /[\\"]/g;
-const ATTRIBUTE_UNESCAPE_PATTERN = /\\(["\\])/g;
+const ATTRIBUTE_ESCAPE_PATTERN = /[\\&"]/g;
+const QUOTE_ENTITY = '&quot;';
+const AMPERSAND_ENTITY = '&amp;';
 
 export type DirectiveAttributeValue = string | number | boolean | null | undefined;
 export type DirectiveAttrs = Record<string, DirectiveAttributeValue>;
 
 function escapeAttributeValue(value: string): string {
-  return value.replace(ATTRIBUTE_ESCAPE_PATTERN, (character) => `\\${character}`);
+  return value.replace(ATTRIBUTE_ESCAPE_PATTERN, (character) => {
+    if (character === '\\') {
+      return '\\\\';
+    }
+
+    return character === '"' ? QUOTE_ENTITY : AMPERSAND_ENTITY;
+  });
 }
 
 function unescapeAttributeValue(value: string): string {
-  return value.replace(ATTRIBUTE_UNESCAPE_PATTERN, '$1');
+  return value
+    .replaceAll(QUOTE_ENTITY, '"')
+    .replaceAll(AMPERSAND_ENTITY, '&')
+    .replace(/\\(["\\])/g, '$1');
 }
 
 /** Parse a directive's raw attribute string, reversing {@link serializeDirectiveAttrs} escaping. */
