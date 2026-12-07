@@ -679,7 +679,7 @@ export const TipTapEditor = forwardRef<TipTapEditorRef, TipTapEditorProps>(
           </BubbleMenu>
         )}
 
-        <div className="rounded-lg border bg-background px-4 py-5">
+        <div className="bg-background">
           <EditorContent editor={editor} className="min-h-[420px] outline-none [&_.ProseMirror]:min-h-[420px] [&_.ProseMirror]:outline-none" />
         </div>
 
