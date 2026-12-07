@@ -1,5 +1,6 @@
 // src/core/services/renderer/cardDirectives.ts
 
+import { CARD_RENDER_HANDLERS } from './cardHandlers';
 import type { MdastDirectiveNode } from './render.types';
 
 /**
@@ -22,7 +23,7 @@ export type CardHandler = (node: MdastDirectiveNode) => void;
 /** Name of the directive the collection pipeline stage owns; cards must not touch it. */
 export const COLLECTION_VIEW_DIRECTIVE = 'collection_view';
 
-const cardHandlers = new Map<string, CardHandler>();
+const cardHandlers = new Map<string, CardHandler>(Object.entries(CARD_RENDER_HANDLERS));
 
 /** Register the render handler for one card directive name. Re-registering replaces the handler. */
 export function registerCardHandler(name: string, handler: CardHandler): void {

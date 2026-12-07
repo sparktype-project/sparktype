@@ -907,3 +907,38 @@ The Sparktype theme system provides a flexible, template-based approach to stati
 6. **Exported sites** are fully portable with source files included
 
 The system's architecture tightly couples layouts to themes, meaning when users switch themes they also switch to that theme's collection of layouts. This ensures visual consistency and allows theme authors to provide purpose-built layouts that match their theme's design system.
+
+---
+
+## Card: figure
+
+The image, video and embed cards share one wrapper directive, `:::figure`. A
+media item with a default width, no caption and no link is stored as a plain
+line (`![alt](src)` or `<video …>`), so existing content is unchanged. Anything
+else is wrapped:
+
+```markdown
+:::figure{width="wide" href="https://example.com"}
+![Alt text](assets/images/hero.jpg)
+A plain-text caption
+:::
+```
+
+The renderer emits a `<figure>` containing the media element and an optional
+`<figcaption>`. Links are wrapped in an `<a>` around the image only when the
+`href` uses http, https, mailto or a site-relative path; `javascript:` and
+`data:` links are stripped.
+
+Classes emitted (prefix `sparktype-`):
+
+| Class | Applied when |
+|-------|--------------|
+| `sparktype-figure` | Always, on the wrapper `<figure>`. |
+| `sparktype-figure--wide` | `width="wide"`. |
+| `sparktype-figure--full` | `width="full"`. |
+| (none) | `width="regular"` (the default). |
+
+Elements inside: `<img>` or `<video>` or `<iframe>`, optionally wrapped in `<a>`,
+then `<figcaption>` when a caption is present. With no theme CSS a figure still
+reads as an image (or video) followed by its caption; themes may restyle the
+widths and caption but must keep the classes above.

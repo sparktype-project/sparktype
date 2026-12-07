@@ -345,3 +345,42 @@
     background-color: var(--primary);
   }
 }
+
+/* figure card */
+@layer components {
+  .card-figure {
+    @apply relative;
+  }
+
+  .card-figure--wide {
+    @apply -mx-4 md:-mx-10;
+  }
+
+  .card-figure--full {
+    @apply -mx-4 md:-mx-16;
+  }
+
+  .card-figure__image {
+    @apply block h-auto w-full rounded-md border border-border/50;
+  }
+
+  .card-figure__empty {
+    @apply flex flex-col items-center gap-3 rounded-md border border-dashed border-border bg-muted/20 px-6 py-10 text-sm text-muted-foreground;
+  }
+
+  .card-figure__empty-label {
+    @apply m-0 text-sm font-medium;
+  }
+
+  .card-figure__empty-actions {
+    @apply flex items-center gap-2;
+  }
+
+  .card-figure__caption {
+    @apply mt-2 block w-full border-0 bg-transparent px-0 py-1 text-center text-sm text-muted-foreground placeholder:text-muted-foreground/60 focus:outline-none;
+  }
+
+  .card-figure__error {
+    @apply m-0 text-xs text-destructive;
+  }
+}
