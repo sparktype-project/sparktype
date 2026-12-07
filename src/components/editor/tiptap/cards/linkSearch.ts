@@ -5,16 +5,38 @@ export interface PageSearchResult {
   path: string;
 }
 
+/**
+ * The public URL path for a structure node. The manifest stores the content
+ * file path in `path` (`content/about.md`) and the URL segment in `slug`
+ * (`about`), so links must be built from the slug chain, not from `path`.
+ */
+function pagePath(node: StructureNode, parentPath: string): string {
+  const slug = typeof node.slug === 'string' ? node.slug.trim().replace(/^\/+|\/+$/g, '') : '';
+
+  if (slug !== '') {
+    return `${parentPath === '/' ? '' : parentPath}/${slug}`;
+  }
+
+  // A node without a slug is the homepage, or already carries a URL path.
+  if (typeof node.path === 'string' && node.path.startsWith('/')) {
+    return node.path;
+  }
+
+  return parentPath || '/';
+}
+
 /** Flatten the site structure into an ordered list of pages. */
 export function flattenStructure(
   structure: StructureNode[] | undefined,
   pages: PageSearchResult[] = [],
+  parentPath = '',
 ): PageSearchResult[] {
   for (const node of structure ?? []) {
-    pages.push({ title: node.title, path: node.path });
+    const path = pagePath(node, parentPath);
+    pages.push({ title: node.title, path });
 
     if (node.children?.length) {
-      flattenStructure(node.children, pages);
+      flattenStructure(node.children, pages, path);
     }
   }
 

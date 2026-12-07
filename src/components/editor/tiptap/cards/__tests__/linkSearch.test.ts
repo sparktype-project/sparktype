@@ -88,4 +88,44 @@ describe('searchSitePages', () => {
   test('returns nothing when no page matches', () => {
     expect(searchSitePages(structure, 'pricing')).toEqual([]);
   });
+
+  test('uses slug-based page URLs, not the manifest content file paths', () => {
+    const manifestStructure: StructureNode[] = [
+      {
+        type: 'page',
+        title: 'Home',
+        path: 'content/index.md',
+        slug: '',
+        children: [
+          {
+            type: 'page',
+            title: 'Cards Test Page',
+            path: 'content/cards-test-page.md',
+            slug: 'cards-test-page',
+          },
+          {
+            type: 'page',
+            title: 'Blog',
+            path: 'content/blog/index.md',
+            slug: 'blog',
+            children: [
+              {
+                type: 'page',
+                title: 'Post',
+                path: 'content/blog/post.md',
+                slug: 'post',
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    expect(searchSitePages(manifestStructure, '').map((page) => page.path)).toEqual([
+      '/',
+      '/cards-test-page',
+      '/blog',
+      '/blog/post',
+    ]);
+  });
 });
