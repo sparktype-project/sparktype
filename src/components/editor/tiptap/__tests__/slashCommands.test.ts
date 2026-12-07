@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import {
   SLASH_MENU_CHROME_HEIGHT,
+  SLASH_MENU_MAX_LIST_HEIGHT,
   getSlashMenuAnchorRect,
   getSlashMenuPosition,
 } from '../extensions/slashMenuPosition';
@@ -75,7 +76,7 @@ describe('getSlashMenuPosition', () => {
     expect(position.top).toBe(152);
     expect(position.bottom).toBeUndefined();
     expect(position.left).toBe(80);
-    expect(position.maxHeight).toBe(320);
+    expect(position.maxHeight).toBe(SLASH_MENU_MAX_LIST_HEIGHT);
   });
 
   test('flips above the trigger near the bottom and anchors by its bottom edge', () => {
@@ -88,7 +89,7 @@ describe('getSlashMenuPosition', () => {
     // Anchoring by `bottom` means the menu grows upward without knowing its own height.
     expect(position.bottom).toBe(148);
     expect(position.top).toBeUndefined();
-    expect(position.maxHeight).toBe(320);
+    expect(position.maxHeight).toBe(SLASH_MENU_MAX_LIST_HEIGHT);
   });
 
   test('never lets a tall list leave the viewport in a short window', () => {
@@ -134,7 +135,7 @@ describe('getSlashMenuPosition', () => {
       viewport,
     });
 
-    expect(position.left).toBe(1280 - 288 - 16);
+    expect(position.left).toBe(1280 - 544 - 16);
   });
 
   test('clamps horizontally using a measured width when given', () => {

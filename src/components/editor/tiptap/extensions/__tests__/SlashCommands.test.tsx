@@ -7,13 +7,13 @@ import { getCards, type CardDefinition } from '../../cards/cardRegistry';
 import { runSlashCard, shouldCloseSlashMenu } from '../SlashCommands';
 
 describe('SlashMenu', () => {
-  test('renders group headings and one-line descriptions', () => {
+  test('renders group headings and exposes descriptions as tooltips', () => {
     render(<SlashMenu items={getCards()} query="" command={() => {}} />);
 
     expect(screen.getByText('Media')).toBeInTheDocument();
     expect(screen.getByText('Layout')).toBeInTheDocument();
-    expect(screen.getByText('Plain paragraph')).toBeInTheDocument();
-    expect(screen.getByText('Upload an image or paste a URL')).toBeInTheDocument();
+    expect(screen.getByTitle('Plain paragraph')).toHaveTextContent('Text');
+    expect(screen.getByTitle('Upload an image or paste a URL')).toHaveTextContent('Image');
   });
 
   test('selecting an item passes it and the query to the command', async () => {

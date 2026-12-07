@@ -12,13 +12,13 @@ import type { Editor, Range } from '@tiptap/core';
 
 const SLASH_MENU_GAP = 8;
 const SLASH_MENU_MARGIN = 16;
-const SLASH_MENU_FALLBACK_WIDTH = 288;
+const SLASH_MENU_FALLBACK_WIDTH = 544;
 /**
  * Everything in the menu that is not the scrolling list (border plus the `p-2` padding and the
  * list's own spacing). Measured in the browser: the menu is the list height plus 20px.
  */
 export const SLASH_MENU_CHROME_HEIGHT = 20;
-export const SLASH_MENU_MAX_LIST_HEIGHT = 320;
+export const SLASH_MENU_MAX_LIST_HEIGHT = 520;
 /** Below this much list room, the menu prefers the larger side instead of squeezing below. */
 const SLASH_MENU_COMFORTABLE_LIST_HEIGHT = 200;
 
@@ -30,7 +30,7 @@ const SLASH_MENU_COMFORTABLE_LIST_HEIGHT = 200;
  */
 export interface SlashMenuPositionInput {
   anchorRect: Pick<DOMRect, 'bottom' | 'left' | 'top'>;
-  /** Measured menu width when known; the menu is a fixed `w-72`, so this is optional. */
+  /** Measured menu width when known; the menu is a fixed `w-[34rem]`, so this is optional. */
   menuWidth?: number;
   viewport: {
     width: number;
