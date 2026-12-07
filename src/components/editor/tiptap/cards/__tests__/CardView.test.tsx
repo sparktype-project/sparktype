@@ -173,6 +173,10 @@ describe('CardView', () => {
   });
 
   test('getCardExtensions is the registration point for card nodes', () => {
-    expect(getCardExtensions().map((extension) => extension.name)).toContain('gallery');
+    const names = getCardExtensions().map((extension) => extension.name);
+    expect(names).toEqual(expect.arrayContaining(['gallery', 'callout', 'cta']));
+    expect(
+      Array.isArray(getCardExtensions({ siteId: 'site-1', collections: [{ id: 'news', name: 'News' }] })),
+    ).toBe(true);
   });
 });

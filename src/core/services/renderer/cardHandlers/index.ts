@@ -1,5 +1,7 @@
 import type { CardHandler } from '../cardDirectives';
 import { figureHandler } from './figure';
+import { calloutHandler } from './callout';
+import { ctaHandler } from './cta';
 import { galleryHandler } from './gallery';
 
 /**
@@ -13,4 +15,6 @@ import { galleryHandler } from './gallery';
 export const CARD_RENDER_HANDLERS: Record<string, CardHandler> = {
   figure: figureHandler,
   gallery: galleryHandler,
+  callout: calloutHandler,
+  cta: ctaHandler,
 };

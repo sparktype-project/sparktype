@@ -11,6 +11,8 @@ import {
   Library,
   List,
   ListOrdered,
+  Megaphone,
+  MessageSquareQuote,
   Minus,
   Pilcrow,
   Quote,
@@ -432,3 +434,40 @@ export function groupCards(cardList: CardDefinition[]): CardGroupSection[] {
     items: cardList.filter((card) => card.group === group),
   })).filter((section) => section.items.length > 0);
 }
+
+registerCard({
+  id: 'callout',
+  title: 'Callout',
+  description: 'Highlighted note with an emoji',
+  group: 'cards',
+  keywords: ['callout', 'note', 'tip', 'warning', 'info', 'aside', 'banner'],
+  icon: icon(MessageSquareQuote),
+  insert: ({ editor, range }) => {
+    editor
+      .chain()
+      .focus()
+      .deleteRange(range)
+      .insertContent({ type: 'callout', content: [{ type: 'paragraph' }] })
+      .run();
+  },
+});
+
+registerCard({
+  id: 'cta',
+  title: 'Call to action',
+  description: 'Panel with a button and a link',
+  group: 'cards',
+  keywords: ['cta', 'call to action', 'button', 'signup', 'banner', 'promo'],
+  icon: icon(Megaphone),
+  insert: ({ editor, range }) => {
+    editor
+      .chain()
+      .focus()
+      .deleteRange(range)
+      .insertContent({
+        type: 'cta',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Tell people what happens next.' }] }],
+      })
+      .run();
+  },
+});

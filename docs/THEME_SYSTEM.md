@@ -1006,3 +1006,67 @@ Classes a theme can style:
 Images inside a row are plain `<img>` elements. Without CSS the gallery degrades to a stack of
 readable images. Use the theme's own spacing, border and muted-text tokens; do not add inline
 styles or colour values in the renderer.
+## Card: callout
+
+A highlighted note with an optional emoji and one paragraph of inline text. Stored as a
+`remark-directive` container:
+
+```markdown
+:::callout{color="blue" emoji="💡"}
+Body text, inline markdown only.
+:::
+```
+
+Both attributes are optional. `color` defaults to `green` and is omitted when default. `emoji`
+defaults to 💡 and is omitted when default; `emoji="none"` stores "no emoji". Themes must not
+be given hex values in content: the colour is a named token, and the theme maps it to CSS.
+
+Class contract (no inline `style` is emitted):
+
+| Class | Meaning |
+|-------|---------|
+| `.sparktype-callout` | The coloured box. |
+| `.sparktype-callout--white`, `--grey`, `--blue`, `--green`, `--yellow`, `--red`, `--pink`, `--purple`, `--accent` | Background token for the box. |
+| `.sparktype-callout__emoji` | The optional emoji, a decorative `span`. |
+| `.sparktype-callout__body` | Wrapper around the callout's paragraph. |
+
+The theme sets three variables per colour: `--sparktype-callout-<colour>-bg`,
+`--sparktype-callout-<colour>-fg` and `--sparktype-callout-<colour>-border`. The built-in
+themes define light-mode defaults for all nine; a theme can restyle any of them without
+touching content. With no CSS at all the callout is still a readable block of text.
+
+## Card: cta
+
+A call-to-action panel with body paragraphs, an optional image, and one button. Stored as a
+`remark-directive` container:
+
+```markdown
+:::cta{layout="minimal" align="center" color="grey" button="Get started" href="/signup" target="_blank"}
+Body text, one or more paragraphs.
+:::
+```
+
+Every attribute is optional. Defaults are omitted from the stored directive: `layout` is
+`immersive` (the other value is `minimal`), `align` is `left` (or `center`), `color` is `grey`
+(the callout colour tokens), `button` and `href` are empty, `target` is the same tab
+(`_blank` asks for a new tab), `buttoncolor` is `accent` (or `dark` / `light`) and `image` is
+empty.
+
+`href` accepts `http`, `https`, `mailto` or a relative/site path. `javascript:` and `data:`
+URLs are rejected in the editor and stripped when rendering; the button then renders as a
+non-link element. A `_blank` target always renders `rel="noopener noreferrer"`.
+
+Class contract (no inline `style` is emitted):
+
+| Class | Meaning |
+|-------|---------|
+| `.sparktype-cta` | The panel. |
+| `.sparktype-cta--minimal`, `--immersive` | Layout: minimal drops the panel background and padding. |
+| `.sparktype-cta--align-left`, `--align-center` | Content alignment. |
+| `.sparktype-cta--white`, `--grey`, `--blue`, `--green`, `--yellow`, `--red`, `--pink`, `--purple`, `--accent` | Background token, reusing the callout variables `--sparktype-callout-<colour>-bg` / `-fg`. |
+| `.sparktype-cta__image` | Optional image above the body. |
+| `.sparktype-cta__body` | Wrapper around the body paragraphs. |
+| `.sparktype-cta__button` | The button; `.sparktype-cta__button--accent`, `--dark`, `--light` set its colours. |
+
+The CTA deliberately reuses the callout colour variables, so restyling a callout colour also
+restyles the matching CTA background. With no CSS the CTA is still readable text plus a link.
