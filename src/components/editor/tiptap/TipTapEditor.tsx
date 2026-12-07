@@ -9,7 +9,6 @@ import {
 } from 'react';
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import type { Extensions } from '@tiptap/core';
-import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from '@tiptap/markdown';
 import Link from '@tiptap/extension-link';
@@ -24,7 +23,6 @@ import CharacterCount from '@tiptap/extension-character-count';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import FileHandler from '@tiptap/extension-file-handler';
 import { common, createLowlight } from 'lowlight';
-import { Link2, Quote } from 'lucide-react';
 import { Button } from '@/core/components/ui/button';
 import {
   Dialog,
@@ -46,6 +44,7 @@ import { getCards, type CardDefinition } from './cards/cardRegistry';
 import { SlashCommands } from './extensions/SlashCommands';
 import { MoveBlock } from './extensions/MoveBlock';
 import { BlockHandle } from './menus/BlockHandle';
+import { SelectionToolbar } from './menus/SelectionToolbar';
 import { SparktypeImage } from './extensions/SparktypeImage';
 import { SparktypeVideo } from './extensions/SparktypeVideo';
 import { MEDIA_TYPES, NODE_NAMES } from './constants';
@@ -92,7 +91,7 @@ interface TipTapEditorProps {
   collections?: CollectionDefinition[];
 }
 
-type UrlDialogMode = 'image' | 'video' | 'link' | null;
+type UrlDialogMode = 'image' | 'video' | null;
 
 export interface EditorExtensionOptions {
   placeholder?: string;
@@ -195,28 +194,6 @@ export function getEditorExtensions(options: EditorExtensionOptions = {}): Exten
 }
 
 
-function ToolbarButton({
-  active = false,
-  onClick,
-  children,
-}: {
-  active?: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <Button
-      type="button"
-      variant={active ? 'default' : 'outline'}
-      size="sm"
-      className="h-8"
-      onClick={onClick}
-    >
-      {children}
-    </Button>
-  );
-}
-
 function UrlDialog({
   mode,
   editor,
@@ -236,19 +213,13 @@ function UrlDialog({
     }
   }, [open]);
 
-  const title = mode === 'image' ? 'Insert image by URL' : mode === 'video' ? 'Insert video by URL' : 'Edit link';
+  const title = mode === 'video' ? 'Insert video by URL' : 'Insert image by URL';
 
   const handleSubmit = useCallback(() => {
     if (!mode) {
       return;
     }
     if (!isValidUrl(value)) {
-      return;
-    }
-
-    if (mode === 'link') {
-      editor.chain().focus().extendMarkRange('link').setLink({ href: value }).run();
-      onOpenChange(false);
       return;
     }
 
@@ -608,51 +579,7 @@ export const TipTapEditor = forwardRef<TipTapEditorRef, TipTapEditorProps>(
           }}
         />
 
-        {readOnly ? null : (
-          <BubbleMenu
-            editor={editor}
-            style={{ zIndex: 80 }}
-            className="rounded-md border bg-background p-1 shadow-sm"
-          >
-            <div className="flex items-center gap-1">
-              <ToolbarButton active={editor.isActive('paragraph')} onClick={() => editor.chain().focus().setParagraph().run()}>
-                P
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('heading', { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}>
-                H1
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('heading', { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}>
-                H2
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('heading', { level: 3 })} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}>
-                H3
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}>
-                B
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}>
-                I
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}>
-                S
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}>
-                {'</>'}
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('blockquote')} onClick={() => editor.chain().focus().toggleBlockquote().run()}>
-                <Quote className="h-4 w-4" />
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('link')} onClick={() => setUrlDialogMode('link')}>
-                <Link2 className="h-4 w-4" />
-              </ToolbarButton>
-              {editor.isActive('link') ? (
-                <Button type="button" variant="ghost" size="sm" onClick={() => editor.chain().focus().unsetLink().run()}>
-                  Remove
-                </Button>
-              ) : null}
-            </div>
-          </BubbleMenu>
-        )}
+        {readOnly ? null : <SelectionToolbar editor={editor} siteId={siteId} />}
 
         <div className="rounded-lg border bg-background px-4 py-5">
           <EditorContent editor={editor} className="min-h-[420px] outline-none [&_.ProseMirror]:min-h-[420px] [&_.ProseMirror]:outline-none" />
