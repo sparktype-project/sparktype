@@ -1,4 +1,5 @@
 import type { Extension } from '@tiptap/core';
+import { Gallery } from './Gallery';
 
 export { CardView } from './CardView';
 export type { CardViewProps } from './CardView';
@@ -21,6 +22,5 @@ export type {
 export function getCardExtensions(
   opts: { siteId?: string; collections?: Array<{ id: string; name: string }> } = {},
 ): Extension[] {
-  void opts;
-  return [];
+  return [Gallery.configure({ siteId: opts.siteId }) as unknown as Extension];
 }

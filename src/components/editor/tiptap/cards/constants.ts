@@ -15,6 +15,12 @@ export const CARD_GROUP_LABELS = {
 
 export type CardGroup = keyof typeof CARD_GROUP_LABELS;
 
+/** Most images one gallery card can hold. */
+export const GALLERY_MAX_IMAGES = 9;
+
+/** Most images a gallery puts on a single row. */
+export const GALLERY_MAX_PER_ROW = 3;
+
 /** The order groups appear in the slash menu and the "+" menu. */
 export const CARD_GROUP_ORDER: readonly CardGroup[] = [
   'text',

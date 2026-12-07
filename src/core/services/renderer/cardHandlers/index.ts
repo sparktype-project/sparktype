@@ -1,5 +1,6 @@
 import type { CardHandler } from '../cardDirectives';
 import { figureHandler } from './figure';
+import { galleryHandler } from './gallery';
 
 /**
  * Every card render handler, keyed by directive name.
@@ -11,4 +12,5 @@ import { figureHandler } from './figure';
  */
 export const CARD_RENDER_HANDLERS: Record<string, CardHandler> = {
   figure: figureHandler,
+  gallery: galleryHandler,
 };

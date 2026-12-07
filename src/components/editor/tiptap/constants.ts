@@ -10,6 +10,7 @@ export const NODE_NAMES = {
   video: 'sparktypeVideo',
   mediaEmbed: 'mediaEmbed',
   collectionView: 'collectionView',
+  gallery: 'gallery',
   columnGroup: 'columnGroup',
   column: 'column',
 } as const;

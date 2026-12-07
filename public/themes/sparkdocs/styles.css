@@ -50,3 +50,9 @@
   background: #000;
 }
 /* sparktype-video: end */
+/* sparktype-gallery: begin */
+.sparktype-gallery{display:grid;gap:.5rem;margin:2rem 0}
+.sparktype-gallery-row{display:flex;gap:.5rem;align-items:stretch}
+.sparktype-gallery-row>img{flex:1 1 0;min-width:0;width:100%;height:auto;margin:0;border:1px solid var(--border,#e5e7eb);border-radius:calc(var(--radius,.625rem)*.6);object-fit:cover}
+.sparktype-gallery__caption{margin:0;color:var(--muted-foreground,#6b7280);font-size:.875rem;line-height:1.5;text-align:center}
+/* sparktype-gallery: end */

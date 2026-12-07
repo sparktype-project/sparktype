@@ -7,6 +7,7 @@ import {
   Heading2,
   Heading3,
   Image as ImageIcon,
+  Images,
   Library,
   List,
   ListOrdered,
@@ -339,6 +340,29 @@ const defaultCards: CardDefinition[] = [
 ];
 
 const cards: CardDefinition[] = [...defaultCards];
+
+registerCard({
+  id: 'gallery',
+  title: 'Gallery',
+  description: 'A row of images, up to nine',
+  group: 'media',
+  keywords: ['gallery', 'photos', 'grid', 'album'],
+  icon: icon(Images),
+  insert: ({ editor, range }) => {
+    editor
+      .chain()
+      .focus()
+      .deleteRange(range)
+      .insertContent({
+        type: NODE_NAMES.gallery,
+        attrs: {
+          images: [],
+          caption: null,
+        },
+      })
+      .run();
+  },
+});
 
 /** Add a card to the menu, or replace the entry with the same id in place. */
 export function registerCard(definition: CardDefinition): void {

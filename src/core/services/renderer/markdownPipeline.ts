@@ -8,6 +8,7 @@ import { getUrlForNode } from '@/core/services/urlUtils.service';
 import { getRelativePath } from '@/core/services/relativePaths.service';
 import { isAbsoluteOrSpecialImageUrl, isExternalOrDataImageUrl } from './images';
 import { remarkSparktypeCards } from './cardDirectives';
+import './cardHandlers';
 import type {
     CollectionDirectiveAttributes,
     HastElementNode,
@@ -91,6 +92,21 @@ function serializeMdxJsxAttributes(attributes: MdxJsxAttribute[] = []): string {
 
 function isCustomMdxElement(node: MdxJsxElementLike): boolean {
     return node.name === 'column_group' || node.name === 'column';
+}
+
+/**
+ * Card handlers emit `sparktype-*` divs that can contain row divs, which would
+ * otherwise match the column heuristic below and be rewritten as columns.
+ */
+function hasSparktypeClass(node: HastElementNode): boolean {
+    const className = node.properties?.className;
+    const names = Array.isArray(className)
+        ? className
+        : typeof className === 'string'
+          ? className.split(/\s+/)
+          : [];
+
+    return names.some((name) => typeof name === 'string' && name.startsWith('sparktype-'));
 }
 
 function hasMdxAttribute(node: MdxJsxElementLike, name: string): boolean {
@@ -365,7 +381,7 @@ export async function renderMarkdownToHtml({
             const isColumnGroup = elementNode.tagName === 'div' &&
               elementNode.children?.some((child) => child.tagName === 'div');
 
-            if (isColumnGroup && elementParent?.type === 'root') {
+            if (isColumnGroup && !hasSparktypeClass(elementNode) && elementParent?.type === 'root') {
               // This is likely a column_group
               const columnCount = elementNode.children?.filter((child) =>
                 child.type === 'element' && child.tagName === 'div'

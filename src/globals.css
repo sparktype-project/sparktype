@@ -407,3 +407,83 @@
     @apply rounded-md border border-border/50 bg-muted/20 p-4 text-sm;
   }
 }
+
+/* gallery card */
+@layer components {
+  .gallery-card {
+    @apply relative grid gap-3 rounded-md border border-dashed border-border/70 p-3;
+  }
+
+  .gallery-card--drag-over {
+    @apply border-primary bg-primary/5;
+  }
+
+  .gallery-card__empty {
+    @apply grid justify-items-center gap-2 py-6 text-center;
+  }
+
+  .gallery-card__hint {
+    @apply text-sm text-muted-foreground;
+  }
+
+  .gallery-card__add {
+    @apply inline-flex min-h-6 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-sm font-medium hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .gallery-card__rows {
+    @apply grid gap-2;
+  }
+
+  .gallery-card__row {
+    @apply grid gap-2;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .gallery-card__tile {
+    @apply relative m-0 overflow-hidden rounded-md border border-border/60 bg-muted/20;
+  }
+
+  .gallery-card__image {
+    @apply block aspect-[4/3] w-full object-cover;
+  }
+
+  .gallery-card__grip {
+    @apply absolute left-1 top-1 z-10 cursor-grab rounded bg-background/80 p-0.5 text-muted-foreground;
+  }
+
+  .gallery-card__remove {
+    @apply absolute right-1 top-1 z-10 flex h-6 w-6 items-center justify-center rounded bg-background/80 text-muted-foreground hover:bg-destructive/10 hover:text-destructive;
+  }
+
+  .gallery-card__fields {
+    @apply grid gap-1 border-t border-border/60 p-1.5;
+  }
+
+  .gallery-card__field {
+    @apply grid gap-0.5;
+  }
+
+  .gallery-card__field-label {
+    @apply text-[10px] font-medium uppercase tracking-wide text-muted-foreground;
+  }
+
+  .gallery-card__field input {
+    @apply min-h-6 w-full rounded border border-border bg-background px-1.5 py-0.5 text-xs;
+  }
+
+  .gallery-card__footer {
+    @apply flex flex-wrap items-end justify-between gap-2;
+  }
+
+  .gallery-card__caption {
+    @apply min-w-48 flex-1;
+  }
+
+  .gallery-card__status {
+    @apply text-xs text-muted-foreground;
+  }
+
+  .gallery-card__error {
+    @apply rounded border border-destructive/40 bg-destructive/10 px-2 py-1 text-xs text-destructive;
+  }
+}
