@@ -13,7 +13,7 @@ import {
 } from '../cards/cardRegistry';
 import { SlashMenu, type SlashMenuProps, type SlashMenuRef } from '../menus/SlashMenu';
 import {
-  SLASH_MENU_CHROME_HEIGHT,
+  SLASH_MENU_MAX_LIST_HEIGHT,
   getSlashMenuAnchorRect,
   getSlashMenuPosition,
 } from './slashMenuPosition';
@@ -66,63 +66,89 @@ export function shouldCloseSlashMenu(
 
 function buildSuggestionRenderer() {
   let component: ReactRenderer<SlashMenuRef, SlashMenuProps> | null = null;
+  let latestProps: SuggestionRendererProps | null = null;
 
-  const updatePosition = (props: SuggestionRendererProps) => {
+  const computePlacement = (props: SuggestionRendererProps) => {
     const rect = getSlashMenuAnchorRect({
       editor: props.editor,
       range: props.range,
       clientRect: props.clientRect,
     });
 
-    if (!component || !rect) {
-      return;
+    if (!rect) {
+      return null;
     }
 
-    const menuRect = component.element.getBoundingClientRect();
-    const listElement = component.element.querySelector<HTMLElement>('[data-slash-menu-list="true"]');
-    const chromeHeight = Math.max(
-      SLASH_MENU_CHROME_HEIGHT,
-      menuRect.height - (listElement?.clientHeight ?? 0),
-    );
-    const position = getSlashMenuPosition({
+    return getSlashMenuPosition({
       anchorRect: rect,
-      menuSize: {
-        width: menuRect.width,
-        chromeHeight,
-        contentHeight: listElement?.scrollHeight ?? Math.max(0, menuRect.height - chromeHeight),
-      },
       viewport: {
         width: window.innerWidth,
         height: window.innerHeight,
       },
     });
+  };
+
+  // Placement never measures the menu (see slashMenuPosition.ts), so it is safe to apply
+  // synchronously, including before the menu has painted its first frame.
+  const applyPlacement = (placement: ReturnType<typeof getSlashMenuPosition>) => {
+    if (!component) {
+      return;
+    }
+
+    const style = component.element.style;
+    style.position = 'fixed';
+    style.left = `${placement.left}px`;
+    style.top = placement.top === undefined ? 'auto' : `${placement.top}px`;
+    style.bottom = placement.bottom === undefined ? 'auto' : `${placement.bottom}px`;
+    style.zIndex = '80';
+  };
+
+  const updatePosition = (props: SuggestionRendererProps) => {
+    latestProps = props;
+    const placement = computePlacement(props);
+
+    if (!component || !placement) {
+      return;
+    }
 
     component.updateProps({
       items: props.items,
       query: props.query,
       command: (item: CardDefinition, query: string) => props.command({ item, query }),
-      listMaxHeight: position.maxHeight,
+      listMaxHeight: placement.maxHeight,
     });
-    component.element.style.position = 'fixed';
-    component.element.style.left = `${position.left}px`;
-    component.element.style.top = `${position.top}px`;
-    component.element.style.zIndex = '80';
+    applyPlacement(placement);
+  };
+
+  const reposition = () => {
+    if (latestProps) {
+      updatePosition(latestProps);
+    }
   };
 
   return {
     onStart: (props: SuggestionRendererProps) => {
+      latestProps = props;
+      const placement = computePlacement(props);
+
       component = new ReactRenderer(SlashMenu, {
         editor: props.editor,
         props: {
           items: props.items,
           query: props.query,
           command: (item: CardDefinition, query: string) => props.command({ item, query }),
-          listMaxHeight: 320,
+          listMaxHeight: placement?.maxHeight ?? SLASH_MENU_MAX_LIST_HEIGHT,
         },
       });
 
       document.body.appendChild(component.element);
-      updatePosition(props);
+
+      if (placement) {
+        applyPlacement(placement);
+      }
+
+      window.addEventListener('resize', reposition);
+      window.addEventListener('scroll', reposition, true);
     },
 
     onUpdate: (props: SuggestionRendererProps) => {
@@ -132,8 +158,11 @@ function buildSuggestionRenderer() {
     onKeyDown: (props: SuggestionKeyDownProps) => component?.ref?.onKeyDown(props) ?? false,
 
     onExit: () => {
+      window.removeEventListener('resize', reposition);
+      window.removeEventListener('scroll', reposition, true);
       component?.destroy();
       component = null;
+      latestProps = null;
     },
   };
 }

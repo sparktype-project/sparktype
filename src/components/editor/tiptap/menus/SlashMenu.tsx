@@ -89,7 +89,7 @@ export const SlashMenu = forwardRef<SlashMenuRef, SlashMenuProps>(function Slash
         ref={listRef}
         data-slash-menu-list="true"
         className="overflow-y-auto"
-        style={listMaxHeight ? { maxHeight: `${listMaxHeight}px` } : undefined}
+        style={listMaxHeight !== undefined ? { maxHeight: `${listMaxHeight}px` } : undefined}
       >
         {groups.map((section) => (
           <div key={section.group} className="pb-1">
