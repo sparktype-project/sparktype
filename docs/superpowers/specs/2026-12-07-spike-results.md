@@ -75,3 +75,60 @@ Both `@tiptap/extension-underline` and `@tiptap/extension-text-align` were remov
 so the mark cannot come back through the kit. `getEditorExtensions()` is now exported from
 `TipTapEditor.tsx` and pinned by a test.
 
+## Task 3: Directive tokenizer factory (the spike gate)
+
+### Result: gate passed
+
+`src/components/editor/tiptap/cards/directives.ts` builds container directives with
+`@tiptap/markdown`'s extension API. All three risky points are proven:
+
+- **(a) Container directives with nested markdown children round-trip.** The tokenizer's
+  `tokenize` re-lexes the body with the lexer's `blockTokens`, and `tokenFor` turns those tokens
+  into children with the parse helper. A body of a bold paragraph plus a bullet list parses to
+  `paragraph` + `bulletList` and re-serializes byte-for-byte.
+- **(b) Fence nesting works.** A closer must use exactly the opening fence's colon count, so
+  `::::columns` outer and `:::callout` inner nest and round-trip unchanged. Nesting the same
+  directive inside itself is also depth-tracked.
+- **(c) Drag handle installed with no token** (Task 1), so nothing here blocks the design.
+
+### The child-parsing helper
+
+The exact name is **`helpers.parseChildren`**, on `MarkdownParseHelpers` from `@tiptap/core`,
+provided by `MarkdownManager.createParseHelpers()` in `@tiptap/markdown`
+(`parseChildren: (tokens) => this.parseTokens(tokens)`). There is also an optional
+`helpers.parseBlockChildren`. For re-lexing the body, the tokenizer's `lexer.blockTokens(src)`
+is used (the manager wraps it to preserve lexer `state.top`).
+
+So the plan's spike failure condition ("if there is no child-parsing helper, report and stop")
+does not apply: the helper exists and works.
+
+### Interface delivered
+
+- `parseDirectiveAttrs(raw)` / `serializeDirectiveAttrs(attrs)`
+- `createContainerDirective(name)` → `{ markdownTokenName, markdownTokenizer, tokenFor }`
+- `renderContainerDirective(name, attrs, bodyMarkdown, fence?)`
+- `renderLeafDirective(name, attrs)`
+
+### Deviations from the plan's literal interface text
+
+- **Brace escaping.** The plan asked for escaping `"`, `\`, `{` and `}`. Only `"` and `\` are
+  escaped. Values are always double-quoted and both the tokenizer and attribute parser scan for
+  the closing `}` with quote awareness, so `{x}` stays literal. Escaping braces would rewrite
+  every caption containing `{` into `\{` and risk a mismatch with `remark-directive`'s own
+  attribute grammar on the render side; the plan's own round-trip fixture
+  (`title="He said \"hi\" {x}"`) can only pass byte-for-byte with braces unescaped.
+- `serializeDirectiveAttrs` also omits `null`, not just `undefined` / `''` / `false`, because
+  TipTap attribute defaults are often `null`.
+- `tokenFor` returns `{ attrs, content, fence, bodyMarkdown }`: a neutral shape the card node
+  spreads into `helpers.createNode`. The fence is returned so a node can keep its opening fence
+  length and re-serialize nested containers byte-for-byte.
+- Card nodes must render children with `helpers.renderChildren(node.content, '\n\n')`, otherwise
+  blocks are joined with a single newline. This is noted here because every card will need it.
+
+### Verification
+
+- `npx vitest run src/components/editor/tiptap/cards/__tests__/directives.test.ts` → 11 tests pass.
+- `npx vitest run src/components/editor/tiptap` → 8 files, 41 tests pass.
+- `npx eslint` on the new files → clean.
+
+
