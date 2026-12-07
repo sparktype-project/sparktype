@@ -1,9 +1,10 @@
 import { createRef } from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { ReactNodeViewProps } from '@tiptap/react';
 import { CollectionViewNode } from '../CollectionView';
+import { renderCollectionViewDirective } from '../../helpers';
 import { useAppStore } from '@/core/state/useAppStore';
 import { getLayoutManifest } from '@/core/services/config/configHelpers.service';
 
@@ -160,6 +161,50 @@ function createProps(): CollectionNodeViewProps {
   };
 }
 
+function createSelectedProps(): CollectionNodeViewProps {
+  const props = createProps();
+  props.selected = true;
+  return props;
+}
+
+describe('renderCollectionViewDirective', () => {
+  // Captured from the implementation before the settings panel change. These
+  // outputs are the stored-markdown contract and must never shift.
+
+  test('serializes defaults byte-for-byte', () => {
+    expect(renderCollectionViewDirective({})).toBe(
+      '::collection_view{layout="list-view" maxItems="10" sortBy="date" sortOrder="desc"}',
+    );
+  });
+
+  test('serializes every field byte-for-byte', () => {
+    expect(
+      renderCollectionViewDirective({
+        collection: 'posts',
+        layout: 'grid-view',
+        displayType: 'card',
+        maxItems: 6,
+        sortBy: 'title',
+        sortOrder: 'asc',
+        tagFilters: ['topic-news', 'topic-guides'],
+      }),
+    ).toBe(
+      '::collection_view{collection="posts" layout="grid-view" displayType="card" maxItems="6" sortBy="title" sortOrder="asc" tagFilters="topic-news,topic-guides"}',
+    );
+  });
+
+  test('serializes tag filters with default layout fields byte-for-byte', () => {
+    expect(
+      renderCollectionViewDirective({
+        collection: 'news',
+        tagFilters: ['region-emea'],
+      }),
+    ).toBe(
+      '::collection_view{collection="news" layout="list-view" maxItems="10" sortBy="date" sortOrder="desc" tagFilters="region-emea"}',
+    );
+  });
+});
+
 describe('CollectionViewNode', () => {
   beforeEach(() => {
     pointerCaptureProto.hasPointerCapture = vi.fn(() => false);
@@ -194,22 +239,39 @@ describe('CollectionViewNode', () => {
     vi.clearAllMocks();
   });
 
-  test('shows dropdown-backed layout, display type, and tag filter options from the selected collection content type', async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
+  test('shows the inline settings panel below a selected card and no dialog', () => {
+    render(<CollectionViewNode {...createSelectedProps()} />);
 
+    expect(screen.getByRole('region', { name: /collection view settings/i })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /configure/i })).not.toBeInTheDocument();
+  });
+
+  test('hides the settings panel while the card is not selected', () => {
     render(<CollectionViewNode {...createProps()} />);
 
-    await user.click(screen.getByRole('button', { name: /configure/i }));
+    expect(screen.queryByRole('region', { name: /collection view settings/i })).not.toBeInTheDocument();
+  });
 
-    const comboboxes = screen.getAllByRole('combobox');
-    await user.click(comboboxes[1]!);
+  test('changing max items calls updateAttributes with the new number', () => {
+    const props = createSelectedProps();
+    render(<CollectionViewNode {...props} />);
 
-    expect(await screen.findByRole('option', { name: 'List' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Grid' })).toBeInTheDocument();
-    await user.click(screen.getByRole('option', { name: 'List' }));
+    fireEvent.change(screen.getByLabelText('Max items'), { target: { value: '6' } });
 
-    const refreshedComboboxes = screen.getAllByRole('combobox');
-    await user.click(refreshedComboboxes[2]!);
+    expect(props.updateAttributes).toHaveBeenCalledWith({ maxItems: 6 });
+  });
+
+  test('shows layout, display type, and tag filter options from the selected collection content type', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const props = createSelectedProps();
+
+    render(<CollectionViewNode {...props} />);
+
+    await user.click(screen.getByRole('button', { name: 'Grid' }));
+    expect(props.updateAttributes).toHaveBeenCalledWith({ layout: 'grid-view' });
+
+    await user.click(screen.getByRole('combobox', { name: 'Display type' }));
 
     expect(await screen.findByRole('option', { name: 'Card' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Hero' })).toBeInTheDocument();
@@ -218,5 +280,24 @@ describe('CollectionViewNode', () => {
     expect(screen.getByText('Guides')).toBeInTheDocument();
     expect(screen.getByText('Alpha')).toBeInTheDocument();
     expect(screen.queryByText('EMEA')).not.toBeInTheDocument();
+  });
+
+  test('keeps the placeholder when no collection is selected', () => {
+    const props = createSelectedProps();
+    props.node = {
+      attrs: {
+        collection: '',
+        layout: 'list-view',
+        displayType: '',
+        maxItems: 10,
+        sortBy: 'date',
+        sortOrder: 'desc',
+        tagFilters: [],
+      },
+    } as unknown as CollectionNodeViewProps['node'];
+
+    render(<CollectionViewNode {...props} />);
+
+    expect(screen.getByText('No collection selected')).toBeInTheDocument();
   });
 });
