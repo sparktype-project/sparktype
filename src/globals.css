@@ -321,6 +321,15 @@
     @apply flex items-center;
   }
 
+  /* The drag-handle plugin wraps the handle in an inline-styled z-index: 10 element; lift it
+     above the sidebars (z-65) so the handle can float over the gutter instead of sliding under them. */
+  div:has(> .editor-block-handle) {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    z-index: 66 !important;
+  }
+
   .editor-block-handle__controls {
     @apply flex items-center rounded-md border bg-popover p-0.5 shadow-sm;
   }

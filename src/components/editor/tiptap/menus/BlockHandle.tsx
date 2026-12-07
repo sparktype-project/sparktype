@@ -18,6 +18,9 @@ export function BlockHandle({ editor }: BlockHandleProps) {
     <DragHandle
       editor={editor}
       className="editor-block-handle"
+      // Fixed positioning lets the handle float over the sidebar gutter instead of being
+      // clipped by the editor pane's scroll container.
+      computePositionConfig={{ placement: 'left-start', strategy: 'fixed' }}
       onNodeChange={({ pos }) => {
         positionRef.current = pos;
       }}

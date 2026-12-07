@@ -583,7 +583,7 @@ export const TipTapEditor = forwardRef<TipTapEditorRef, TipTapEditorProps>(
 
         {readOnly ? null : <SelectionToolbar editor={editor} siteId={siteId} />}
 
-        <div className={`rounded-lg border bg-background py-5 pr-4 ${readOnly ? 'pl-4' : 'pl-16'}`}>
+        <div className="rounded-lg border bg-background px-4 py-5">
           <EditorContent editor={editor} className="min-h-[420px] outline-none [&_.ProseMirror]:min-h-[420px] [&_.ProseMirror]:outline-none" />
           {readOnly ? null : <BlockHandle editor={editor} />}
         </div>
