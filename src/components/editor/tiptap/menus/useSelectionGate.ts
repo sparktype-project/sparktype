@@ -20,13 +20,22 @@ export function useSelectionGate({
   const [visible, setVisible] = useState(false);
   const startRef = useRef<{ x: number; y: number } | null>(null);
   const movedRef = useRef(false);
+  const toolbarPressedRef = useRef(false);
 
   useEffect(() => {
     const isInsideToolbar = (target: EventTarget | null) =>
       target instanceof Element && Boolean(target.closest('[data-selection-toolbar="true"]'));
 
     const handleMouseDown = (event: MouseEvent) => {
-      if (event.button !== 0 || isInsideToolbar(event.target)) {
+      if (event.button !== 0) {
+        return;
+      }
+
+      if (isInsideToolbar(event.target)) {
+        // Clicking a toolbar control must not count as a drag, and the blur
+        // that follows must not close the toolbar (the bubble menu makes the
+        // same exception).
+        toolbarPressedRef.current = true;
         return;
       }
 
@@ -65,14 +74,24 @@ export function useSelectionGate({
       setVisible(true);
     };
 
-    document.addEventListener('mousedown', handleMouseDown);
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setVisible(false);
+      }
+    };
+
+    // Capture phase: a toolbar control that autofocuses (the link field) can
+    // blur the editor before the bubble phase reaches this handler.
+    document.addEventListener('mousedown', handleMouseDown, true);
     document.addEventListener('mousemove', handleMouseMove);
     document.addEventListener('mouseup', handleMouseUp);
+    document.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('mousedown', handleMouseDown, true);
       document.removeEventListener('mousemove', handleMouseMove);
       document.removeEventListener('mouseup', handleMouseUp);
+      document.removeEventListener('keydown', handleKeyDown);
     };
   }, [editor, threshold]);
 
@@ -86,11 +105,27 @@ export function useSelectionGate({
         setVisible(false);
       }
     };
+    const handleBlur = ({ event }: { event?: FocusEvent } = {}) => {
+      if (toolbarPressedRef.current) {
+        toolbarPressedRef.current = false;
+        return;
+      }
+
+      const related = event?.relatedTarget;
+
+      if (related instanceof Element && related.closest('[data-selection-toolbar="true"]')) {
+        return;
+      }
+
+      setVisible(false);
+    };
 
     editor.on('selectionUpdate', handleSelectionUpdate);
+    editor.on('blur', handleBlur);
 
     return () => {
       editor.off('selectionUpdate', handleSelectionUpdate);
+      editor.off('blur', handleBlur);
     };
   }, [editor]);
 

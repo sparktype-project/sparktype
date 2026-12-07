@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test } from 'vitest';
 import { Editor, type JSONContent } from '@tiptap/core';
@@ -7,7 +7,7 @@ import Link from '@tiptap/extension-link';
 import { CollectionView } from '../../extensions/CollectionView';
 import { NODE_NAMES } from '../../constants';
 import type { StructureNode } from '@/core/types';
-import { SelectionToolbarPanel } from '../SelectionToolbar';
+import { SelectionToolbar, SelectionToolbarPanel } from '../SelectionToolbar';
 import { shouldShowSelectionToolbar, useSelectionGate } from '../useSelectionGate';
 
 const editors: Editor[] = [];
@@ -120,6 +120,58 @@ describe('useSelectionGate', () => {
     });
 
     expect(result.current.visible).toBe(false);
+  });
+});
+
+describe('SelectionToolbar bubble menu', () => {
+  test('appears after a drag selection and hides on Escape', async () => {
+    const editor = createEditor(doc([paragraph('Some selectable text')]));
+    editor.commands.setTextSelection({ from: 1, to: 5 });
+
+    render(<SelectionToolbar editor={editor} />);
+
+    act(() => {
+      fireEvent.mouseDown(document, { button: 0, clientX: 100, clientY: 100 });
+      fireEvent.mouseMove(document, { clientX: 120, clientY: 100, buttons: 1 });
+      fireEvent.mouseUp(document, { clientX: 120, clientY: 100 });
+    });
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-selection-toolbar="true"]')).not.toBeNull();
+    });
+
+    act(() => {
+      fireEvent.keyDown(document, { key: 'Escape' });
+    });
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-selection-toolbar="true"]')).toBeNull();
+    });
+  });
+
+  test('hides when the editor loses focus', async () => {
+    const editor = createEditor(doc([paragraph('Some selectable text')]));
+    editor.commands.setTextSelection({ from: 1, to: 5 });
+
+    render(<SelectionToolbar editor={editor} />);
+
+    act(() => {
+      fireEvent.mouseDown(document, { button: 0, clientX: 100, clientY: 100 });
+      fireEvent.mouseMove(document, { clientX: 120, clientY: 100, buttons: 1 });
+      fireEvent.mouseUp(document, { clientX: 120, clientY: 100 });
+    });
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-selection-toolbar="true"]')).not.toBeNull();
+    });
+
+    act(() => {
+      editor.view.dom.dispatchEvent(new FocusEvent('blur'));
+    });
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-selection-toolbar="true"]')).toBeNull();
+    });
   });
 });
 

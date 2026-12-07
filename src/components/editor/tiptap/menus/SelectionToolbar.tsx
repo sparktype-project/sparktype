@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
+import { PluginKey } from '@tiptap/pm/state';
 import {
   Bold,
   Code,
@@ -270,13 +271,52 @@ export function SelectionToolbar({ editor, siteId }: SelectionToolbarProps) {
     siteId ? app.getSiteById(siteId)?.manifest.structure : undefined,
   );
 
+  /**
+   * The bubble menu only re-reads `shouldShow` when its plugin options update,
+   * and that update does not show the menu by itself. Keep the predicate stable
+   * and read the gate through a ref, then drive show/hide with the plugin's own
+   * meta messages, so a drag that ends without another editor transaction still
+   * opens the toolbar.
+   */
+  const pluginKey = useMemo(() => new PluginKey('selectionToolbar'), []);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+
+  const shouldShow = useCallback(
+    () => visibleRef.current && shouldShowSelectionToolbar(editor),
+    [editor],
+  );
+
+  useEffect(() => {
+    if (editor.isDestroyed) {
+      return;
+    }
+
+    editor.view.dispatch(editor.state.tr.setMeta(pluginKey, visible ? 'show' : 'hide'));
+
+    if (!visible) {
+      return;
+    }
+
+    // The plugin's `show` message positions before it marks the menu visible,
+    // so ask for a position once it is on screen.
+    const frame = requestAnimationFrame(() => {
+      if (!editor.isDestroyed) {
+        editor.view.dispatch(editor.state.tr.setMeta(pluginKey, 'updatePosition'));
+      }
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [editor, pluginKey, visible]);
+
   return (
     <BubbleMenu
       editor={editor}
+      pluginKey={pluginKey}
       style={{ zIndex: 80 }}
       className="rounded-md border bg-background p-1 shadow-sm"
       data-selection-toolbar="true"
-      shouldShow={({ editor: current }) => visible && shouldShowSelectionToolbar(current)}
+      shouldShow={shouldShow}
     >
       <SelectionToolbarPanel editor={editor} structure={structure} />
     </BubbleMenu>
