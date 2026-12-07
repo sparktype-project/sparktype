@@ -907,3 +907,48 @@ The Sparktype theme system provides a flexible, template-based approach to stati
 6. **Exported sites** are fully portable with source files included
 
 The system's architecture tightly couples layouts to themes, meaning when users switch themes they also switch to that theme's collection of layouts. This ensures visual consistency and allows theme authors to provide purpose-built layouts that match their theme's design system.
+
+## Card: gallery
+
+A gallery holds one to nine images (`GALLERY_MAX_IMAGES = 9`) laid out in rows of at most
+three (`GALLERY_MAX_PER_ROW = 3`). Rows are computed from the image count at render time, so
+seven images render as three rows of 3, 3 and 1.
+
+Markdown source:
+
+```markdown
+:::gallery
+![One](assets/originals/one.jpg "First photo")
+![Two](assets/originals/two.png)
+![Three](assets/originals/three.webp "Third photo")
+An optional shared caption
+:::
+```
+
+Each image's markdown title is its per-image caption. The optional trailing line is the gallery
+caption. A gallery with no images emits nothing.
+
+Rendered HTML:
+
+```html
+<div class="sparktype-gallery">
+  <div class="sparktype-gallery-row">
+    <img src="…" alt="One" title="First photo">
+    <img src="…" alt="Two">
+    <img src="…" alt="Three" title="Third photo">
+  </div>
+  <p class="sparktype-gallery__caption">An optional shared caption</p>
+</div>
+```
+
+Classes a theme can style:
+
+| Class | Element | Purpose |
+|-------|---------|---------|
+| `sparktype-gallery` | `div` | The gallery block |
+| `sparktype-gallery-row` | `div` | One row of images |
+| `sparktype-gallery__caption` | `p` | The shared gallery caption |
+
+Images inside a row are plain `<img>` elements. Without CSS the gallery degrades to a stack of
+readable images. Use the theme's own spacing, border and muted-text tokens; do not add inline
+styles or colour values in the renderer.
