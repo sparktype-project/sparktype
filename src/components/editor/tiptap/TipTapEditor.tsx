@@ -44,6 +44,8 @@ import { Column, ColumnGroup } from './extensions/Columns';
 import { MediaEmbed } from './extensions/MediaEmbed';
 import { getCards, type CardDefinition } from './cards/cardRegistry';
 import { SlashCommands } from './extensions/SlashCommands';
+import { MoveBlock } from './extensions/MoveBlock';
+import { BlockHandle } from './menus/BlockHandle';
 import { SparktypeImage } from './extensions/SparktypeImage';
 import { SparktypeVideo } from './extensions/SparktypeVideo';
 import { MEDIA_TYPES, NODE_NAMES } from './constants';
@@ -177,6 +179,7 @@ export function getEditorExtensions(options: EditorExtensionOptions = {}): Exten
       onRequestVideoUpload,
       onOpenVideoUrlDialog,
     }),
+    MoveBlock,
     SparktypeImage.configure({
       siteId,
     }),
@@ -653,6 +656,7 @@ export const TipTapEditor = forwardRef<TipTapEditorRef, TipTapEditorProps>(
 
         <div className="rounded-lg border bg-background px-4 py-5">
           <EditorContent editor={editor} className="min-h-[420px] outline-none [&_.ProseMirror]:min-h-[420px] [&_.ProseMirror]:outline-none" />
+          {readOnly ? null : <BlockHandle editor={editor} />}
         </div>
 
         <UrlDialog

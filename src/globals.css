@@ -251,3 +251,34 @@
     content: attr(data-placeholder);
   }
 }
+
+/* editor menus */
+@layer components {
+  .editor-block-handle {
+    @apply flex items-center;
+  }
+
+  .editor-block-handle__controls {
+    @apply flex items-center gap-0.5 rounded-md border bg-popover p-0.5 shadow-sm;
+  }
+
+  .editor-block-handle__grip {
+    @apply flex h-6 w-6 cursor-grab items-center justify-center rounded text-muted-foreground;
+  }
+
+  .editor-block-handle__grip:active {
+    @apply cursor-grabbing;
+  }
+
+  .editor-block-handle__button {
+    @apply flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-accent-foreground;
+  }
+
+  .prosemirror-dropcursor-block {
+    border-top-color: var(--primary);
+  }
+
+  .prosemirror-dropcursor-inline {
+    background-color: var(--primary);
+  }
+}
