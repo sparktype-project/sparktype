@@ -62,16 +62,19 @@ function moveBlock(direction: BlockMoveDirection) {
 
     const movedStart = direction === 'up' ? start : start + sibling.nodeSize;
 
-    if (block.isAtom) {
+    if (block.isAtom || block.textContent === '' || selection instanceof NodeSelection) {
       tr.setSelection(NodeSelection.create(tr.doc, movedStart));
     } else {
       const cursorOffset = Math.max(0, selection.from - blockStart);
+      // Keep the cursor inside the moved block. A caret at the block's end
+      // would otherwise resolve forward into the following sibling, so clamp
+      // to the last position inside the block and resolve backwards.
       const cursor = Math.min(
         Math.max(movedStart + cursorOffset, movedStart + 1),
-        tr.doc.content.size,
+        Math.min(movedStart + block.nodeSize - 1, tr.doc.content.size),
       );
 
-      tr.setSelection(Selection.near(tr.doc.resolve(cursor), direction === 'up' ? -1 : 1));
+      tr.setSelection(Selection.near(tr.doc.resolve(cursor), -1));
     }
 
     tr.scrollIntoView();

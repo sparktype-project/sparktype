@@ -8,6 +8,7 @@ import TableCell from '@tiptap/extension-table-cell';
 import TableHeader from '@tiptap/extension-table-header';
 import { CollectionView } from '../CollectionView';
 import { MoveBlock } from '../MoveBlock';
+import { Callout } from '../../cards/Callout';
 import { NODE_NAMES } from '../../constants';
 
 const editors: Editor[] = [];
@@ -26,6 +27,7 @@ function createEditor(content: JSONContent[]): Editor {
       TableCell,
       TableHeader,
       CollectionView,
+      Callout,
       MoveBlock,
     ],
     content: {
@@ -92,6 +94,14 @@ function collectionView() {
   return {
     type: NODE_NAMES.collectionView,
     attrs: { collection: 'posts' },
+  };
+}
+
+function callout(text: string) {
+  return {
+    type: 'callout',
+    attrs: { color: 'blue' },
+    content: [text === '' ? { type: 'paragraph' } : paragraph(text)],
   };
 }
 
@@ -163,6 +173,69 @@ describe('MoveBlock', () => {
     expect(topLevelTypes(editor)).toEqual(['paragraph', NODE_NAMES.collectionView, 'paragraph']);
     expect(editor.state.selection.$from.index(0)).toBe(1);
     expect(editor.state.selection).toBeInstanceOf(NodeSelection);
+  });
+
+  test('keeps the cursor inside a moved content card', () => {
+    const editor = createEditor([callout('Inside'), paragraph('After'), paragraph('Tail')]);
+    editor.commands.setTextSelection(3);
+
+    expect(editor.commands.moveBlockDown()).toBe(true);
+
+    expect(topLevelTypes(editor)).toEqual(['paragraph', 'callout', 'paragraph']);
+    expect(editor.state.selection.$from.index(0)).toBe(1);
+
+    expect(editor.commands.moveBlockUp()).toBe(true);
+
+    expect(topLevelTypes(editor)).toEqual(['callout', 'paragraph', 'paragraph']);
+  });
+
+  test('keeps the cursor inside a content card when it was at the end of the text', () => {
+    const editor = createEditor([callout('Inside'), paragraph('After'), paragraph('Tail')]);
+    editor.commands.setTextSelection(8);
+
+    expect(editor.commands.moveBlockDown()).toBe(true);
+
+    expect(topLevelTypes(editor)).toEqual(['paragraph', 'callout', 'paragraph']);
+    expect(editor.state.selection.$from.index(0)).toBe(1);
+
+    expect(editor.commands.moveBlockUp()).toBe(true);
+
+    expect(topLevelTypes(editor)).toEqual(['callout', 'paragraph', 'paragraph']);
+    expect(editor.state.selection.$from.index(0)).toBe(0);
+  });
+
+  test('keeps a node selection on a moved content card', () => {
+    const editor = createEditor([callout('Inside'), paragraph('After'), paragraph('Tail')]);
+    editor.commands.setNodeSelection(0);
+
+    expect(editor.commands.moveBlockDown()).toBe(true);
+
+    expect(topLevelTypes(editor)).toEqual(['paragraph', 'callout', 'paragraph']);
+    expect(editor.state.selection).toBeInstanceOf(NodeSelection);
+    expect(editor.state.selection.$from.index(0)).toBe(1);
+
+    expect(editor.commands.moveBlockUp()).toBe(true);
+
+    expect(topLevelTypes(editor)).toEqual(['callout', 'paragraph', 'paragraph']);
+    expect(editor.state.selection).toBeInstanceOf(NodeSelection);
+    expect(editor.state.selection.$from.index(0)).toBe(0);
+  });
+
+  test('keeps an empty content card selected when moved from its end', () => {
+    const editor = createEditor([callout(''), paragraph('After'), paragraph('Tail')]);
+    editor.commands.setTextSelection(3);
+
+    expect(editor.commands.moveBlockDown()).toBe(true);
+
+    expect(topLevelTypes(editor)).toEqual(['paragraph', 'callout', 'paragraph']);
+    expect(editor.state.selection).toBeInstanceOf(NodeSelection);
+    expect(editor.state.selection.$from.index(0)).toBe(1);
+
+    expect(editor.commands.moveBlockUp()).toBe(true);
+
+    expect(topLevelTypes(editor)).toEqual(['callout', 'paragraph', 'paragraph']);
+    expect(editor.state.selection).toBeInstanceOf(NodeSelection);
+    expect(editor.state.selection.$from.index(0)).toBe(0);
   });
 
   test('moveBlockUp moves a block above its previous sibling', () => {
