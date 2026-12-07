@@ -1,16 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Node } from '@tiptap/core';
-import { ReactNodeViewRenderer, NodeViewWrapper, type ReactNodeViewProps } from '@tiptap/react';
-import { Settings2 } from 'lucide-react';
-import { Button } from '@/core/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/core/components/ui/dialog';
+import { ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
 import { Input } from '@/core/components/ui/input';
 import {
   Select,
@@ -24,6 +14,7 @@ import { getCollectionContent, getCollections } from '@/core/services/collection
 import { getLayoutManifest } from '@/core/services/config/configHelpers.service';
 import { getAppliedTagsForCollection } from '@/core/services/tags.service';
 import { SimpleMultiSelect, type SimpleMultiSelectOption } from '@/features/editor/components/SimpleMultiSelect';
+import { CardView, SegmentedSetting, SettingsPanel } from '../cards';
 import {
   DEFAULT_COLLECTION_VIEW_ATTRS,
   parseCollectionViewAttrs,
@@ -60,18 +51,21 @@ export function CollectionViewNode(props: ReactNodeViewProps<HTMLDivElement>) {
 
     return (extension.options.collections as CollectionDefinition[] | undefined) ?? [];
   }, [extension.options.collections, siteData]);
-  const [isOpen, setIsOpen] = useState(false);
-  const [draft, setDraft] = useState({
-    collection: (node.attrs.collection as string) || DEFAULT_COLLECTION_VIEW_ATTRS.collection,
-    layout: (node.attrs.layout as string) || DEFAULT_COLLECTION_VIEW_ATTRS.layout,
-    displayType: (node.attrs.displayType as string) || DEFAULT_COLLECTION_VIEW_ATTRS.displayType,
-    maxItems: Number(node.attrs.maxItems) || DEFAULT_COLLECTION_VIEW_ATTRS.maxItems,
-    sortBy: (node.attrs.sortBy as string) || DEFAULT_COLLECTION_VIEW_ATTRS.sortBy,
-    sortOrder: (node.attrs.sortOrder as string) || DEFAULT_COLLECTION_VIEW_ATTRS.sortOrder,
-    tagFilters: Array.isArray(node.attrs.tagFilters)
-      ? (node.attrs.tagFilters as string[])
-      : DEFAULT_COLLECTION_VIEW_ATTRS.tagFilters,
-  });
+  const maxItemsId = useId();
+
+  const collectionValue =
+    (node.attrs.collection as string) || DEFAULT_COLLECTION_VIEW_ATTRS.collection;
+  const layoutValue = (node.attrs.layout as string) || DEFAULT_COLLECTION_VIEW_ATTRS.layout;
+  const displayTypeValue =
+    (node.attrs.displayType as string) || DEFAULT_COLLECTION_VIEW_ATTRS.displayType;
+  const maxItemsValue = Number(node.attrs.maxItems) || DEFAULT_COLLECTION_VIEW_ATTRS.maxItems;
+  const sortByValue = (node.attrs.sortBy as string) || DEFAULT_COLLECTION_VIEW_ATTRS.sortBy;
+  const sortOrderValue =
+    (node.attrs.sortOrder as string) || DEFAULT_COLLECTION_VIEW_ATTRS.sortOrder;
+  const tagFilters = Array.isArray(node.attrs.tagFilters)
+    ? (node.attrs.tagFilters as string[])
+    : DEFAULT_COLLECTION_VIEW_ATTRS.tagFilters;
+
   const [availableDisplayTypes, setAvailableDisplayTypes] = useState<Array<{
     value: string;
     label: string;
@@ -80,8 +74,8 @@ export function CollectionViewNode(props: ReactNodeViewProps<HTMLDivElement>) {
   }>>([]);
 
   const selectedCollection = useMemo(
-    () => collections.find((collection) => collection.id === draft.collection),
-    [collections, draft.collection],
+    () => collections.find((collection) => collection.id === collectionValue),
+    [collections, collectionValue],
   );
 
   const collectionTagFilters = useMemo(() => {
@@ -103,20 +97,6 @@ export function CollectionViewNode(props: ReactNodeViewProps<HTMLDivElement>) {
       })),
     );
   }, [collectionTagFilters]);
-
-  useEffect(() => {
-    setDraft({
-      collection: (node.attrs.collection as string) || DEFAULT_COLLECTION_VIEW_ATTRS.collection,
-      layout: (node.attrs.layout as string) || DEFAULT_COLLECTION_VIEW_ATTRS.layout,
-      displayType: (node.attrs.displayType as string) || DEFAULT_COLLECTION_VIEW_ATTRS.displayType,
-      maxItems: Number(node.attrs.maxItems) || DEFAULT_COLLECTION_VIEW_ATTRS.maxItems,
-      sortBy: (node.attrs.sortBy as string) || DEFAULT_COLLECTION_VIEW_ATTRS.sortBy,
-      sortOrder: (node.attrs.sortOrder as string) || DEFAULT_COLLECTION_VIEW_ATTRS.sortOrder,
-      tagFilters: Array.isArray(node.attrs.tagFilters)
-        ? (node.attrs.tagFilters as string[])
-        : DEFAULT_COLLECTION_VIEW_ATTRS.tagFilters,
-    });
-  }, [node.attrs]);
 
   useEffect(() => {
     async function loadDisplayTypes() {
@@ -163,177 +143,145 @@ export function CollectionViewNode(props: ReactNodeViewProps<HTMLDivElement>) {
     return defaultPartial?.value || availableDisplayTypes[0]?.value || '';
   }, [availableDisplayTypes]);
 
-  return (
-    <NodeViewWrapper className="my-4" contentEditable={false}>
-      <div className={`rounded-md border border-dashed border-border bg-muted/20 p-4 ${selected ? 'ring-2 ring-primary ring-offset-2' : ''}`}>
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="text-sm font-semibold">Collection View</div>
-            <div className="mt-2 text-sm text-muted-foreground">
-              {selectedCollection?.name || (node.attrs.collection as string) || 'No collection selected'}
-            </div>
-            <div className="mt-1 text-xs text-muted-foreground">
-              layout: {(node.attrs.layout as string) || DEFAULT_COLLECTION_VIEW_ATTRS.layout} | maxItems: {String(node.attrs.maxItems ?? DEFAULT_COLLECTION_VIEW_ATTRS.maxItems)} | sort: {(node.attrs.sortBy as string) || DEFAULT_COLLECTION_VIEW_ATTRS.sortBy} {(node.attrs.sortOrder as string) || DEFAULT_COLLECTION_VIEW_ATTRS.sortOrder}
-            </div>
-          </div>
-          <Button type="button" variant="outline" size="sm" onClick={() => setIsOpen(true)}>
-            <Settings2 className="mr-2 h-4 w-4" />
-            Configure
-          </Button>
+  const settings = (
+    <SettingsPanel>
+      <div className="card-settings__row">
+        <span className="card-settings__label">Collection</span>
+        <Select
+          value={collectionValue}
+          onValueChange={(value) =>
+            updateAttributes({
+              collection: value,
+              displayType: '',
+              tagFilters: [],
+            })
+          }
+        >
+          <SelectTrigger aria-label="Collection">
+            <SelectValue placeholder="Select a collection" />
+          </SelectTrigger>
+          <SelectContent>
+            {collections.map((collection) => (
+              <SelectItem key={collection.id} value={collection.id}>
+                {collection.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <SegmentedSetting
+        label="Layout"
+        options={COLLECTION_VIEW_LAYOUT_OPTIONS}
+        value={layoutValue}
+        onChange={(value) => updateAttributes({ layout: value })}
+      />
+
+      <div className="card-settings__row">
+        <span className="card-settings__label">Display type</span>
+        <Select
+          value={displayTypeValue || defaultDisplayType}
+          onValueChange={(value) => updateAttributes({ displayType: value })}
+          disabled={availableDisplayTypes.length === 0}
+        >
+          <SelectTrigger aria-label="Display type">
+            <SelectValue placeholder="Select display type" />
+          </SelectTrigger>
+          <SelectContent>
+            {availableDisplayTypes.map((displayType) => (
+              <SelectItem key={displayType.value} value={displayType.value}>
+                {displayType.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="collection-view-card__columns">
+        <div className="card-settings__row">
+          <label htmlFor={maxItemsId} className="card-settings__label">
+            Max items
+          </label>
+          <Input
+            id={maxItemsId}
+            type="number"
+            min={1}
+            value={maxItemsValue}
+            onChange={(event) => {
+              const nextMaxItems = Number(event.target.value);
+              updateAttributes({
+                maxItems:
+                  Number.isFinite(nextMaxItems) && nextMaxItems > 0
+                    ? Math.floor(nextMaxItems)
+                    : DEFAULT_COLLECTION_VIEW_ATTRS.maxItems,
+              });
+            }}
+          />
+        </div>
+
+        <div className="card-settings__row">
+          <span className="card-settings__label">Tag filters</span>
+          <SimpleMultiSelect
+            options={availableTagOptions as SimpleMultiSelectOption[]}
+            selected={tagFilters}
+            onChange={(nextTagFilters) => updateAttributes({ tagFilters: nextTagFilters })}
+            placeholder={availableTagOptions.length > 0 ? 'Select tags...' : 'No tags available'}
+            className="w-full"
+          />
         </div>
       </div>
 
-      <Dialog open={isOpen} onOpenChange={setIsOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Edit collection view</DialogTitle>
-            <DialogDescription>Choose how this collection is rendered in the page body.</DialogDescription>
-          </DialogHeader>
+      <div className="collection-view-card__columns">
+        <div className="card-settings__row">
+          <span className="card-settings__label">Sort by</span>
+          <Select
+            value={sortByValue}
+            onValueChange={(value) => updateAttributes({ sortBy: value })}
+          >
+            <SelectTrigger aria-label="Sort by">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="date">date</SelectItem>
+              <SelectItem value="title">title</SelectItem>
+              <SelectItem value="order">order</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
 
-          <div className="grid gap-4">
-            <div className="grid gap-2">
-              <span className="text-sm font-medium">Collection</span>
-              <Select
-                value={draft.collection}
-                onValueChange={(value) => setDraft((current) => ({
-                  ...current,
-                  collection: value,
-                  displayType: '',
-                  tagFilters: [],
-                }))}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select a collection" />
-                </SelectTrigger>
-                <SelectContent>
-                  {collections.map((collection) => (
-                    <SelectItem key={collection.id} value={collection.id}>
-                      {collection.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+        <div className="card-settings__row">
+          <span className="card-settings__label">Sort order</span>
+          <Select
+            value={sortOrderValue}
+            onValueChange={(value) => updateAttributes({ sortOrder: value })}
+          >
+            <SelectTrigger aria-label="Sort order">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="asc">asc</SelectItem>
+              <SelectItem value="desc">desc</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+    </SettingsPanel>
+  );
 
-            <div className="grid gap-2">
-              <span className="text-sm font-medium">Layout</span>
-              <Select value={draft.layout} onValueChange={(value) => setDraft((current) => ({ ...current, layout: value }))}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {COLLECTION_VIEW_LAYOUT_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="grid gap-2">
-              <span className="text-sm font-medium">Display type</span>
-              <Select
-                value={draft.displayType || defaultDisplayType}
-                onValueChange={(value) => setDraft((current) => ({ ...current, displayType: value }))}
-                disabled={availableDisplayTypes.length === 0}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select display type" />
-                </SelectTrigger>
-                <SelectContent>
-                  {availableDisplayTypes.map((displayType) => (
-                    <SelectItem key={displayType.value} value={displayType.value}>
-                      {displayType.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="grid gap-2">
-                <span className="text-sm font-medium">Max items</span>
-                <Input
-                  type="number"
-                  min={1}
-                  value={draft.maxItems}
-                  onChange={(event) =>
-                    setDraft((current) => ({
-                      ...current,
-                      maxItems: Number(event.target.value) || DEFAULT_COLLECTION_VIEW_ATTRS.maxItems,
-                    }))
-                  }
-                />
-              </div>
-
-              <div className="grid gap-2">
-                <span className="text-sm font-medium">Tag filters</span>
-                <SimpleMultiSelect
-                  options={availableTagOptions as SimpleMultiSelectOption[]}
-                  selected={draft.tagFilters}
-                  onChange={(selected) => setDraft((current) => ({ ...current, tagFilters: selected }))}
-                  placeholder={availableTagOptions.length > 0 ? 'Select tags...' : 'No tags available'}
-                  className="w-full"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="grid gap-2">
-                <span className="text-sm font-medium">Sort by</span>
-                <Select value={draft.sortBy} onValueChange={(value) => setDraft((current) => ({ ...current, sortBy: value }))}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="date">date</SelectItem>
-                    <SelectItem value="title">title</SelectItem>
-                    <SelectItem value="order">order</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="grid gap-2">
-                <span className="text-sm font-medium">Sort order</span>
-                <Select value={draft.sortOrder} onValueChange={(value) => setDraft((current) => ({ ...current, sortOrder: value }))}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="asc">asc</SelectItem>
-                    <SelectItem value="desc">desc</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
+  return (
+    <CardView selected={selected} label="Collection view" settings={settings}>
+      <div className="collection-view-card" contentEditable={false}>
+        <div className="collection-view-card__title">Collection view</div>
+        <div className="collection-view-card__name">
+          {selectedCollection?.name || collectionValue || 'No collection selected'}
+        </div>
+        {collectionValue ? (
+          <div className="collection-view-card__meta">
+            {layoutValue} · up to {maxItemsValue} items · {sortByValue} {sortOrderValue}
           </div>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setIsOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              onClick={() => {
-                updateAttributes({
-                  collection: draft.collection,
-                  layout: draft.layout,
-                  displayType: draft.displayType || defaultDisplayType,
-                  maxItems: draft.maxItems,
-                  sortBy: draft.sortBy,
-                  sortOrder: draft.sortOrder,
-                  tagFilters: draft.tagFilters,
-                });
-                setIsOpen(false);
-              }}
-            >
-              Save
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </NodeViewWrapper>
+        ) : null}
+      </div>
+    </CardView>
   );
 }
 

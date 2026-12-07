@@ -345,3 +345,26 @@
     background-color: var(--primary);
   }
 }
+
+/* collection view card */
+@layer components {
+  .collection-view-card {
+    @apply rounded-md border border-dashed border-border bg-muted/20 p-4;
+  }
+
+  .collection-view-card__title {
+    @apply text-sm font-semibold;
+  }
+
+  .collection-view-card__name {
+    @apply mt-2 text-sm text-muted-foreground;
+  }
+
+  .collection-view-card__meta {
+    @apply mt-1 text-xs text-muted-foreground;
+  }
+
+  .collection-view-card__columns {
+    @apply grid gap-3 sm:grid-cols-2;
+  }
+}
