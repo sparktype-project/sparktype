@@ -9,7 +9,6 @@ import {
 } from 'react';
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import type { Extensions } from '@tiptap/core';
-import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from '@tiptap/markdown';
 import Link from '@tiptap/extension-link';
@@ -24,7 +23,6 @@ import CharacterCount from '@tiptap/extension-character-count';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import FileHandler from '@tiptap/extension-file-handler';
 import { common, createLowlight } from 'lowlight';
-import { Columns3, Image as ImageIcon, Library, Link2, Quote, Video } from 'lucide-react';
 import { Button } from '@/core/components/ui/button';
 import {
   Dialog,
@@ -42,7 +40,11 @@ import type { ImageRef, VideoRef } from '@/core/types';
 import { CollectionView } from './extensions/CollectionView';
 import { Column, ColumnGroup } from './extensions/Columns';
 import { MediaEmbed } from './extensions/MediaEmbed';
-import { SlashCommands, type SlashCommandItem } from './extensions/SlashCommands';
+import { getCards, type CardDefinition } from './cards/cardRegistry';
+import { SlashCommands } from './extensions/SlashCommands';
+import { MoveBlock } from './extensions/MoveBlock';
+import { BlockHandle } from './menus/BlockHandle';
+import { SelectionToolbar } from './menus/SelectionToolbar';
 import { SparktypeImage } from './extensions/SparktypeImage';
 import { SparktypeVideo } from './extensions/SparktypeVideo';
 import { MEDIA_TYPES, NODE_NAMES } from './constants';
@@ -62,7 +64,6 @@ import {
 } from './videoInsert';
 import { PasteMarkdown } from './paste';
 import {
-  DEFAULT_COLLECTION_VIEW_ATTRS,
   getEmbedProvider,
   getEmbedSrc,
   isDirectVideoUrl,
@@ -91,16 +92,20 @@ interface TipTapEditorProps {
   collections?: CollectionDefinition[];
 }
 
-type UrlDialogMode = 'image' | 'video' | 'link' | null;
+type UrlDialogMode = 'image' | 'video' | null;
 
 export interface EditorExtensionOptions {
   placeholder?: string;
   siteId?: string;
   collections?: CollectionDefinition[];
-  slashItems?: SlashCommandItem[];
+  cards?: CardDefinition[];
   supportsFilePickerVideoUpload?: boolean;
   onPasteFiles?: (files: File[]) => void;
   onDropFiles?: (files: File[]) => void;
+  onRequestImageUpload?: () => void;
+  onOpenImageUrlDialog?: () => void;
+  onRequestVideoUpload?: () => void;
+  onOpenVideoUrlDialog?: () => void;
 }
 
 /**
@@ -114,10 +119,14 @@ export function getEditorExtensions(options: EditorExtensionOptions = {}): Exten
     placeholder,
     siteId,
     collections = [],
-    slashItems = [],
+    cards = getCards(),
     supportsFilePickerVideoUpload = false,
     onPasteFiles,
     onDropFiles,
+    onRequestImageUpload,
+    onOpenImageUrlDialog,
+    onRequestVideoUpload,
+    onOpenVideoUrlDialog,
   } = options;
 
   return [
@@ -164,8 +173,13 @@ export function getEditorExtensions(options: EditorExtensionOptions = {}): Exten
     }),
     PasteMarkdown,
     SlashCommands.configure({
-      items: slashItems,
+      items: cards,
+      onRequestImageUpload,
+      onOpenImageUrlDialog,
+      onRequestVideoUpload,
+      onOpenVideoUrlDialog,
     }),
+    MoveBlock,
     SparktypeImage.configure({
       siteId,
     }),
@@ -181,28 +195,6 @@ export function getEditorExtensions(options: EditorExtensionOptions = {}): Exten
   ];
 }
 
-
-function ToolbarButton({
-  active = false,
-  onClick,
-  children,
-}: {
-  active?: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <Button
-      type="button"
-      variant={active ? 'default' : 'outline'}
-      size="sm"
-      className="h-8"
-      onClick={onClick}
-    >
-      {children}
-    </Button>
-  );
-}
 
 function UrlDialog({
   mode,
@@ -223,19 +215,13 @@ function UrlDialog({
     }
   }, [open]);
 
-  const title = mode === 'image' ? 'Insert image by URL' : mode === 'video' ? 'Insert video by URL' : 'Edit link';
+  const title = mode === 'video' ? 'Insert video by URL' : 'Insert image by URL';
 
   const handleSubmit = useCallback(() => {
     if (!mode) {
       return;
     }
     if (!isValidUrl(value)) {
-      return;
-    }
-
-    if (mode === 'link') {
-      editor.chain().focus().extendMarkRange('link').setLink({ href: value }).run();
-      onOpenChange(false);
       return;
     }
 
@@ -352,25 +338,6 @@ export const TipTapEditor = forwardRef<TipTapEditorRef, TipTapEditorProps>(
       mediaType: MEDIA_TYPES.video,
     });
 
-    const createCollectionViewContent = useCallback(
-      () => ({
-        type: NODE_NAMES.collectionView,
-        attrs: DEFAULT_COLLECTION_VIEW_ATTRS,
-      }),
-      [],
-    );
-
-    const createThreeColumnContent = useCallback(
-      () => ({
-        type: NODE_NAMES.columnGroup,
-        content: Array.from({ length: 3 }, () => ({
-          type: NODE_NAMES.column,
-          content: [{ type: 'paragraph' }],
-        })),
-      }),
-      [],
-    );
-
     const handleFileInsert = useCallback(async (files: File[]) => {
       const currentEditor = liveEditorRef.current;
       if (!currentEditor || !siteId || files.length === 0) {
@@ -476,85 +443,12 @@ export const TipTapEditor = forwardRef<TipTapEditorRef, TipTapEditorProps>(
       supportsFilePickerVideoUpload,
     ]);
 
-    const slashItems = useMemo<SlashCommandItem[]>(
-      () => {
-        const items: SlashCommandItem[] = [
-          {
-          title: 'Collection View',
-          keywords: ['collection', 'posts', 'listing'],
-          icon: <Library className="h-4 w-4" />,
-          command: ({ editor, range }) => {
-            editor
-              .chain()
-              .focus()
-              .deleteRange(range)
-              .insertContent(createCollectionViewContent())
-              .run();
-          },
-        },
-        {
-          title: '3 Columns',
-          keywords: ['columns', 'layout'],
-          icon: <Columns3 className="h-4 w-4" />,
-          command: ({ editor, range }) => {
-            editor
-              .chain()
-              .focus()
-              .deleteRange(range)
-              .insertContent(createThreeColumnContent())
-              .run();
-          },
-        },
-          {
-          title: 'Upload Image',
-          keywords: ['image', 'photo', 'upload'],
-          icon: <ImageIcon className="h-4 w-4" />,
-          command: ({ editor, range }) => {
-            editor.chain().focus().deleteRange(range).run();
-            void handleImageInsertRequest();
-          },
-        },
-          {
-          title: 'Image by URL',
-          keywords: ['image', 'photo', 'url'],
-          icon: <ImageIcon className="h-4 w-4" />,
-          command: ({ editor, range }) => {
-            editor.chain().focus().deleteRange(range).run();
-            setUrlDialogMode('image');
-          },
-        },
-          {
-          title: 'Video by URL',
-          keywords: ['video', 'url', 'embed'],
-          icon: <Video className="h-4 w-4" />,
-          command: ({ editor, range }) => {
-            editor.chain().focus().deleteRange(range).run();
-            setUrlDialogMode('video');
-          },
-          },
-        ];
-
-        if (supportsVideoUpload) {
-          items.splice(4, 0, {
-            title: 'Upload Video',
-            keywords: ['video', 'upload'],
-            icon: <Video className="h-4 w-4" />,
-            command: ({ editor, range }) => {
-              editor.chain().focus().deleteRange(range).run();
-              void handleVideoInsertRequest();
-            },
-          });
-        }
-
-        return items;
-      },
-      [
-        createCollectionViewContent,
-        createThreeColumnContent,
-        handleImageInsertRequest,
-        handleVideoInsertRequest,
-        supportsVideoUpload,
-      ],
+    const cards = useMemo<CardDefinition[]>(
+      () =>
+        getCards().filter(
+          (card) => card.id !== 'video-upload' || supportsVideoUpload,
+        ),
+      [supportsVideoUpload],
     );
 
     const extensions = useMemo(
@@ -562,7 +456,7 @@ export const TipTapEditor = forwardRef<TipTapEditorRef, TipTapEditorProps>(
         placeholder,
         siteId,
         collections,
-        slashItems,
+        cards,
         supportsFilePickerVideoUpload,
         onPasteFiles: (files) => {
           void handleFileInsert(files);
@@ -570,8 +464,25 @@ export const TipTapEditor = forwardRef<TipTapEditorRef, TipTapEditorProps>(
         onDropFiles: (files) => {
           void handleFileInsert(files);
         },
+        onRequestImageUpload: () => {
+          void handleImageInsertRequest();
+        },
+        onOpenImageUrlDialog: () => setUrlDialogMode('image'),
+        onRequestVideoUpload: () => {
+          void handleVideoInsertRequest();
+        },
+        onOpenVideoUrlDialog: () => setUrlDialogMode('video'),
       }),
-      [collections, handleFileInsert, placeholder, siteId, slashItems, supportsFilePickerVideoUpload],
+      [
+        cards,
+        collections,
+        handleFileInsert,
+        handleImageInsertRequest,
+        handleVideoInsertRequest,
+        placeholder,
+        siteId,
+        supportsFilePickerVideoUpload,
+      ],
     );
 
     const editor = useEditor({
@@ -670,54 +581,11 @@ export const TipTapEditor = forwardRef<TipTapEditorRef, TipTapEditorProps>(
           }}
         />
 
-        {readOnly ? null : (
-          <BubbleMenu
-            editor={editor}
-            style={{ zIndex: 80 }}
-            className="rounded-md border bg-background p-1 shadow-sm"
-          >
-            <div className="flex items-center gap-1">
-              <ToolbarButton active={editor.isActive('paragraph')} onClick={() => editor.chain().focus().setParagraph().run()}>
-                P
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('heading', { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}>
-                H1
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('heading', { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}>
-                H2
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('heading', { level: 3 })} onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}>
-                H3
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}>
-                B
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}>
-                I
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}>
-                S
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}>
-                {'</>'}
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('blockquote')} onClick={() => editor.chain().focus().toggleBlockquote().run()}>
-                <Quote className="h-4 w-4" />
-              </ToolbarButton>
-              <ToolbarButton active={editor.isActive('link')} onClick={() => setUrlDialogMode('link')}>
-                <Link2 className="h-4 w-4" />
-              </ToolbarButton>
-              {editor.isActive('link') ? (
-                <Button type="button" variant="ghost" size="sm" onClick={() => editor.chain().focus().unsetLink().run()}>
-                  Remove
-                </Button>
-              ) : null}
-            </div>
-          </BubbleMenu>
-        )}
+        {readOnly ? null : <SelectionToolbar editor={editor} siteId={siteId} />}
 
         <div className="rounded-lg border bg-background px-4 py-5">
           <EditorContent editor={editor} className="min-h-[420px] outline-none [&_.ProseMirror]:min-h-[420px] [&_.ProseMirror]:outline-none" />
+          {readOnly ? null : <BlockHandle editor={editor} />}
         </div>
 
         <UrlDialog
