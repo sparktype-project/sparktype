@@ -329,7 +329,7 @@ Modified: `src/core/services/localFileSystem.service.ts` (emit changes), `src/pa
   - `SyncPage shows 'Not signed in' and a sign-in button when me() is unauthorized`; `toggling on calls engine.connect`; `toggling off calls engine.disconnect`; `Sync now calls engine.syncNow`; the token field is absent when not in dev mode.
   - `ServicesSyncIndicator renders the label for each status` and opens the right dialog for `conflict` and `signed-out`.
   - `ConflictDialog sends the chosen resolution per path`.
-  - `OpenFromServicesDialog lists remote sites and connects the chosen one`.
+  - `OpenFromServicesDialog lists remote sites and opens the chosen one with engine.openRemote`.
   - `SignInDialog posts the email and callbackURL and shows the check-your-inbox message`.
 - [ ] **Step 2: Run to verify they fail** `npx vitest run src/features/sync` Expected: FAIL
 - [ ] **Step 3: Implement** the components, wire the route and nav item, add the indicator to the header, and start the engine once from the app entry.
