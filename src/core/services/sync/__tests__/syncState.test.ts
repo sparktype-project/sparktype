@@ -1,4 +1,4 @@
-import { listMetadataKeys, readMetadata } from '@/core/services/storage/siteStorage.service';
+import { listMetadataKeys, readMetadata, writeMetadata } from '@/core/services/storage/siteStorage.service';
 import { resetIndexedDbForTests } from '@/test/support/storage';
 import { servicesSyncState, syncToken, type ServicesSyncState } from '../syncState';
 
@@ -12,6 +12,8 @@ function createState(overrides: Partial<ServicesSyncState> = {}): ServicesSyncSt
       'manifest.json': { hash: 'bb22', size: 34 },
     },
     lastBuiltHash: 'cc33',
+    lastPublicHash: null,
+    lastBuiltIndex: null,
     pending: false,
     status: 'synced',
     lastError: null,
@@ -51,6 +53,18 @@ describe('servicesSyncState', () => {
 
     await expect(servicesSyncState.get('site-a')).resolves.toMatchObject({ remoteSiteId: 'remote-1', lastSyncedRevision: 3 });
     await expect(servicesSyncState.get('site-b')).resolves.toMatchObject({ remoteSiteId: 'remote-2', lastSyncedRevision: 9 });
+  });
+
+  test('a record stored before the built-tree fields reads them as null', async () => {
+    const legacy: Record<string, unknown> = { ...createState(), siteId: 'legacy-site' };
+    delete legacy.lastPublicHash;
+    delete legacy.lastBuiltIndex;
+    await writeMetadata('servicesSyncState', 'legacy-site', legacy);
+
+    await expect(servicesSyncState.get('legacy-site')).resolves.toMatchObject({
+      lastPublicHash: null,
+      lastBuiltIndex: null,
+    });
   });
 });
 

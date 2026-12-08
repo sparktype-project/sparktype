@@ -1,7 +1,7 @@
 import { ServiceError } from '@/core/services/sync/serviceClient';
 import { sha256Hex } from '@/core/services/sync/hash';
 import type { SourceSnapshot, TreeIndex } from '@/core/services/sync/types';
-import { pullRevision, pushSnapshot } from '../syncOps';
+import { MissingLocalBytesError, pullRevision, pushSnapshot } from '../syncOps';
 import { createFakeServiceClient } from './fakeServiceClient';
 
 const encoder = new TextEncoder();
@@ -184,6 +184,20 @@ describe('pushSnapshot', () => {
     expect(fake.calls.commit).toBe(0);
   });
 
+  test('MissingLocalBytesError thrown for a missing hash with no bytes', async () => {
+    const fake = createFakeServiceClient();
+    const remote = fake.addSite('Site');
+    const source: SourceSnapshot = {
+      index: { 'content/home.md': { hash: 'hash-without-bytes', size: 3 } },
+      files: new Map(),
+    };
+
+    await expect(
+      pushSnapshot(fake, remote.id, { baseRevision: null, source }),
+    ).rejects.toBeInstanceOf(MissingLocalBytesError);
+    expect(fake.calls.uploadBlob).toBe(0);
+  });
+
   test('an unknown hash is a programming error and throws a plain Error', async () => {
     const fake = createFakeServiceClient();
     const remote = fake.addSite('Site');
@@ -198,7 +212,59 @@ describe('pushSnapshot', () => {
 
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(ServiceError);
+    expect(error).toBeInstanceOf(MissingLocalBytesError);
     expect(fake.calls.uploadBlob).toBe(0);
+  });
+
+  test('carried-forward built index (no files) is committed without uploads', async () => {
+    const fake = createFakeServiceClient();
+    const remote = fake.addSite('Site');
+    const source = await snapshot({ 'content/home.md': '# Home' });
+    const built = await snapshot({
+      'index.html': '<html>Home</html>',
+      '_site/content/home.md': '# Home',
+    });
+
+    await pushSnapshot(fake, remote.id, { baseRevision: null, source, built });
+    const uploadsAfterFirstPush = [...fake.uploadedHashes];
+
+    // Only a draft edit changes the source; the built tree is carried forward as an index with
+    // no bytes. The service already has those blobs, so nothing built is uploaded again.
+    const editedSource = await snapshot({ 'content/draft.md': '# Draft' });
+    const result = await pushSnapshot(fake, remote.id, {
+      baseRevision: 1,
+      source: editedSource,
+      built: { index: built.index },
+    });
+
+    expect(result).toEqual({ revision: 2 });
+    expect(fake.uploadedHashes).toEqual([
+      ...uploadsAfterFirstPush,
+      editedSource.index['content/draft.md'].hash,
+    ]);
+
+    const stored = fake.getRevision(remote.id, 2);
+    expect(stored?.source).toEqual(editedSource.index);
+    expect(stored?.built).toEqual(built.index);
+  });
+
+  test('a carried-forward built index throws MissingLocalBytesError when its blobs are gone', async () => {
+    const fake = createFakeServiceClient();
+    const remote = fake.addSite('Site');
+    const source = await snapshot({ 'content/home.md': '# Home' });
+    const built = await snapshot({ 'index.html': '<html>Home</html>' });
+
+    await pushSnapshot(fake, remote.id, { baseRevision: null, source, built });
+    fake.removeBlob(built.index['index.html'].hash);
+
+    const editedSource = await snapshot({ 'content/draft.md': '# Draft' });
+    await expect(
+      pushSnapshot(fake, remote.id, {
+        baseRevision: 1,
+        source: editedSource,
+        built: { index: built.index },
+      }),
+    ).rejects.toBeInstanceOf(MissingLocalBytesError);
   });
 
   test('uploads with at most four blobs in flight', async () => {
@@ -312,5 +378,27 @@ describe('pullRevision', () => {
 
     expect(error).toBeInstanceOf(ServiceError);
     expect((error as ServiceError).code).toBe('missing_blobs');
+  });
+
+  test('pullRevision returns builtIndex', async () => {
+    const fake = createFakeServiceClient();
+    const remote = fake.addSite('Site');
+    const source = await snapshot({ 'content/home.md': '# Home' });
+    const built = await snapshot({ 'index.html': '<html>Home</html>' });
+    await pushSnapshot(fake, remote.id, { baseRevision: null, source, built });
+
+    const pulled = await pullRevision(fake, remote.id, 1);
+
+    expect(pulled.builtIndex).toEqual(built.index);
+    // The built blobs are never downloaded: carrying it forward needs only the index.
+    expect([...pulled.files.keys()]).toEqual(['content/home.md']);
+  });
+
+  test('omits builtIndex when the revision has no built tree', async () => {
+    const { fake, remote } = await createRemoteWithRevision();
+
+    const pulled = await pullRevision(fake, remote.id, 1);
+
+    expect(pulled.builtIndex).toBeUndefined();
   });
 });

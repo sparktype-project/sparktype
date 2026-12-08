@@ -10,13 +10,32 @@
  */
 import { ServiceError } from './serviceClient';
 import type { PrepareMissing, ServiceClient, Trees } from './serviceClient';
-import type { SourceSnapshot, TreeFiles } from './types';
+import type { SourceSnapshot, TreeFiles, TreeIndex } from './types';
 
 /** The service accepts at most 5000 files in one push. */
 const MAX_FILES_PER_PUSH = 5000;
 
 /** Uploads in flight at once; a large first push would otherwise open every request at once. */
 const UPLOAD_CONCURRENCY = 4;
+
+/**
+ * A built tree being pushed. A freshly built tree carries its bytes; a carried-forward tree
+ * (unchanged since the last push) only needs its index, because the service already stores the
+ * blobs. Re-uploading them would be pointless and is impossible after garbage collection.
+ */
+export type BuiltTreeInput = SourceSnapshot | { index: TreeIndex; files?: undefined };
+
+/**
+ * Thrown when the service reports a blob missing and the snapshot carries no bytes for it. For a
+ * carried-forward built tree this means the built blobs were garbage collected; the engine reacts
+ * by rebuilding once so the bytes exist again.
+ */
+export class MissingLocalBytesError extends Error {
+  constructor(message = 'No local bytes for a blob the service reported missing') {
+    super(message);
+    this.name = 'MissingLocalBytesError';
+  }
+}
 
 /**
  * Counts the files a push carries.
@@ -32,9 +51,9 @@ function countFiles(trees: Trees): number {
 }
 
 /** Maps the hash of each indexed path to its bytes, so a missing-blob lookup is O(1). */
-function bytesByHash(snapshot?: SourceSnapshot): Map<string, Uint8Array> {
+function bytesByHash(snapshot?: { index: TreeIndex; files?: TreeFiles }): Map<string, Uint8Array> {
   const bytes = new Map<string, Uint8Array>();
-  if (!snapshot) return bytes;
+  if (!snapshot?.files) return bytes;
 
   for (const [path, data] of snapshot.files) {
     const entry = snapshot.index[path];
@@ -71,7 +90,7 @@ export async function pushSnapshot(
   args: {
     baseRevision: number | null;
     source: SourceSnapshot;
-    built?: SourceSnapshot;
+    built?: BuiltTreeInput;
     message?: string;
   },
 ): Promise<{ revision: number }> {
@@ -96,8 +115,9 @@ export async function pushSnapshot(
     await forEachWithConcurrency(entries, UPLOAD_CONCURRENCY, async (entry) => {
       const bytes = localBytes.get(entry.hash);
       if (!bytes) {
-        // The index named a blob the snapshot does not carry: a caller bug, not a service error.
-        throw new Error('No local bytes for a blob the service reported missing');
+        // The index named a blob the snapshot does not carry. For a carried-forward built tree
+        // this is a garbage-collected blob, which the engine recovers from by rebuilding.
+        throw new MissingLocalBytesError();
       }
       await client.uploadBlob(entry, bytes);
     });
@@ -132,7 +152,7 @@ export async function pullRevision(
   remoteSiteId: string,
   revision: number,
   have?: SourceSnapshot,
-): Promise<SourceSnapshot> {
+): Promise<SourceSnapshot & { builtIndex?: TreeIndex }> {
   const manifest = await client.getManifest(remoteSiteId, revision);
   const index = manifest.source;
   const files: TreeFiles = new Map();
@@ -162,5 +182,7 @@ export async function pullRevision(
     }
   }
 
-  return { index, files };
+  // The built tree is a manifest-only index: its blobs are already stored by the revision and the
+  // engine never needs to download them to carry the tree forward.
+  return manifest.built ? { index, files, builtIndex: manifest.built } : { index, files };
 }

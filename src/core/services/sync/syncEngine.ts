@@ -16,6 +16,7 @@
 import type { LocalSiteData } from '@/core/types';
 import { getManifestById } from '@/core/services/localFileSystem.service';
 import { applySnapshotToLocal, loadLocalSnapshot } from './applyTree';
+import { buildPublicTree, publicSnapshotHash, treeIndexHash } from './builtTree';
 import { onSiteChange } from './changeBus';
 import { sha256Hex } from './hash';
 import { mergeManifest } from './merge/mergeManifest';
@@ -24,7 +25,8 @@ import { mergeTreeIndexes } from './merge/mergeTrees';
 import { ServiceError } from './serviceClient';
 import type { RemoteSite, ServiceClient } from './serviceClient';
 import { useServicesSyncStore } from './servicesSyncStore';
-import { pullRevision, pushSnapshot } from './syncOps';
+import { MissingLocalBytesError, pullRevision, pushSnapshot } from './syncOps';
+import type { BuiltTreeInput } from './syncOps';
 import { servicesSyncState } from './syncState';
 import type { ServicesSyncState, SyncStatus } from './syncState';
 import type { SkippedFile } from './treeMapper';
@@ -93,11 +95,14 @@ export function withSiteSyncLock<T>(siteId: string, fn: () => Promise<T>): Promi
 
 type CycleResult = 'done' | 'stop' | 'repeat' | 'stale';
 
+/** A pulled revision, with the built index its manifest carried when it has one. */
+type PulledSnapshot = SourceSnapshot & { builtIndex?: TreeIndex };
+
 interface MergeContext {
   /** The local site before the merge, used to keep secrets and device-local manifest fields. */
   site: LocalSiteData;
   local: SourceSnapshot;
-  pulled: SourceSnapshot;
+  pulled: PulledSnapshot;
   remote: RemoteSite;
   /** `state.baseIndex` before this cycle, the three-way merge base. */
   previousBase: TreeIndex;
@@ -105,6 +110,8 @@ interface MergeContext {
   priorSyncedRevision: number | null;
   /** Change-bus generation the merge was built from. */
   generation: number;
+  /** Files the source tree could not carry (too large or invalid path). */
+  skipped: SkippedFile[];
 }
 
 interface ConflictContext extends MergeContext {
@@ -121,6 +128,29 @@ type StatusPatch = { status: SyncStatus } & Partial<{
   updateAvailable: string[];
   skipped: SkippedFile[];
 }>;
+
+/**
+ * The built tree a push will carry, decided before the commit.
+ *
+ * `changed` means the freshly built index differs from the one already carried in the latest
+ * revision, so a source-unchanged cycle must still push to keep the built tree current.
+ */
+interface BuiltPlan {
+  built?: BuiltTreeInput;
+  builtIndex: TreeIndex | null;
+  builtHash: string | null;
+  /** `publicSnapshotHash` to store after the push; the previous value means "leave unchanged". */
+  publicHash: string | null;
+  detail?: string;
+  skipped: SkippedFile[];
+  changed: boolean;
+}
+
+/** The detail shown when the site could not be rebuilt; kept short and free of file contents. */
+function builtFailureDetail(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return `Built site not updated: ${message.slice(0, 200)}`;
+}
 
 function entryAt(index: TreeIndex, path: string): TreeEntry | undefined {
   return Object.prototype.hasOwnProperty.call(index, path) ? index[path] : undefined;
@@ -276,17 +306,26 @@ class SyncEngineInstance implements SyncEngine {
       const { site, snapshot, skipped } = await loadLocalSnapshot(siteId);
       const name = site.manifest.title?.trim() || siteId;
       const remote = await this.client.createSite(name);
-      const { revision } = await pushSnapshot(this.client, remote.id, {
+
+      const plan = await this.planBuiltTree(site, snapshot.index, null, null);
+      const pushed = await this.pushWithBuilt({
+        remoteSiteId: remote.id,
         baseRevision: null,
         source: snapshot,
+        site,
+        plan,
+        carryIndex: null,
+        priorPublicHash: null,
       });
 
       const state: ServicesSyncState = {
         siteId,
         remoteSiteId: remote.id,
-        lastSyncedRevision: revision,
+        lastSyncedRevision: pushed.revision,
         baseIndex: snapshot.index,
-        lastBuiltHash: null,
+        lastBuiltHash: pushed.plan.builtHash,
+        lastPublicHash: pushed.plan.publicHash,
+        lastBuiltIndex: pushed.plan.builtIndex,
         pending: false,
         status: 'synced',
         lastError: null,
@@ -296,7 +335,12 @@ class SyncEngineInstance implements SyncEngine {
       await servicesSyncState.save(state);
       this.conflictContexts.delete(siteId);
       this.clearBackoff(siteId);
-      this.publishStatus(siteId, { status: 'synced', skipped, updateAvailable: [] });
+      this.publishStatus(siteId, {
+        status: 'synced',
+        skipped: [...skipped, ...pushed.plan.skipped],
+        updateAvailable: [],
+        detail: pushed.detail ?? pushed.plan.detail,
+      });
     });
   }
 
@@ -317,12 +361,26 @@ class SyncEngineInstance implements SyncEngine {
 
       await applySnapshotToLocal(pulled.files);
 
+      // Adopt the built tree the pulled revision carries so a later push can carry it forward.
+      // The public hash lets the first cycle skip a rebuild the revision already matches.
+      let lastPublicHash: string | null = null;
+      if (pulled.builtIndex) {
+        try {
+          lastPublicHash = await publicSnapshotHash(pulledSite, pulled.index);
+        } catch {
+          // A site that cannot be built (for example a draft homepage) retries on the next cycle.
+          lastPublicHash = null;
+        }
+      }
+
       const state: ServicesSyncState = {
         siteId,
         remoteSiteId,
         lastSyncedRevision: remote.currentRevision,
         baseIndex: pulled.index,
-        lastBuiltHash: null,
+        lastBuiltHash: pulled.builtIndex ? await treeIndexHash(pulled.builtIndex) : null,
+        lastPublicHash,
+        lastBuiltIndex: pulled.builtIndex ?? null,
         pending: false,
         status: 'synced',
         lastError: null,
@@ -440,6 +498,7 @@ class SyncEngineInstance implements SyncEngine {
       context.choices = storedChoices;
       context.generation = generation;
       context.priorSyncedRevision = state.lastSyncedRevision;
+      context.skipped = fresh.skipped;
 
       if (missing.length > 0) {
         state.status = 'conflict';
@@ -546,7 +605,7 @@ class SyncEngineInstance implements SyncEngine {
     const previousBase = state.baseIndex;
 
     if (remote.currentRevision !== null && remote.currentRevision !== state.lastSyncedRevision) {
-      let pulled: SourceSnapshot;
+      let pulled: PulledSnapshot;
       try {
         pulled = await pullRevision(
           this.client,
@@ -580,6 +639,7 @@ class SyncEngineInstance implements SyncEngine {
           previousBase,
           priorSyncedRevision,
           generation,
+          skipped: local.skipped,
           partial: merged,
           conflicts: paths,
         });
@@ -605,6 +665,7 @@ class SyncEngineInstance implements SyncEngine {
           previousBase,
           priorSyncedRevision,
           generation,
+          skipped: local.skipped,
         },
         merged,
       );
@@ -625,6 +686,7 @@ class SyncEngineInstance implements SyncEngine {
         previousBase,
         priorSyncedRevision,
         generation,
+        skipped: local.skipped,
       },
       local.snapshot,
       null,
@@ -676,6 +738,10 @@ class SyncEngineInstance implements SyncEngine {
       ? context.priorSyncedRevision
       : context.remote.currentRevision;
     state.baseIndex = baseAfter(context.pulled.index, context.previousBase, keepPath);
+    // Rule 6: a pulled revision that carries a built tree is the tree to carry forward, so this
+    // device does not build again merely because another device built. A rebuild still happens
+    // when this device's public content differs.
+    if (context.pulled.builtIndex) state.lastBuiltIndex = context.pulled.builtIndex;
     state.lastSyncedAt = Date.now();
     await servicesSyncState.save(state);
     this.publishStatus(siteId, {
@@ -694,35 +760,221 @@ class SyncEngineInstance implements SyncEngine {
     keepPath: string | null,
     remoteIndex: TreeIndex | null,
   ): Promise<CycleResult> {
-    const needsPush = remoteIndex === null || !sameIndex(merged.index, remoteIndex);
+    // The builder must see the merged content that is about to be pushed, not the pre-merge site
+    // and not a page deliberately kept local under the open page rule.
+    let site: LocalSiteData;
+    try {
+      site = sameIndex(merged.index, context.local.index)
+        ? context.site
+        : sourceTreeToSite(merged.files, context.site).site;
+    } catch (error) {
+      await this.applyFailure(siteId, state, error);
+      return 'stop';
+    }
 
-    if (needsPush) {
-      let revision: number;
+    const priorBuiltIndex = state.lastBuiltIndex ?? null;
+    const priorPublicHash = state.lastPublicHash ?? null;
+    const plan = await this.planBuiltTree(site, merged.index, priorBuiltIndex, priorPublicHash);
+
+    const needsSourcePush = remoteIndex === null || !sameIndex(merged.index, remoteIndex);
+    // Rule 8: a built tree that changed must be pushed even when the source did not.
+    const shouldPush = needsSourcePush || plan.changed;
+    let revision: number | null = null;
+    let finalPlan = plan;
+    let detail = plan.detail;
+
+    if (shouldPush) {
       try {
-        const result = await pushSnapshot(this.client, state.remoteSiteId, {
+        const pushed = await this.pushWithBuilt({
+          remoteSiteId: state.remoteSiteId,
           baseRevision: context.remote.currentRevision,
           source: merged,
+          site,
+          plan,
+          carryIndex: priorBuiltIndex,
+          priorPublicHash,
         });
-        revision = result.revision;
+        revision = pushed.revision;
+        finalPlan = pushed.plan;
+        detail = pushed.detail ?? detail;
       } catch (error) {
         if (error instanceof ServiceError && error.code === 'stale') return 'stale';
         await this.applyFailure(siteId, state, error);
         return 'stop';
       }
-
-      // Task 7: built tree
-      // The kept page stays behind, so `lastSyncedRevision` must not advance to the pushed
-      // revision: the next cycle has to re-pull and merge the remote version of that page.
-      if (!keepPath) state.lastSyncedRevision = revision;
-      state.lastSyncedAt = Date.now();
     }
+
+    // The kept page stays behind, so `lastSyncedRevision` must not advance to the pushed
+    // revision: the next cycle has to re-pull and merge the remote version of that page.
+    if (revision !== null && !keepPath) state.lastSyncedRevision = revision;
+    if (revision !== null) state.lastSyncedAt = Date.now();
+
+    state.lastBuiltIndex = finalPlan.builtIndex;
+    state.lastBuiltHash = finalPlan.builtHash;
+    state.lastPublicHash = finalPlan.publicHash;
 
     // The pushed index is the next merge base (except a page kept local under the open page rule).
     state.baseIndex = baseAfter(merged.index, context.previousBase, keepPath);
     state.lastError = null;
     await servicesSyncState.save(state);
 
-    return this.finishCycle(siteId, state, context.generation, keepPath);
+    return this.finishCycle(siteId, state, context.generation, keepPath, [
+      ...context.skipped,
+      ...finalPlan.skipped,
+    ], detail);
+  }
+
+  /**
+   * Decides what built tree the next commit carries (rules 1 to 3).
+   *
+   * Builds only when the public snapshot hash changed. An identical rebuild is not pushed again,
+   * but the previous built index is still carried forward. A failed build never fails the sync:
+   * the previous built tree is carried, the public hash is left alone so the next change retries,
+   * and a short detail explains it.
+   */
+  private async planBuiltTree(
+    site: LocalSiteData,
+    sourceIndex: TreeIndex,
+    priorBuiltIndex: TreeIndex | null,
+    priorPublicHash: string | null,
+  ): Promise<BuiltPlan> {
+    const priorHash = priorBuiltIndex ? await treeIndexHash(priorBuiltIndex) : null;
+
+    let publicHash: string | null = null;
+    let needsBuild: boolean;
+    try {
+      publicHash = await publicSnapshotHash(site, sourceIndex);
+      needsBuild = priorPublicHash === null || publicHash !== priorPublicHash;
+    } catch {
+      // The public snapshot itself cannot be derived (a draft homepage, for example). Try the
+      // build below so its error becomes the status detail instead of failing the sync.
+      needsBuild = true;
+    }
+
+    if (!needsBuild) {
+      return {
+        built: priorBuiltIndex ? { index: priorBuiltIndex } : undefined,
+        builtIndex: priorBuiltIndex,
+        builtHash: priorHash,
+        publicHash: priorPublicHash,
+        skipped: [],
+        changed: false,
+      };
+    }
+
+    try {
+      const result = await buildPublicTree(site);
+
+      if (priorBuiltIndex !== null && priorHash !== null && result.treeHash === priorHash) {
+        return {
+          built: { index: priorBuiltIndex },
+          builtIndex: priorBuiltIndex,
+          builtHash: priorHash,
+          publicHash,
+          skipped: result.skipped,
+          changed: false,
+        };
+      }
+
+      return {
+        built: result.snapshot,
+        builtIndex: result.snapshot.index,
+        builtHash: result.treeHash,
+        publicHash,
+        skipped: result.skipped,
+        changed: true,
+      };
+    } catch (error) {
+      return {
+        built: priorBuiltIndex ? { index: priorBuiltIndex } : undefined,
+        builtIndex: priorBuiltIndex,
+        builtHash: priorHash,
+        publicHash: priorPublicHash,
+        detail: builtFailureDetail(error),
+        skipped: [],
+        changed: false,
+      };
+    }
+  }
+
+  /**
+   * Commits one revision with source and built together (rule 5), recovering from the two push
+   * failures the built tree can cause:
+   * - `too_large`: drop the newly built tree, keep carrying the previous one, and never loop.
+   * - `MissingLocalBytesError`: a carried-forward built blob was garbage collected; rebuild once
+   *   so the bytes exist again and retry. A second failure reaches the caller.
+   */
+  private async pushWithBuilt(args: {
+    remoteSiteId: string;
+    baseRevision: number | null;
+    source: SourceSnapshot;
+    site: LocalSiteData;
+    plan: BuiltPlan;
+    carryIndex: TreeIndex | null;
+    priorPublicHash: string | null;
+  }): Promise<{ revision: number; plan: BuiltPlan; detail?: string }> {
+    const { remoteSiteId, baseRevision, source, site, plan } = args;
+
+    try {
+      const result = await pushSnapshot(this.client, remoteSiteId, {
+        baseRevision,
+        source,
+        built: plan.built,
+      });
+      return { revision: result.revision, plan };
+    } catch (error) {
+      const isTooLarge = error instanceof ServiceError && error.code === 'too_large';
+      const isMissingBytes = error instanceof MissingLocalBytesError;
+
+      if (isMissingBytes && plan.builtIndex !== null) {
+        const rebuilt = await buildPublicTree(site);
+        const retried = await pushSnapshot(this.client, remoteSiteId, {
+          baseRevision,
+          source,
+          built: rebuilt.snapshot,
+        });
+
+        return {
+          revision: retried.revision,
+          plan: {
+            built: rebuilt.snapshot,
+            builtIndex: rebuilt.snapshot.index,
+            builtHash: rebuilt.treeHash,
+            publicHash: plan.publicHash,
+            skipped: rebuilt.skipped,
+            changed: true,
+          },
+        };
+      }
+
+      if (isTooLarge && plan.changed) {
+        // Too many files or too large with the new built tree. Retry once with source plus the
+        // carried-forward built tree (or none). A source that is itself too large throws here.
+        const carried: BuiltTreeInput | undefined = args.carryIndex
+          ? { index: args.carryIndex }
+          : undefined;
+        const retried = await pushSnapshot(this.client, remoteSiteId, {
+          baseRevision,
+          source,
+          built: carried,
+        });
+
+        return {
+          revision: retried.revision,
+          detail: 'Built site too large to sync',
+          plan: {
+            built: carried,
+            builtIndex: args.carryIndex,
+            builtHash: args.carryIndex ? await treeIndexHash(args.carryIndex) : null,
+            publicHash: args.priorPublicHash,
+            skipped: [],
+            changed: false,
+          },
+        };
+      }
+
+      throw error;
+    }
   }
 
   private async finishCycle(
@@ -730,6 +982,8 @@ class SyncEngineInstance implements SyncEngine {
     state: ServicesSyncState,
     generation: number,
     keepPath: string | null,
+    skipped: SkippedFile[],
+    detail: string | undefined,
   ): Promise<CycleResult> {
     this.clearBackoff(siteId);
 
@@ -752,7 +1006,8 @@ class SyncEngineInstance implements SyncEngine {
     this.publishStatus(siteId, {
       status: 'synced',
       conflicts: [],
-      detail: undefined,
+      detail,
+      skipped,
       ...(keepUpdate ? { updateAvailable: keepUpdate } : {}),
     });
 
