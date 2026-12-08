@@ -1106,8 +1106,9 @@ Every attribute is optional and defaults are omitted from the stored directive:
 
 The `:::column` children are authoritative: the number of `:::column` directives decides how
 many columns render, whatever `count` says. Content past the twelfth column is merged into the
-twelfth. Legacy `<column_group>` pages keep rendering through the old path until they are
-saved from the editor.
+twelfth. Blocks written directly inside `::::columns` (before, between or after the columns) are
+appended to the last column rather than dropped. Legacy `<column_group>` pages keep rendering
+through the old path until they are saved from the editor.
 
 Rendered HTML:
 

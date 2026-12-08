@@ -169,6 +169,51 @@ describe('columns render handler', () => {
     expect(html).toContain('Nested note');
   });
 
+  test('content placed directly inside the columns block is kept in the last column', async () => {
+    const markdown = [
+      '::::columns',
+      'Intro outside a column',
+      ':::column',
+      'A',
+      ':::',
+      'Outro outside a column',
+      '::::',
+    ].join('\n');
+    const html = await renderDirectives(markdown);
+
+    expect(columnDivs(html)).toHaveLength(1);
+    expect(html).toContain('Intro outside a column');
+    expect(html).toContain('Outro outside a column');
+
+    const lastColumn = html.slice(html.lastIndexOf('<div class="sparktype-column">'));
+    expect(lastColumn).toContain('Intro outside a column');
+    expect(lastColumn).toContain('Outro outside a column');
+  });
+
+  test('a card placed directly inside the columns block is kept in the last column', async () => {
+    const markdown = [
+      '::::columns{count="2"}',
+      ':::column',
+      'First',
+      ':::',
+      ':::callout{color="red"}',
+      'Loose callout',
+      ':::',
+      ':::column',
+      'Second',
+      ':::',
+      '::::',
+    ].join('\n');
+    const html = await renderDirectives(markdown);
+
+    expect(columnDivs(html)).toHaveLength(2);
+    expect(html).toContain('class="sparktype-callout sparktype-callout--red"');
+    expect(html).toContain('Loose callout');
+
+    const lastColumnIndex = html.lastIndexOf('<div class="sparktype-column">');
+    expect(html.indexOf('sparktype-callout sparktype-callout--red')).toBeGreaterThan(lastColumnIndex);
+  });
+
   test('a columns block with no column children keeps its nested content', async () => {
     const html = await renderDirectives(
       '::::columns\n:::callout{color="red"}\nNested note\n:::\n::::',

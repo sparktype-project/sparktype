@@ -44,12 +44,17 @@ function isColumnDirective(node: DirectiveChild): boolean {
   return node.type === 'containerDirective' && node.name === 'column';
 }
 
+/** Append blocks to the end of a column without mutating the original node. */
+function appendChildren(column: DirectiveChild, children: DirectiveChild[]): DirectiveChild {
+  return {
+    ...column,
+    children: [...(column.children ?? []), ...children],
+  };
+}
+
 /** Fold a dropped column's blocks onto the end of the last kept column. */
 function mergeColumnContent(into: DirectiveChild, extra: DirectiveChild): DirectiveChild {
-  return {
-    ...into,
-    children: [...(into.children ?? []), ...(extra.children ?? [])],
-  };
+  return appendChildren(into, extra.children ?? []);
 }
 
 function innerWrapper(columns: DirectiveChild[]): DirectiveChild {
@@ -87,6 +92,15 @@ export const columnsHandler: CardHandler = (node) => {
   // untouched so nested content is never swallowed.
   if (columns.length === 0) {
     return;
+  }
+
+  // Blocks written directly inside the columns block (before, between or after
+  // the columns) must not be lost: append them to the last column in order.
+  const looseChildren = children.filter((child) => !isColumnDirective(child));
+
+  if (looseChildren.length > 0) {
+    const lastIndex = columns.length - 1;
+    columns[lastIndex] = appendChildren(columns[lastIndex], looseChildren);
   }
 
   node.children = resolved.width === 'full' ? [innerWrapper(columns)] : columns;
