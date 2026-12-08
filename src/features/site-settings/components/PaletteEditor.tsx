@@ -90,6 +90,8 @@ export function PaletteEditor({ palette, themePalette, onChange }: PaletteEditor
           const themeColor = themeByName.get(color.name);
           const isThemeColor = Boolean(themeColor);
           const overridden = themeColor ? !sameColor(themeColor, color) : false;
+          const canOverride = HEX_COLOR_PATTERN.test(color.bg);
+          const hintId = `${nameId}-${color.name}-hint`;
 
           return (
             <li key={color.name} className="flex flex-wrap items-center gap-3">
@@ -107,7 +109,9 @@ export function PaletteEditor({ palette, themePalette, onChange }: PaletteEditor
                   <input
                     type="color"
                     aria-label={`Change ${color.label} background`}
-                    value={HEX_COLOR_PATTERN.test(color.bg) ? color.bg : '#000000'}
+                    aria-describedby={canOverride ? undefined : hintId}
+                    value={canOverride ? color.bg : '#000000'}
+                    disabled={!canOverride}
                     onChange={(event) => {
                       const next = makeCustomColor(color.name, color.label, event.target.value);
 
@@ -115,8 +119,13 @@ export function PaletteEditor({ palette, themePalette, onChange }: PaletteEditor
                         upsert(next);
                       }
                     }}
-                    className="h-8 w-12 cursor-pointer rounded border"
+                    className="h-8 w-12 cursor-pointer rounded border disabled:cursor-not-allowed disabled:opacity-50"
                   />
+                  {canOverride ? null : (
+                    <p id={hintId} className="basis-full text-xs text-muted-foreground">
+                      This colour is generated from the theme's primary colour.
+                    </p>
+                  )}
                   {overridden ? (
                     <Button
                       type="button"

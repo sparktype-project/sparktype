@@ -86,6 +86,27 @@ describe('PaletteEditor', () => {
     ]);
   });
 
+  test('a theme colour generated from a mix cannot be overridden with the picker', () => {
+    const accent: PaletteColor = {
+      name: 'accent',
+      label: 'Accent',
+      bg: 'color-mix(in srgb, var(--color-primary, #0d6efd) 12%, #ffffff)',
+      fg: 'color-mix(in srgb, var(--color-primary, #0d6efd) 80%, #000000)',
+      border: 'color-mix(in srgb, var(--color-primary, #0d6efd) 40%, #ffffff)',
+    };
+
+    render(
+      <PaletteEditor
+        palette={[white, accent]}
+        themePalette={[white, accent]}
+        onChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByLabelText('Change Accent background')).toBeDisabled();
+    expect(screen.getByText(/generated from the theme's primary colour/i)).toBeInTheDocument();
+  });
+
   test('a theme colour cannot be removed, only reset', () => {
     const overriddenBlue: PaletteColor = {
       ...blue,
