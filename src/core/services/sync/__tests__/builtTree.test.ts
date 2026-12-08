@@ -291,4 +291,47 @@ describe('publicSnapshotHash', () => {
       }),
     ).not.toBe(base);
   });
+
+  function siteWithCustomThemes(activeTheme: string): LocalSiteData {
+    const site = siteWithDraft();
+    site.manifest.theme = { name: activeTheme, config: {} };
+    site.customThemes = {
+      editorial: {
+        'theme.json': '{"name":"editorial","version":"1"}',
+        'layouts/page/index.hbs': '<main class="active">{{{content}}}</main>',
+      },
+      other: {
+        'theme.json': '{"name":"other","version":"1"}',
+      },
+    };
+    return site;
+  }
+
+  test('changes when a file of the active uploaded theme changes', async () => {
+    const site = siteWithCustomThemes('editorial');
+    const base = await publicSnapshotHash(site, IMAGE_INDEX);
+
+    site.customThemes!.editorial['layouts/page/index.hbs'] =
+      '<main class="active edited">{{{content}}}</main>';
+
+    expect(await publicSnapshotHash(site, IMAGE_INDEX)).not.toBe(base);
+  });
+
+  test('ignores a change to an uploaded theme that is not active', async () => {
+    const site = siteWithCustomThemes('editorial');
+    const base = await publicSnapshotHash(site, IMAGE_INDEX);
+
+    site.customThemes!.other['theme.json'] = '{"name":"other","version":"2"}';
+    site.customThemes!.newTheme = { 'theme.json': '{"name":"new"}' };
+
+    expect(await publicSnapshotHash(site, IMAGE_INDEX)).toBe(base);
+  });
+
+  test('changes when the active theme itself changes', async () => {
+    const site = siteWithCustomThemes('editorial');
+    const base = await publicSnapshotHash(site, IMAGE_INDEX);
+
+    site.manifest.theme = { name: 'other', config: {} };
+    expect(await publicSnapshotHash(site, IMAGE_INDEX)).not.toBe(base);
+  });
 });

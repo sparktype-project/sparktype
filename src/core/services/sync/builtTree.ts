@@ -158,13 +158,24 @@ export async function buildPublicTree(site: LocalSiteData): Promise<{
  * It combines the source tree of `createPublicSiteSnapshot(site)` (mapped with no image bytes, so
  * the mapping stays cheap) with the `images/` entries of `imageIndex`. Draft-only edits are
  * filtered out by the public snapshot and do not change the result.
+ *
+ * Uploaded themes are mapped through the source tree like other files, but only the ACTIVE theme
+ * (`manifest.theme.name`) can change the built output: the builder reads that theme's files. The
+ * other uploaded themes are excluded here so editing one pushes source only and never rebuilds.
  */
 export async function publicSnapshotHash(
   site: LocalSiteData,
   imageIndex: TreeIndex,
 ): Promise<string> {
   const publicSite = createPublicSiteSnapshot(site);
-  const { snapshot } = await siteToSourceTree(publicSite, {});
+  const activeThemeName = publicSite.manifest.theme?.name;
+  const activeThemeFiles = activeThemeName
+    ? publicSite.customThemes?.[activeThemeName]
+    : undefined;
+  const customThemes =
+    activeThemeName && activeThemeFiles ? { [activeThemeName]: activeThemeFiles } : undefined;
+
+  const { snapshot } = await siteToSourceTree({ ...publicSite, customThemes }, {});
   const index: TreeIndex = { ...snapshot.index };
 
   for (const [path, entry] of Object.entries(imageIndex)) {

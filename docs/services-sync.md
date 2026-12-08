@@ -10,6 +10,12 @@ Each push sends a source tree plus, when the public site changed, a built tree.
 - Markdown content, **drafts included**, with frontmatter.
 - The manifest (`manifest.json`), including `publishingConfig`. Target tokens stay in `secrets`.
 - Layout files, theme files, and site data files as stored in `LocalSiteData`.
+- Uploaded (custom) theme bundles from the per-site `customThemeFiles` store, per site, under
+  `custom-themes/<themeName>/<filePath>` so they never collide with the `themes/` tree files. Text
+  files come back as strings and binary files (fonts, images) as blobs, byte for byte; a file is a
+  string only when its bytes are valid UTF-8 and its extension is a text type (json, hbs, css, js,
+  html, md, txt, svg, xml, yml, yaml). Files over 25 MB or with invalid paths are skipped and
+  reported, like any other file. Removing a theme on one device removes it on the others.
 - Original images, byte for byte.
 
 ## What never syncs
@@ -18,9 +24,9 @@ Each push sends a source tree plus, when the public site changed, a built tree.
 - `manifest.auth` and `manifest.settings.imageProviders` — stripped on the way out; each device
   keeps its own values when a pulled tree is applied.
 - Image derivatives, caches, snapshots, imports and exports — they are rebuilt locally.
-- **Custom block bundles and custom theme bundles are not synced yet.** They live in the separate
-  `customBlockFiles` / `customThemeFiles` asset stores, which the source tree does not map. This is
-  a known gap: a second device opens the site without its custom blocks or custom themes.
+- **Custom block bundles are not synced yet.** Nothing uploads a custom block yet (no import flow
+  calls `saveCustomBlockBundle`), so the `customBlockFiles` store has nothing to map. This is a
+  known gap for when block upload ships. Uploaded themes are synced (above).
 
 ## The built tree
 
@@ -28,7 +34,11 @@ The built tree is the public site the builder produces from the public snapshot,
 already excluded and are never made public by sync.
 
 - The engine rebuilds only when the public snapshot changes: published content, manifest
-  structure/settings, or referenced images. A draft-only edit does not rebuild.
+  structure/settings, referenced images, or a file of the active uploaded theme
+  (`manifest.theme.name`). Editing an uploaded theme the site does not use pushes source only. A
+  draft-only edit does not rebuild.
+- Uploading a theme, or deleting one, marks the site changed and pushes after the debounce, like
+  any other local write.
 - Every push still carries a built tree. When no rebuild is needed, the previous built tree is
   carried forward unchanged, so a revision always has both trees.
 - An identical rebuild is skipped rather than pushed again.
@@ -78,9 +88,10 @@ keeps the user's text and shows an update-available banner; a clean open page re
 
 ## Limits
 
-- 25 MB per file. Larger originals are skipped and reported; larger built files are left out.
-- 5000 files per push, counting source plus built (a path in both trees counts twice). The client
-  refuses a larger push before any network call.
+- 25 MB per file. Larger originals and uploaded theme files are skipped and reported; larger
+  built files are left out.
+- 5000 files per push, counting source plus built (a path in both trees counts twice, and every
+  uploaded theme file counts). The client refuses a larger push before any network call.
 - 500 MB per user, counted by the service.
 - 5 MB per request body; file bodies go straight to object storage with presigned uploads.
 - The service keeps the last 20 revisions per site.
@@ -122,7 +133,7 @@ It needs no cookies: the bearer token path is used. Never commit the token, the 
 
 ## Known limitations
 
-- Custom blocks and custom theme bundles do not sync yet (above).
+- Custom block bundles do not sync yet (above).
 - Every cycle that has work hashes the site's images to see whether the public site changed. The
   engine skips a cycle with nothing to do, but a large image library still costs a hash pass
   each time something needs syncing.

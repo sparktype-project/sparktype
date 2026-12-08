@@ -177,6 +177,13 @@ function threePageSite(siteId: string): LocalSiteData {
   return site;
 }
 
+/** `lineSite` whose manifest names `activeTheme`; custom themes are stored separately. */
+function themeLineSite(siteId: string, activeTheme = 'editorial'): LocalSiteData {
+  const site = lineSite(siteId);
+  site.manifest = { ...site.manifest, theme: { name: activeTheme, config: {} } };
+  return site;
+}
+
 /** `lineSite` plus a draft page, so draft-only edits can be pushed without a build. */
 function draftSite(siteId: string): LocalSiteData {
   const site = lineSite(siteId);
@@ -2247,6 +2254,91 @@ describe('sync engine', () => {
     await expect(
       getCustomThemeFileContent('theme-remote-origin', 'editorial', 'layouts/page/index.hbs'),
     ).resolves.toBe('<main>{{{content}}}</main>');
+  });
+
+  test('editing the active uploaded theme rebuilds the public site', async () => {
+    const siteId = 'active-theme-build';
+    await saveCustomThemeBundle(siteId, 'editorial', {
+      'theme.json': '{"name":"editorial","version":"1"}',
+    });
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, themeLineSite(siteId));
+
+    const stateBefore = await storedState(siteId);
+    const buildsBefore = vi.mocked(buildSiteBundle).mock.calls.length;
+
+    await saveCustomThemeBundle(siteId, 'editorial', {
+      'theme.json': '{"name":"editorial","version":"2"}',
+    });
+    await engine.syncNow(siteId);
+
+    expect(fake.revisionCount(remoteSiteId)).toBe(2);
+    expect(vi.mocked(buildSiteBundle).mock.calls.length).toBe(buildsBefore + 1);
+
+    const state = await storedState(siteId);
+    expect(state?.lastPublicHash).not.toBe(stateBefore?.lastPublicHash);
+    expect(storedStatus(siteId)).toBe('synced');
+  });
+
+  test('editing an inactive uploaded theme pushes source only and does not build', async () => {
+    const siteId = 'inactive-theme-source';
+    await saveCustomThemeBundle(siteId, 'editorial', {
+      'theme.json': '{"name":"editorial","version":"1"}',
+    });
+    const { fake, engine, remoteSiteId } = await connectEngine(
+      siteId,
+      themeLineSite(siteId, 'starter'),
+    );
+
+    const first = fake.getRevision(remoteSiteId, 1);
+    const stateBefore = await storedState(siteId);
+    const buildsBefore = vi.mocked(buildSiteBundle).mock.calls.length;
+
+    await saveCustomThemeBundle(siteId, 'editorial', {
+      'theme.json': '{"name":"editorial","version":"2"}',
+    });
+    await engine.syncNow(siteId);
+
+    expect(fake.revisionCount(remoteSiteId)).toBe(2);
+    expect(vi.mocked(buildSiteBundle).mock.calls.length).toBe(buildsBefore);
+    expect(fake.getRevision(remoteSiteId, 2)?.built).toEqual(first!.built);
+    expect((await storedState(siteId))?.lastPublicHash).toBe(stateBefore?.lastPublicHash);
+    expect(
+      await readRemoteFile(fake, remoteSiteId, 2, 'custom-themes/editorial/theme.json'),
+    ).toContain('"version":"2"');
+    expect(storedStatus(siteId)).toBe('synced');
+  });
+
+  test('a theme import (its storage write) syncs after the debounce', async () => {
+    const siteId = 'theme-import-debounce';
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, lineSite(siteId), {
+      debounceMs: 1000,
+    });
+    const stop = engine.start();
+    await settleStart(fake, siteId);
+
+    try {
+      await saveCustomThemeBundle(siteId, 'editorial', {
+        'theme.json': '{"name":"editorial"}',
+      });
+      // The change listener marks the site pending asynchronously before it schedules the
+      // debounce; let those storage reads settle before advancing the clock.
+      await flush(20);
+
+      await vi.advanceTimersByTimeAsync(999);
+      expect(fake.revisionCount(remoteSiteId)).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(1);
+      await flushUntil(
+        () => fake.revisionCount(remoteSiteId) === 2 && storedStatus(siteId) === 'synced',
+        'theme push after debounce',
+      );
+
+      expect(
+        await readRemoteFile(fake, remoteSiteId, 2, 'custom-themes/editorial/theme.json'),
+      ).toContain('editorial');
+    } finally {
+      stop();
+    }
   });
 
   test('a burst of 25 draft-only pushes never loses the built tree from the latest revision', async () => {

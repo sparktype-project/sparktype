@@ -1,5 +1,13 @@
 // src/core/services/assetStorage.service.ts
+import { emitSiteChange } from '@/core/services/sync/changeBus';
+import { runExclusiveForSite } from '@/core/services/localFileSystem.service';
 import { readMetadata, removeMetadata, writeMetadata } from '@/core/services/storage/siteStorage.service';
+
+// `localFileSystem.service.ts` imports this module only inside `deleteSiteWithinLock` (a dynamic
+// import), so importing its lock here creates no static cycle. Theme writes take the same per-site
+// lock as every other write and emit a site change, which is what makes an import push. The sync
+// apply calls `replaceCustomThemesWithinLock` instead: it already holds the lock and its writes are
+// suppressed so a pull is not pushed back.
 
 /**
  * Represents the storage structure for a single asset bundle.
@@ -63,10 +71,14 @@ export async function getAllCustomBlockFiles(siteId: string): Promise<Record<str
  * @param themeName The unique name/directory for the theme (e.g., "my_theme").
  * @param files A record mapping file paths within the bundle to their content.
  */
-export async function saveCustomThemeBundle(siteId: string, themeName: string, files: AssetBundle): Promise<void> {
-  const siteStorage = await readMetadata<Record<string, AssetBundle>>('customThemeFiles', siteId) || {};
-  siteStorage[themeName] = files;
-  await writeMetadata('customThemeFiles', siteId, siteStorage);
+export function saveCustomThemeBundle(siteId: string, themeName: string, files: AssetBundle): Promise<void> {
+  return runExclusiveForSite(siteId, async () => {
+    const siteStorage = await readMetadata<Record<string, AssetBundle>>('customThemeFiles', siteId) || {};
+    siteStorage[themeName] = files;
+    await writeMetadata('customThemeFiles', siteId, siteStorage);
+
+    emitSiteChange(siteId, 'site');
+  });
 }
 
 /**
@@ -123,12 +135,16 @@ export async function getAllCustomThemes(siteId: string): Promise<string[]> {
  * @param siteId The ID of the site.
  * @param themeName The name of the theme to delete.
  */
-export async function deleteCustomTheme(siteId: string, themeName: string): Promise<void> {
-  const siteStorage = await readMetadata<Record<string, AssetBundle>>('customThemeFiles', siteId);
-  if (siteStorage) {
+export function deleteCustomTheme(siteId: string, themeName: string): Promise<void> {
+  return runExclusiveForSite(siteId, async () => {
+    const siteStorage = await readMetadata<Record<string, AssetBundle>>('customThemeFiles', siteId);
+    if (!siteStorage) return;
+
     delete siteStorage[themeName];
     await writeMetadata('customThemeFiles', siteId, siteStorage);
-  }
+
+    emitSiteChange(siteId, 'site');
+  });
 }
 
 /**
