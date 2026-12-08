@@ -42,7 +42,7 @@ export default function LayoutSelector({ siteId, selectedLayoutId, onChange, fil
     const loadLayouts = async () => {
       try {
         // Fetches all layouts, regardless of type.
-        const layouts = await getAvailableLayouts({ siteId, manifest, layoutFiles, themeFiles });
+        const layouts = await getAvailableLayouts({ siteId, manifest });
         if (!cancelled) setAvailableLayouts(layouts);
       } catch (error) {
         console.error('Failed to load layouts:', error);
