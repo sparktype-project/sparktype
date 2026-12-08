@@ -17,9 +17,25 @@ export interface BaseAssetManifest {
   files: AssetFile[];
 }
 
+/**
+ * One colour in a theme's palette. Content stores the `name`; the build emits
+ * a `.sparktype-color--<name>` rule from the three colour values.
+ */
+export interface PaletteColor {
+  name: string;
+  label: string;
+  bg: string;
+  fg: string;
+  border: string;
+}
+
 export interface ThemeManifest extends BaseAssetManifest {
   appearanceSchema?: import('@rjsf/utils').RJSFSchema;
   themeDataSchema?: import('@rjsf/utils').RJSFSchema;
+
+  // Colours the theme's cards offer; a theme without one falls back to the
+  // built-in nine in palette.service.
+  palette?: PaletteColor[];
 
   // Theme-specific stylesheets
   stylesheets?: Array<{
@@ -293,6 +309,9 @@ export interface ThemeConfig {
   name: string;
   config: Record<string, string | boolean | number>;
   themeData?: Record<string, unknown>;
+  // Site palette entries, keyed by `name`. A name matching a theme colour
+  // overrides it; a new name is a custom colour.
+  palette?: PaletteColor[];
 }
 
 /**
