@@ -1,0 +1,288 @@
+import type { LocalSiteData, Manifest, ParsedMarkdownFile, RawFile } from '@/core/types';
+import { parseMarkdownString, stringifyToMarkdown } from '@/core/libraries/markdownParser';
+import { sha256Hex } from './hash';
+import type { SourceSnapshot, TreeEntry, TreeFiles } from './types';
+
+/**
+ * Maps a local site to the service's source tree and back.
+ *
+ * Layout (site-relative paths that already carry their own folder stay where they are):
+ * - `manifest.json` — the manifest without device-local secrets, pretty-printed with sorted keys
+ * - `content/...md` — frontmatter and body from `stringifyToMarkdown`
+ * - `layouts/...`, `themes/...`, `data/...` — the raw files as stored
+ * - `images/<image path>` — original image bytes, so they never collide with other trees
+ *
+ * `LocalSiteData.secrets` is never read. `manifest.auth` and `manifest.settings.imageProviders`
+ * are stripped on the way out and restored from the local device on the way in.
+ */
+
+export const MAX_FILE_BYTES = 25 * 1024 * 1024;
+
+export interface SkippedFile {
+  path: string;
+  reason: 'too_large' | 'invalid_path';
+  size?: number;
+}
+
+const IMAGES_PREFIX = 'images/';
+const MANIFEST_PATH = 'manifest.json';
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+export async function siteToSourceTree(
+  site: LocalSiteData,
+  images: Record<string, Blob>
+): Promise<{ snapshot: SourceSnapshot; skipped: SkippedFile[] }> {
+  const files: TreeFiles = new Map();
+  const index: Record<string, TreeEntry> = {};
+  const skipped: SkippedFile[] = [];
+
+  const addFile = async (sourcePath: string, data: Uint8Array): Promise<void> => {
+    const path = normalizeTreePath(sourcePath);
+    if (!path) {
+      skipped.push({ path: sourcePath, reason: 'invalid_path' });
+      return;
+    }
+
+    if (data.length > MAX_FILE_BYTES) {
+      skipped.push({ path, reason: 'too_large', size: data.length });
+      return;
+    }
+
+    files.set(path, data);
+    index[path] = { hash: await sha256Hex(data), size: data.length };
+  };
+
+  for (const file of site.contentFiles ?? []) {
+    await addFile(file.path, encodeContentFile(file));
+  }
+
+  const manifestJson = `${JSON.stringify(sortJsonValue(manifestForTree(site.manifest)), null, 2)}\n`;
+  await addFile(MANIFEST_PATH, encoder.encode(manifestJson));
+
+  for (const file of site.layoutFiles ?? []) {
+    await addFile(file.path, encoder.encode(file.content));
+  }
+
+  for (const file of site.themeFiles ?? []) {
+    await addFile(file.path, encoder.encode(file.content));
+  }
+
+  for (const [path, content] of Object.entries(site.dataFiles ?? {})) {
+    await addFile(path, encoder.encode(content));
+  }
+
+  for (const [imagePath, blob] of Object.entries(images)) {
+    const treePath = `${IMAGES_PREFIX}${imagePath}`;
+    const path = normalizeTreePath(treePath);
+    if (!path) {
+      skipped.push({ path: treePath, reason: 'invalid_path' });
+      continue;
+    }
+
+    // Check the declared size before reading a multi-megabyte blob into memory.
+    if (blob.size > MAX_FILE_BYTES) {
+      skipped.push({ path, reason: 'too_large', size: blob.size });
+      continue;
+    }
+
+    const data = new Uint8Array(await blob.arrayBuffer());
+    await addFile(path, data);
+  }
+
+  return { snapshot: { index, files }, skipped };
+}
+
+export function sourceTreeToSite(
+  files: TreeFiles,
+  previous?: LocalSiteData
+): { site: Omit<LocalSiteData, 'secrets'>; images: Record<string, Uint8Array> } {
+  const manifest = readManifest(files);
+  keepLocalDeviceFields(manifest, previous);
+
+  const contentFiles: ParsedMarkdownFile[] = [];
+  const layoutFiles: RawFile[] = [];
+  const themeFiles: RawFile[] = [];
+  const dataFiles: Record<string, string> = {};
+  const images: Record<string, Uint8Array> = {};
+
+  for (const [path, bytes] of files) {
+    if (path === MANIFEST_PATH) {
+      continue;
+    }
+
+    if (path.startsWith(IMAGES_PREFIX)) {
+      images[path.slice(IMAGES_PREFIX.length)] = bytes;
+      continue;
+    }
+
+    const content = decoder.decode(bytes);
+
+    if (path.startsWith('content/')) {
+      const { frontmatter, content: body } = parseMarkdownString(content);
+      contentFiles.push({ slug: slugFromContentPath(path), path, frontmatter, content: body });
+    } else if (path.startsWith('layouts/')) {
+      layoutFiles.push({ path, content });
+    } else if (path.startsWith('themes/')) {
+      themeFiles.push({ path, content });
+    } else {
+      // `data/...` and any path without a known folder stay raw data files, keyed by their
+      // tree path so a non-prefixed key survives the round trip.
+      dataFiles[path] = content;
+    }
+  }
+
+  return {
+    site: {
+      siteId: manifest.siteId,
+      manifest,
+      contentFiles,
+      layoutFiles,
+      themeFiles,
+      dataFiles,
+    },
+    images,
+  };
+}
+
+/**
+ * NFC-normalises a tree path. Returns `null` for a path the service would reject: empty,
+ * ill-formed UTF-16, a control character, or `__proto__` as a key or folder.
+ */
+export function normalizeTreePath(path: string): string | null {
+  if (!path || !isWellFormedUtf16(path)) {
+    return null;
+  }
+
+  const normalized = path.normalize('NFC');
+
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(normalized)) {
+    return null;
+  }
+
+  if (normalized.split('/').includes('__proto__')) {
+    return null;
+  }
+
+  return normalized;
+}
+
+function encodeContentFile(file: ParsedMarkdownFile): Uint8Array {
+  // `parseMarkdownString` trims the body, so trimming here as well keeps a second mapping of
+  // the same file byte-identical. Without it a trailing newline would produce a different hash
+  // on every mapping and a file would look changed forever.
+  return encoder.encode(stringifyToMarkdown(file.frontmatter, (file.content ?? '').trim()));
+}
+
+function slugFromContentPath(path: string): string {
+  return path.replace(/^content\//, '').replace(/\.md$/, '');
+}
+
+function manifestForTree(manifest: Manifest): Manifest {
+  const copy: Manifest = { ...manifest, settings: manifest.settings ? { ...manifest.settings } : undefined };
+
+  delete copy.auth;
+
+  if (copy.settings) {
+    delete copy.settings.imageProviders;
+  } else {
+    delete copy.settings;
+  }
+
+  return copy;
+}
+
+function keepLocalDeviceFields(manifest: Manifest, previous?: LocalSiteData): void {
+  if (previous?.manifest.auth) {
+    manifest.auth = previous.manifest.auth;
+  } else {
+    delete manifest.auth;
+  }
+
+  const imageProviders = previous?.manifest.settings?.imageProviders;
+
+  if (imageProviders) {
+    manifest.settings = { ...(manifest.settings ?? {}), imageProviders };
+  } else if (manifest.settings) {
+    delete manifest.settings.imageProviders;
+  }
+}
+
+function readManifest(files: TreeFiles): Manifest {
+  const bytes = files.get(MANIFEST_PATH);
+
+  if (!bytes) {
+    throw new Error('Source tree is missing manifest.json');
+  }
+
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(decoder.decode(bytes));
+  } catch {
+    throw new Error('Source tree manifest.json is not valid JSON');
+  }
+
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error('Source tree manifest.json is not a JSON object');
+  }
+
+  const { siteId } = parsed as { siteId?: unknown };
+
+  if (typeof siteId !== 'string' || siteId.length === 0) {
+    throw new Error('Source tree manifest.json is missing a siteId');
+  }
+
+  return parsed as Manifest;
+}
+
+/** Sorts object keys at every level so identical manifests serialise to identical bytes. */
+function sortJsonValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sortJsonValue);
+  }
+
+  if (value instanceof Date) {
+    return value;
+  }
+
+  if (value !== null && typeof value === 'object') {
+    const source = value as Record<string, unknown>;
+    const sorted: Record<string, unknown> = {};
+
+    for (const key of Object.keys(source).sort()) {
+      if (source[key] === undefined) {
+        continue;
+      }
+
+      sorted[key] = sortJsonValue(source[key]);
+    }
+
+    return sorted;
+  }
+
+  return value;
+}
+
+/** True when every surrogate is part of a valid pair, i.e. the string is well-formed UTF-16. */
+function isWellFormedUtf16(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+
+      if (!(next >= 0xdc00 && next <= 0xdfff)) {
+        return false;
+      }
+
+      index += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return false;
+    }
+  }
+
+  return true;
+}
