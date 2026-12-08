@@ -16,6 +16,7 @@ import { Eye, PanelLeft, UploadCloud, PanelRight } from 'lucide-react';
 import PublishDialog from '@/features/editor/components/publish/PublishDialog';
 import ScheduleReadyIndicator from '@/features/editor/components/publish/ScheduleReadyIndicator';
 import { SyncStatusIndicator } from '@/features/editor/components/SyncStatusIndicator';
+import { ServicesSyncIndicator } from '@/features/sync/ServicesSyncIndicator';
 import { TooltipTrigger, Tooltip, TooltipContent } from '@/core/components/ui/tooltip';
 
 interface EditorHeaderContentProps {
@@ -115,6 +116,11 @@ export default function EditorHeaderContent({ actions, siteId: propSiteId }: Edi
 
         {/* GitHub sync status indicator - prevent dragging */}
         <SyncStatusIndicator siteId={siteId} site={site} />
+
+        {/* Sparktype Services sync status - prevent dragging */}
+        <div onMouseDown={(e) => e.stopPropagation()}>
+          <ServicesSyncIndicator siteId={siteId} />
+        </div>
 
 
 

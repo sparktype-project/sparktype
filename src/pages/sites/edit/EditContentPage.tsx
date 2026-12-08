@@ -37,6 +37,10 @@ import {
 } from '@/features/editor/utils/editorContent';
 import { shouldUseCollectionDisplayEditor } from '@/features/editor/utils/editorRoute';
 import { useEditor } from '@/features/editor/contexts/useEditor';
+import { getContentFileRaw } from '@/core/services/localFileSystem.service';
+import { parseMarkdownString } from '@/core/libraries/markdownParser';
+import { generateContentHash } from '@/core/libraries/utils';
+import { registerEditorBridge, type EditorBridge } from '@/features/sync/editorSyncBridge';
 
 /**
  * A loading skeleton specifically for the main editor content area.
@@ -74,7 +78,90 @@ function EditContentPageInternal() {
   const currentEditorSessionKeyRef = useRef<string>('');
   currentEditorSessionKeyRef.current = getEditorSessionKey(filePath, isNewFileMode);
   const frozenRightSidebarComponentRef = useRef<ReactNode | null>(null);
-  const { activeProviderUploadCount } = useEditor();
+  const {
+    activeProviderUploadCount,
+    hasUnsavedChanges,
+    setHasUnsavedChanges,
+    setHasUnsavedChangesSinceManualSave,
+    setSaveState,
+    setContentHash,
+    setLastSavedHash,
+  } = useEditor();
+
+  // --- Sync bridge: let the engine ask about the open page and reload it after a pull. ---
+  // "Dirty" is the pending-autosave window: text typed in the open editor that has not been
+  // written to storage yet (autosave fires 2.5 s after the last change). A new page is never
+  // autosaved and has no storage path yet, so it is not reported.
+  const dirtyPathRef = useRef<string | null>(null);
+  dirtyPathRef.current = !isNewFileMode && filePath && hasUnsavedChanges ? filePath : null;
+  const openFilePathRef = useRef(filePath);
+  openFilePathRef.current = filePath;
+
+  const reloadOpenPageFromStorage = useCallback(async (path: string) => {
+    if (isNewFileMode) return;
+
+    try {
+      const raw = await getContentFileRaw(siteId, path);
+      if (raw === null) return;
+
+      const parsed = parseMarkdownString(raw);
+
+      // Refresh the in-memory copy so the next save writes what the pull brought in.
+      useAppStore.setState((state) => ({
+        sites: state.sites.map((site) =>
+          site.siteId !== siteId || !site.contentFiles
+            ? site
+            : {
+                ...site,
+                contentFiles: site.contentFiles.map((file) =>
+                  file.path === path
+                    ? { ...file, frontmatter: parsed.frontmatter, content: parsed.content }
+                    : file,
+                ),
+              },
+        ),
+      }));
+
+      handleFrontmatterChange(parsed.frontmatter);
+      editorRef.current?.initializeWithContent(normalizeEditorContentForLoad(parsed.content));
+
+      // Treat the pulled page as saved rather than as a fresh edit. The hash uses the editor's
+      // own markdown so the change-detection effect does not immediately mark it dirty again.
+      const editorMarkdown = editorRef.current?.getMarkdown() ?? parsed.content;
+      const hash = generateContentHash(parsed.frontmatter, editorMarkdown);
+      setContentHash(hash);
+      setLastSavedHash(hash);
+      setSaveState('saved');
+      setHasUnsavedChanges(false);
+      setHasUnsavedChangesSinceManualSave(false);
+    } catch {
+      // Keep the current text; a later sync cycle can try the reload again.
+    }
+  }, [
+    siteId,
+    isNewFileMode,
+    handleFrontmatterChange,
+    setContentHash,
+    setLastSavedHash,
+    setSaveState,
+    setHasUnsavedChanges,
+    setHasUnsavedChangesSinceManualSave,
+  ]);
+
+  useEffect(() => {
+    const bridge: EditorBridge = {
+      getOpenDirtyPath: (id) => (id === siteId ? dirtyPathRef.current : null),
+      reloadOpenPath: (id, path) => {
+        if (id === siteId && path === openFilePathRef.current) {
+          void reloadOpenPageFromStorage(path);
+        }
+      },
+    };
+
+    registerEditorBridge(bridge);
+    return () => registerEditorBridge(null);
+  }, [siteId, reloadOpenPageFromStorage]);
+
   const initialSavedContent = useMemo(() => {
     if (isNewFileMode) {
       return undefined;

@@ -21,13 +21,14 @@ import { saveAllImageAssetsForSite, getManifestById } from '@/core/services/loca
 // UI Components & Icons
 import { Button } from '@/core/components/ui/button';
 import { toast } from 'sonner';
-import { Eye, Edit3, Archive, Trash2, MoreVertical, Upload, FilePlus2, ChevronDown, Github, Globe } from 'lucide-react';
+import { Eye, Edit3, Archive, Trash2, MoreVertical, Upload, FilePlus2, ChevronDown, Github, Globe, CloudDownload } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/core/components/ui/dropdown-menu';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/core/components/ui/alert-dialog";
 import CreateSiteModal from '@/core/components/CreateSiteModal';
 import ImportModal, { type ImportModalMode } from '@/core/components/ImportModal';
 import UnifiedHeader from '@/core/components/UnifiedHeader';
 import UpdateSettings from '@/features/updates/UpdateSettings';
+import { OpenFromServicesDialog } from '@/features/sync/OpenFromServicesDialog';
 
 export default function HomePageDashboard() {
   // Focused selectors: subscribing to the bare store re-rendered this page on every
@@ -43,6 +44,7 @@ export default function HomePageDashboard() {
   const [isOverwriteDialogOpen, setIsOverwriteDialogOpen] = useState(false);
   const [importedData, setImportedData] = useState<(LocalSiteData & { imageAssetsToSave?: Record<string, Blob> }) | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isOpenFromServicesOpen, setIsOpenFromServicesOpen] = useState(false);
   const [activeImportModal, setActiveImportModal] = useState<ImportModalMode | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const exportBackup = useBackupExport();
@@ -225,6 +227,14 @@ export default function HomePageDashboard() {
 
             <Button
               variant="outline"
+              onClick={() => setIsOpenFromServicesOpen(true)}
+            >
+              <CloudDownload className="h-4 w-4" />
+              Open from Sparktype Services
+            </Button>
+
+            <Button
+              variant="outline"
               onClick={() => setIsCreateModalOpen(true)}
             >
               <FilePlus2 className="h-4 w-4" />
@@ -325,6 +335,11 @@ export default function HomePageDashboard() {
       <CreateSiteModal
         open={isCreateModalOpen}
         onOpenChange={setIsCreateModalOpen}
+      />
+
+      <OpenFromServicesDialog
+        open={isOpenFromServicesOpen}
+        onOpenChange={setIsOpenFromServicesOpen}
       />
 
       {/* GitHub Import Modal - Available on both web and Tauri */}

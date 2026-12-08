@@ -2,7 +2,7 @@
 
 import { NavLink, useParams } from 'react-router-dom'; // Import NavLink and useParams
 import { cn } from '@/core/libraries/utils';
-import { Clipboard, CloudUpload, Image, Palette, Shield } from 'lucide-react';
+import { Clipboard, CloudUpload, Image, Palette, RefreshCw, Shield } from 'lucide-react';
 
 /**
  * Renders the vertical navigation menu for the settings section.
@@ -20,6 +20,7 @@ export default function SettingsNav() {
     { to: `${settingsBasePath}/theme`, title: 'Appearance', icon: Palette, end: false },
     { to: `${settingsBasePath}/images`, title: 'Media', icon: Image, end: false },
     { to: `${settingsBasePath}/publishing`, title: 'Publishing', icon: CloudUpload, end: false },
+    { to: `${settingsBasePath}/sync`, title: 'Sync', icon: RefreshCw, end: false },
     { to: `${settingsBasePath}/security`, title: 'Security', icon: Shield, end: false },
   ];
 
