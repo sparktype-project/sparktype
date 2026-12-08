@@ -207,6 +207,23 @@ describe('createServiceClient', () => {
     expect(JSON.parse(String(calls[0].init.body))).toEqual({ name: 'My site' });
   });
 
+  test('deleteSite sends DELETE with credentials and accepts an empty 204', async () => {
+    const { calls } = stubFetch((url) => {
+      if (url.endsWith('/v1/sites/site-1')) return new Response(null, { status: 204 });
+      return new Response(null, { status: 500 });
+    });
+
+    await expect(
+      createServiceClient({ baseUrl: BASE }).deleteSite('site-1'),
+    ).resolves.toBeUndefined();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].init.method).toBe('DELETE');
+    expect(calls[0].init.credentials).toBe('include');
+    expect(calls[0].init.body).toBeUndefined();
+    expect(calls[0].url).toBe(`${BASE}/v1/sites/site-1`);
+  });
+
   test('encodes path segments and escapes the site id', async () => {
     const { calls } = stubFetch(() => json({ site: SITE }));
 

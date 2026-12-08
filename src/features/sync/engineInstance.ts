@@ -11,6 +11,7 @@ import { registerSyncEngine } from '@/core/services/sync/engineRegistry';
 import { createSyncEngine } from '@/core/services/sync/syncEngine';
 import type { SyncEngine } from '@/core/services/sync/syncEngine';
 import { syncToken } from '@/core/services/sync/syncState';
+import { useAppStore } from '@/core/state/useAppStore';
 import { editorSyncHooks } from './editorSyncBridge';
 
 let devToken: string | null = null;
@@ -55,7 +56,11 @@ export function getSyncEngine(): SyncEngine {
   if (!engine) {
     engine = createSyncEngine({
       client: getServiceClient(),
-      hooks: editorSyncHooks,
+      hooks: {
+        ...editorSyncHooks,
+        // A pull writes storage directly; the store must follow or the next save reverts it.
+        refreshSite: (siteId) => useAppStore.getState().refreshSiteFromStorage(siteId),
+      },
     });
     registerSyncEngine(engine);
   }

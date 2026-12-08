@@ -70,6 +70,7 @@ export interface ServiceClient {
   listSites(): Promise<RemoteSite[]>;
   createSite(name: string): Promise<RemoteSite>;
   getSite(id: string): Promise<RemoteSite>;
+  deleteSite(id: string): Promise<void>;
   prepare(
     siteId: string,
     input: { baseRevision: number | null; trees: Trees },
@@ -145,7 +146,7 @@ export function createServiceClient(options: {
 
   async function apiRequest(
     path: string,
-    init: { method?: 'GET' | 'POST'; body?: unknown } = {},
+    init: { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown } = {},
   ): Promise<unknown> {
     const hasBody = init.body !== undefined;
     let response: Response;
@@ -226,6 +227,10 @@ export function createServiceClient(options: {
     async getSite(id) {
       const body = await apiRequest(`${API_PREFIX}/sites/${encodeURIComponent(id)}`);
       return siteFromResponse(body);
+    },
+
+    async deleteSite(id) {
+      await apiRequest(`${API_PREFIX}/sites/${encodeURIComponent(id)}`, { method: 'DELETE' });
     },
 
     async prepare(siteId, input) {

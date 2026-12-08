@@ -12,6 +12,19 @@ export type SiteChangeReason = 'content' | 'manifest' | 'image' | 'data' | 'site
 const listeners = new Set<(siteId: string, reason: SiteChangeReason) => void>();
 
 /**
+ * Synchronous count of emitted (non-suppressed) changes per site.
+ *
+ * Unlike a listener, this counts a write even when nothing subscribed yet, so a sync engine can
+ * tell whether anything was written since its last settled cycle without reading local storage.
+ */
+const changeCounts = new Map<string, number>();
+
+/** How many local change events this site has seen; monotonic within the page. */
+export function siteChangeCount(siteId: string): number {
+  return changeCounts.get(siteId) ?? 0;
+}
+
+/**
  * Depth of nested suppression windows. A counter rather than a boolean so concurrent and
  * nested `withChangeEventsSuppressed` calls cannot re-enable events while another window is
  * still open (the sync engine applies a pulled tree inside one).
@@ -22,6 +35,8 @@ export function emitSiteChange(siteId: string, reason: SiteChangeReason): void {
   if (suppressionDepth > 0) {
     return;
   }
+
+  changeCounts.set(siteId, siteChangeCount(siteId) + 1);
 
   // Snapshot so a listener that unsubscribes during delivery cannot skip the next one.
   for (const listener of [...listeners]) {

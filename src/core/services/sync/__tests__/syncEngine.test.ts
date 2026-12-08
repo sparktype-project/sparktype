@@ -22,7 +22,9 @@ import {
   getSiteContentFiles,
   getSiteLayoutFiles,
   getSiteThemeFiles,
+  listImageAssetPaths,
   saveAllImageAssetsForSite,
+  saveContentFile,
   saveSite,
 } from '@/core/services/localFileSystem.service';
 import { clearMetadataStore } from '@/core/services/storage/siteStorage.service';
@@ -34,6 +36,9 @@ import { MAX_FILE_BYTES, siteToSourceTree, sourceTreeToSite } from '@/core/servi
 import { servicesSyncState, type ServicesSyncState } from '@/core/services/sync/syncState';
 import { useServicesSyncStore } from '@/core/services/sync/servicesSyncStore';
 import { gitSyncService } from '@/core/services/publishing/gitSync.service';
+import { buildSiteBundle } from '@/core/services/siteBuilder.service';
+import { useAppStore } from '@/core/state/useAppStore';
+import * as localFileSystem from '@/core/services/localFileSystem.service';
 import { createFakeServiceClient, type FakeServiceClient } from './fakeServiceClient';
 import { createSyncEngine, withSiteSyncLock, type EditorHooks, type SyncEngine } from '../syncEngine';
 import { notifySiteOpened, registerSyncEngine } from '../engineRegistry';
@@ -54,7 +59,7 @@ vi.mock('@/core/services/siteBuilder.service', async (importOriginal) => {
 
   return {
     ...actual,
-    buildSiteBundle: async (site: LocalSiteData): Promise<Record<string, string>> => {
+    buildSiteBundle: vi.fn(async (site: LocalSiteData): Promise<Record<string, string>> => {
       const publicSite = createPublicSiteSnapshot(site);
       const bundle: Record<string, string> = {
         '404.html': '<html><body>Not found</body></html>',
@@ -70,7 +75,7 @@ vi.mock('@/core/services/siteBuilder.service', async (importOriginal) => {
 
       bundle['_site/manifest.json'] = JSON.stringify(publicSite.manifest);
       return bundle;
-    },
+    }),
   };
 });
 
@@ -205,6 +210,30 @@ async function editLocalContent(siteId: string, path: string, body: string): Pro
 
   file.content = body;
   await saveSite({ siteId, manifest, contentFiles: files });
+}
+
+/** Like `editLocalContent`, but writes every other collection back instead of emptying them. */
+async function editLocalContentKeepingCollections(
+  siteId: string,
+  path: string,
+  body: string,
+): Promise<void> {
+  const manifest = await getManifestById(siteId);
+  if (!manifest) throw new Error(`No manifest for ${siteId}`);
+
+  const files = await getSiteContentFiles(siteId);
+  const file = files.find((entry) => entry.path === path);
+  if (!file) throw new Error(`No content file ${path} for ${siteId}`);
+
+  file.content = body;
+  await saveSite({
+    siteId,
+    manifest,
+    contentFiles: files,
+    layoutFiles: await getSiteLayoutFiles(siteId),
+    themeFiles: await getSiteThemeFiles(siteId),
+    dataFiles: await getAllDataFiles(siteId),
+  });
 }
 
 /** Patches a stored content file's frontmatter (for publishing, unpublishing and the like). */
@@ -561,6 +590,30 @@ describe('sync engine', () => {
     expect(state).toMatchObject({ lastSyncedRevision: 3, pending: false, status: 'synced' });
   });
 
+  test('conflict choices submitted after a reload are applied by the next cycle', async () => {
+    const siteId = 'reload-choices';
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, lineSite(siteId));
+
+    await editLocalContent(siteId, 'content/home.md', 'alpha\nBETA-LOCAL\ngamma');
+    await pushDevice(fake, remoteSiteId, 1, {
+      'content/home.md': 'alpha\nBETA-REMOTE\ngamma',
+    });
+    await engine.syncNow(siteId);
+    expect(storedStatus(siteId)).toBe('conflict');
+
+    // The dialog state is gone (the app reloaded); a fresh engine only knows the site id.
+    const afterReload = createSyncEngine({ client: fake });
+    await afterReload.resolveConflicts(siteId, { 'content/home.md': 'accept-remote' });
+
+    expect(storedStatus(siteId)).toBe('synced');
+    expect(await localContent(siteId, 'content/home.md')).toBe('alpha\nBETA-REMOTE\ngamma');
+    const latest = fake.revisionCount(remoteSiteId);
+    expect(await readRemoteFile(fake, remoteSiteId, latest, 'content/home.md')).toContain(
+      'BETA-REMOTE',
+    );
+    expect((await storedState(siteId))?.pending).toBe(false);
+  });
+
   test('a stale commit pulls, merges and retries', async () => {
     const { fake, engine, remoteSiteId } = await connectEngine(
       'stale-site',
@@ -616,6 +669,53 @@ describe('sync engine', () => {
     const state = await storedState('quiet-pull');
     expect(state).toMatchObject({ lastSyncedRevision: 2, pending: false, status: 'synced' });
     expect(storedStatus('quiet-pull')).toBe('synced');
+  });
+
+  test('a pull refreshes the app store so a later save from the editor keeps the remote paragraph', async () => {
+    const siteId = 'store-refresh';
+    const hooks: EditorHooks = {
+      getOpenDirtyPath: () => null,
+      reloadOpenPath: () => {},
+      refreshSite: (id) => useAppStore.getState().refreshSiteFromStorage(id),
+    };
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, lineSite(siteId), { hooks });
+    await useAppStore.getState().loadSite(siteId);
+    await flush();
+
+    await pushDevice(fake, remoteSiteId, 1, {
+      'content/about.md': 'alpha\nbeta\ngamma\nA WROTE THIS PARAGRAPH',
+    });
+    await engine.syncNow(siteId);
+    await flushUntil(
+      async () =>
+        (await localContent(siteId, 'content/about.md'))?.includes('A WROTE THIS PARAGRAPH') ??
+        false,
+      'pull applied',
+    );
+
+    // The editor opens About from the store after the pull; it must see the pulled paragraph.
+    const opened = useAppStore
+      .getState()
+      .getSiteById(siteId)!
+      .contentFiles!.find((file) => file.path === 'content/about.md')!;
+    expect(opened.content).toContain('A WROTE THIS PARAGRAPH');
+
+    // A typo fix autosaves the file the editor opened, from the store copy.
+    await useAppStore
+      .getState()
+      .updateContentFileOnly(
+        siteId,
+        { ...opened, content: opened.content.replace('alpha', 'ALPHA') },
+        true,
+      );
+    await engine.syncNow(siteId);
+    await flushUntil(() => storedStatus(siteId) === 'synced', 'save pushed');
+
+    const latest = fake.revisionCount(remoteSiteId);
+    expect(await readRemoteFile(fake, remoteSiteId, latest, 'content/about.md')).toContain(
+      'A WROTE THIS PARAGRAPH',
+    );
+    expect(await readRemoteFile(fake, remoteSiteId, latest, 'content/about.md')).toContain('ALPHA');
   });
 
   test('a change made while a push is in flight causes a second push', async () => {
@@ -753,6 +853,39 @@ describe('sync engine', () => {
     expect(useServicesSyncStore.getState().statuses['open-clean'].updateAvailable).toEqual([]);
   });
 
+  test('a page that becomes dirty just before its reload is not reloaded and stays updateAvailable', async () => {
+    const siteId = 'dirty-late';
+    let calls = 0;
+    const reloads: string[] = [];
+    let reloadResult: boolean | undefined;
+    const hooks: EditorHooks = {
+      // Clean when the engine first asks, dirty by the time the reload would happen.
+      getOpenDirtyPath: () => {
+        calls += 1;
+        return calls === 1 ? null : 'content/about.md';
+      },
+      reloadOpenPath: (_id, path) => {
+        reloads.push(path);
+        return reloadResult;
+      },
+    };
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, lineSite(siteId), {
+      hooks,
+    });
+
+    await pushDevice(fake, remoteSiteId, 1, {
+      'content/about.md': 'remote\nbeta\ngamma',
+    });
+    await engine.syncNow(siteId);
+    await flushUntil(() => storedStatus(siteId) === 'synced', 'pull applied');
+
+    expect(reloads).not.toContain('content/about.md');
+    expect(useServicesSyncStore.getState().statuses[siteId].updateAvailable).toEqual([
+      'content/about.md',
+    ]);
+    expect((await storedState(siteId))?.lastSyncedRevision).toBe(1);
+  });
+
   test('an offline failure sets offline and retries with backoff', async () => {
     const { fake, engine } = await connectEngine('offline-site', lineSite('offline-site'));
     fake.failures.getSite = () => {
@@ -824,6 +957,67 @@ describe('sync engine', () => {
     }
   });
 
+  test('a signed-out site resumes on focus after the user signs in again', async () => {
+    const siteId = 'signed-out-resume';
+    const { fake, engine } = await connectEngine(siteId, lineSite(siteId));
+    const stop = engine.start();
+    await flush(100);
+    await settleStart(fake, siteId);
+
+    try {
+      fake.failures.getSite = () => {
+        throw new ServiceError('unauthorized', 401);
+      };
+      await engine.syncNow(siteId);
+      expect(storedStatus(siteId)).toBe('signed-out');
+
+      // The user signs in again in another tab.
+      delete fake.failures.getSite;
+      const before = fake.calls.getSite;
+
+      window.dispatchEvent(new Event('focus'));
+      await flushUntil(() => storedStatus(siteId) === 'synced', 'focus after sign-in');
+
+      expect(fake.calls.getSite).toBeGreaterThan(before);
+      expect(storedStatus(siteId)).toBe('synced');
+    } finally {
+      stop();
+    }
+  });
+
+  test('a signed-out site that is still signed out stays signed-out after focus and keeps pending', async () => {
+    const siteId = 'signed-out-still';
+    const { fake, engine } = await connectEngine(siteId, lineSite(siteId));
+    const stop = engine.start();
+    await flush(100);
+    await settleStart(fake, siteId);
+
+    try {
+      await editLocalContent(siteId, 'content/home.md', 'unsent\nbeta\ngamma');
+      await flushUntil(
+        async () => (await storedState(siteId))?.pending === true,
+        'pending flag',
+      );
+
+      fake.failures.getSite = () => {
+        throw new ServiceError('unauthorized', 401);
+      };
+      await engine.syncNow(siteId);
+      expect(storedStatus(siteId)).toBe('signed-out');
+
+      const before = fake.calls.getSite;
+      window.dispatchEvent(new Event('focus'));
+      await flushUntil(() => fake.calls.getSite > before, 'focus retry');
+      await flush(50);
+
+      expect(storedStatus(siteId)).toBe('signed-out');
+      expect(await storedState(siteId)).toMatchObject({ status: 'signed-out', pending: true });
+      expect(await localContent(siteId, 'content/home.md')).toBe('unsent\nbeta\ngamma');
+    } finally {
+      stop();
+    }
+  });
+
   test('a 404 sets disconnected and leaves local data', async () => {
     const { fake, engine } = await connectEngine('gone-site', lineSite('gone-site'));
     fake.failures.getSite = () => {
@@ -837,6 +1031,81 @@ describe('sync engine', () => {
     expect((await getManifestById('gone-site'))?.siteId).toBe('gone-site');
     expect(await localContent('gone-site', 'content/home.md')).toBe('alpha\nbeta\ngamma');
     expect(fake.calls.prepare).toBe(1);
+  });
+
+  test('a pull preserves a local image the sync skipped as too large and still reports it', async () => {
+    const siteId = 'preserve-huge';
+    await saveSite(lineSite(siteId));
+    await saveAllImageAssetsForSite(siteId, {
+      'assets/originals/huge.png': new Blob([new Uint8Array(MAX_FILE_BYTES + 1)]),
+    });
+    const fake = createFakeServiceClient();
+    const engine = createSyncEngine({ client: fake });
+    await engine.connect(siteId);
+    const remoteSiteId = (await storedState(siteId))!.remoteSiteId;
+
+    await pushDevice(fake, remoteSiteId, 1, {
+      'content/about.md': 'edited elsewhere\nbeta\ngamma',
+    });
+    await engine.syncNow(siteId);
+    await flushUntil(() => storedStatus(siteId) === 'synced', 'pull applied');
+
+    expect((await listImageAssetPaths(siteId)).sort()).toEqual([
+      'assets/originals/huge.png',
+    ]);
+    expect(useServicesSyncStore.getState().statuses[siteId].skipped).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: 'images/assets/originals/huge.png',
+          reason: 'too_large',
+          origin: { kind: 'image', key: 'assets/originals/huge.png' },
+        }),
+      ]),
+    );
+  });
+
+  test('a pull preserves files skipped for an invalid path and still reports them', async () => {
+    const siteId = 'preserve-invalid';
+    const site = lineSite(siteId);
+    site.contentFiles = [
+      ...(site.contentFiles ?? []),
+      {
+        path: 'content/bad\u0000name.md',
+        slug: 'bad',
+        frontmatter: { title: 'Bad', layout: 'page' },
+        content: 'typed locally',
+      },
+    ];
+    site.dataFiles = {
+      'data/good.json': '{"good":true}',
+      'data/bad\u0000file.json': '{"bad":true}',
+    };
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, site);
+
+    await pushDevice(fake, remoteSiteId, 1, {
+      'content/about.md': 'edited elsewhere\nbeta\ngamma',
+    });
+    await engine.syncNow(siteId);
+    await flushUntil(() => storedStatus(siteId) === 'synced', 'pull applied');
+
+    expect(await localContent(siteId, 'content/bad\u0000name.md')).toBe('typed locally');
+    expect((await getAllDataFiles(siteId))['data/bad\u0000file.json']).toBe('{"bad":true}');
+
+    const skipped = useServicesSyncStore.getState().statuses[siteId].skipped ?? [];
+    expect(skipped).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: 'content/bad\u0000name.md',
+          reason: 'invalid_path',
+          origin: { kind: 'content', key: 'content/bad\u0000name.md' },
+        }),
+        expect.objectContaining({
+          path: 'data/bad\u0000file.json',
+          reason: 'invalid_path',
+          origin: { kind: 'data', key: 'data/bad\u0000file.json' },
+        }),
+      ]),
+    );
   });
 
   test('oversized files are reported in skipped and do not block the push', async () => {
@@ -859,7 +1128,12 @@ describe('sync engine', () => {
     const remoteSiteId = state!.remoteSiteId;
 
     expect(useServicesSyncStore.getState().statuses[siteId].skipped).toEqual([
-      { path: 'images/assets/originals/huge.png', reason: 'too_large', size: MAX_FILE_BYTES + 1 },
+      {
+        path: 'images/assets/originals/huge.png',
+        reason: 'too_large',
+        size: MAX_FILE_BYTES + 1,
+        origin: { kind: 'image', key: 'assets/originals/huge.png' },
+      },
     ]);
     expect(
       fake.getRevision(remoteSiteId, 1)?.source['images/assets/originals/huge.png'],
@@ -1123,6 +1397,62 @@ describe('sync engine', () => {
     expect(storedStatus('kept-open')).toBe('synced');
   });
 
+  test('an autosave that starts as the apply begins survives locally and is pushed', async () => {
+    const siteId = 'autosave-race';
+    let started: Promise<unknown> | null = null;
+    let armed = false;
+    const hooks: EditorHooks = {
+      getOpenDirtyPath: () => {
+        if (!started && armed) {
+          // The editor's autosave of Home starts exactly as the engine is about to apply.
+          started = saveContentFile(
+            siteId,
+            'content/home.md',
+            '---\ntitle: Home\nlayout: page\nhomepage: true\n---\n\nalpha\nbeta\ngamma\nAUTOSAVED LINE',
+          );
+        }
+        return null;
+      },
+      reloadOpenPath: () => {},
+    };
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, lineSite(siteId), {
+      hooks,
+    });
+    const stop = engine.start();
+    await flush(100);
+    await settleStart(fake, siteId);
+
+    try {
+      await pushDevice(fake, remoteSiteId, 1, {
+        'content/about.md': 'REMOTE EDIT\nbeta\ngamma',
+      });
+
+      armed = true;
+      await engine.syncNow(siteId);
+      await started;
+      armed = false;
+
+      await flushUntil(
+        async () => (await storedState(siteId))?.pending === false && storedStatus(siteId) === 'synced',
+        'race settled',
+      );
+
+      expect(await localContent(siteId, 'content/home.md')).toContain('AUTOSAVED LINE');
+      expect(await localContent(siteId, 'content/about.md')).toBe('REMOTE EDIT\nbeta\ngamma');
+
+      const latest = fake.revisionCount(remoteSiteId);
+      expect(await readRemoteFile(fake, remoteSiteId, latest, 'content/home.md')).toContain(
+        'AUTOSAVED LINE',
+      );
+      expect(await readRemoteFile(fake, remoteSiteId, latest, 'content/about.md')).toContain(
+        'REMOTE EDIT',
+      );
+      expect(storedStatus(siteId)).toBe('synced');
+    } finally {
+      stop();
+    }
+  });
+
   test('an edit made during the pull is not overwritten', async () => {
     const { fake, engine, remoteSiteId } = await connectEngine(
       'mid-pull',
@@ -1343,6 +1673,32 @@ describe('sync engine', () => {
     }
   });
 
+  test('a focus cycle for a synced site with no pending edits does not read local storage', async () => {
+    const siteId = 'focus-cheap';
+    const { fake, engine } = await connectEngine(siteId, lineSite(siteId));
+    const stop = engine.start();
+    await flush(100);
+    await settleStart(fake, siteId);
+    const imageReads = vi.spyOn(localFileSystem, 'getAllImageAssetsForSite');
+
+    try {
+      imageReads.mockClear();
+      const callsBefore = fake.calls.getSite;
+
+      window.dispatchEvent(new Event('focus'));
+      await flushUntil(() => fake.calls.getSite > callsBefore, 'focus cycle');
+      await flushUntil(() => storedStatus(siteId) === 'synced', 'focus cycle settled');
+      await flush(20);
+
+      expect(fake.calls.getSite - callsBefore).toBe(1);
+      expect(imageReads).not.toHaveBeenCalled();
+      expect(storedStatus(siteId)).toBe('synced');
+    } finally {
+      imageReads.mockRestore();
+      stop();
+    }
+  });
+
   test('focus is throttled to once per 15 seconds per site', async () => {
     const { fake, engine, remoteSiteId } = await connectEngine(
       'focus-throttle',
@@ -1408,6 +1764,42 @@ describe('sync engine', () => {
     expect((await storedState('already-connected'))?.remoteSiteId).toBe(remoteSiteId);
   });
 
+  test('a failed first connect deletes the remote site it just created', async () => {
+    const siteId = 'connect-cleanup';
+    const fake = createFakeServiceClient();
+    fake.failures.commit = () => {
+      throw new ServiceError('server', 500);
+    };
+    const engine = createSyncEngine({ client: fake });
+    await saveSite(lineSite(siteId));
+
+    await expect(engine.connect(siteId)).rejects.toBeInstanceOf(ServiceError);
+
+    expect(fake.calls.createSite).toBe(1);
+    expect(fake.calls.deleteSite).toBe(1);
+    expect(fake.sites.size).toBe(0);
+    await expect(storedState(siteId)).resolves.toBeNull();
+    expect(storedStatus(siteId)).toBeUndefined();
+    expect((await getManifestById(siteId))?.siteId).toBe(siteId);
+  });
+
+  test('a failed cleanup does not replace the original connect error', async () => {
+    const siteId = 'connect-cleanup-fails';
+    const fake = createFakeServiceClient();
+    fake.failures.commit = () => {
+      throw new ServiceError('server', 500);
+    };
+    fake.failures.deleteSite = () => {
+      throw new ServiceError('offline');
+    };
+    const engine = createSyncEngine({ client: fake });
+    await saveSite(lineSite(siteId));
+
+    const error = await engine.connect(siteId).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ServiceError);
+    expect((error as ServiceError).code).toBe('server');
+  });
+
   // --- Task 7: the built tree follows the public snapshot ---------------------------------
 
   test('the first connect builds and pushes source and built in one revision', async () => {
@@ -1454,6 +1846,19 @@ describe('sync engine', () => {
     const newUploads = fake.uploadedHashes.slice(uploadsBefore);
     expect(newUploads.some((hash) => builtHashes.has(hash))).toBe(false);
     expect(storedStatus('draft-carries')).toBe('synced');
+  });
+
+  test('editing a draft page does not call the builder at all', async () => {
+    const siteId = 'draft-no-build';
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, draftSite(siteId));
+    const buildsBefore = vi.mocked(buildSiteBundle).mock.calls.length;
+
+    await editLocalContentKeepingCollections(siteId, 'content/draft.md', 'draft body v2');
+    await engine.syncNow(siteId);
+    await flushUntil(() => storedStatus(siteId) === 'synced', 'draft push');
+
+    expect(fake.revisionCount(remoteSiteId)).toBe(2);
+    expect(vi.mocked(buildSiteBundle).mock.calls.length).toBe(buildsBefore);
   });
 
   test('publishing a page builds and pushes built together with source in one revision', async () => {
@@ -1638,6 +2043,29 @@ describe('sync engine', () => {
       expect(fake.hasBlob(entry.hash)).toBe(true);
     }
     expect(second?.source['content/draft.md']).toBeDefined();
+  });
+
+  test('a rebuild that fails during missing-blob recovery still pushes source without a built tree', async () => {
+    const siteId = 'missing-blob-build-fails';
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, draftSite(siteId));
+    const first = fake.getRevision(remoteSiteId, 1);
+    for (const entry of Object.values(first!.built!)) fake.removeBlob(entry.hash);
+
+    vi.mocked(buildSiteBundle).mockRejectedValueOnce(new Error('builder exploded'));
+
+    await editLocalContentKeepingCollections(siteId, 'content/draft.md', 'draft after gc');
+    await engine.syncNow(siteId);
+    await flushUntil(() => storedStatus(siteId) === 'synced', 'source-only fallback');
+
+    const entry = useServicesSyncStore.getState().statuses[siteId];
+    expect(entry.status).toBe('synced');
+    expect(entry.detail).toContain('Built site not updated:');
+
+    expect(fake.revisionCount(remoteSiteId)).toBe(2);
+    const second = fake.getRevision(remoteSiteId, 2);
+    expect(second?.source['content/draft.md']).toBeDefined();
+    expect(second?.built).toBeUndefined();
+    expect((await storedState(siteId))?.lastBuiltIndex).toBeNull();
   });
 
   test('a pull that brings a built tree adopts it as the carried-forward tree', async () => {
