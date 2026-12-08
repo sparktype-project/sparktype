@@ -211,6 +211,7 @@ export function convertPastedHtmlToMarkdown(html: string): string {
 
 export function looksLikeMarkdown(text: string): boolean {
   return (
+    /^:{3,}[a-z]/m.test(text) ||
     /^#{1,6}\s/m.test(text) ||
     /^>\s/m.test(text) ||
     /^[-*+]\s/m.test(text) ||

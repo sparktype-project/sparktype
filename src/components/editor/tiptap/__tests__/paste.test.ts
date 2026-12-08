@@ -161,6 +161,17 @@ describe('column-aware paste and drop', () => {
     expect(hasNestedColumns(editor.getJSON() as unknown as JsonBlock)).toBe(false);
   });
 
+  test('pasting a bare card directive is parsed as a card, not literal text', () => {
+    const editor = createEditor(CARD);
+
+    editor.commands.setTextSelection(5);
+    expect(paste(editor, CARD)).toBe(true);
+
+    const topLevel = blocks(editor);
+    expect(topLevel.filter((node) => node.type === NODE_NAMES.columns)).toHaveLength(2);
+    expect(JSON.stringify(editor.getJSON())).not.toContain('::::columns');
+  });
+
   test('dropping a columns card inside a column lands after the enclosing card', () => {
     const editor = createEditor(CARD);
     const dropped = editor.schema.nodeFromJSON({
@@ -201,6 +212,11 @@ describe('column-aware paste and drop', () => {
 });
 
 describe('TipTap paste markdown helpers', () => {
+  test('detects a bare card directive as markdown', () => {
+    expect(looksLikeMarkdown('::::columns\n:::column\nText\n:::\n::::')).toBe(true);
+    expect(looksLikeMarkdown(':::callout\nText\n:::')).toBe(true);
+  });
+
   test('detects common markdown patterns', () => {
     expect(looksLikeMarkdown('# Heading')).toBe(true);
     expect(looksLikeMarkdown('- item')).toBe(true);
