@@ -6,7 +6,12 @@
  * a tree. The token is read by the service client only and must never be logged.
  */
 
-import { readMetadata, removeMetadata, writeMetadata } from '@/core/services/storage/siteStorage.service';
+import {
+  listMetadataKeys,
+  readMetadata,
+  removeMetadata,
+  writeMetadata,
+} from '@/core/services/storage/siteStorage.service';
 import type { TreeIndex } from './types';
 
 export type SyncStatus =
@@ -43,6 +48,11 @@ const TOKEN_KEY = 'token';
 export const servicesSyncState = {
   get(siteId: string): Promise<ServicesSyncState | null> {
     return readMetadata<ServicesSyncState>(STATE_STORE, siteId);
+  },
+
+  /** Every site id with stored sync state, for wake-up passes over connected sites. */
+  listSiteIds(): Promise<string[]> {
+    return listMetadataKeys(STATE_STORE);
   },
 
   save(state: ServicesSyncState): Promise<void> {

@@ -5,12 +5,15 @@
 
 import { create } from 'zustand';
 import type { SyncStatus } from './syncState';
+import type { SkippedFile } from './treeMapper';
 
 interface ServicesSyncStatusEntry {
   status: SyncStatus;
   detail?: string;
   conflicts?: string[];
   updateAvailable?: string[];
+  /** Files the last push could not carry (too large or invalid path); they never block a push. */
+  skipped?: SkippedFile[];
 }
 
 interface ServicesSyncStore {
