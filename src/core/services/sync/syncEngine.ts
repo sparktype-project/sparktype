@@ -33,6 +33,17 @@ import type { SkippedFile } from './treeMapper';
 import { sourceTreeToSite } from './treeMapper';
 import type { MergeConflict, SourceSnapshot, TreeEntry, TreeFiles, TreeIndex } from './types';
 
+/** Thrown by `openRemote` when this device already holds the site; carries its local id. */
+export class LocalSiteExistsError extends Error {
+  readonly siteId: string;
+
+  constructor(siteId: string) {
+    super(`A local site with id ${siteId} already exists`);
+    this.name = 'LocalSiteExistsError';
+    this.siteId = siteId;
+  }
+}
+
 export interface EditorHooks {
   /** The content path open with unsaved edits, if any. */
   getOpenDirtyPath(siteId: string): string | null;
@@ -379,7 +390,7 @@ class SyncEngineInstance implements SyncEngine {
 
     return withSiteSyncLock(siteId, async () => {
       if (await getManifestById(siteId)) {
-        throw new Error(`A local site with id ${siteId} already exists`);
+        throw new LocalSiteExistsError(siteId);
       }
 
       await applySnapshotToLocal(pulled.files);

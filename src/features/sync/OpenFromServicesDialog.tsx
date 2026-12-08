@@ -17,6 +17,7 @@ import {
 } from '@/core/components/ui/dialog';
 import { useAppStore } from '@/core/state/useAppStore';
 import { ServiceError } from '@/core/services/sync/serviceClient';
+import { LocalSiteExistsError } from '@/core/services/sync/syncEngine';
 import type { RemoteSite } from '@/core/services/sync/serviceClient';
 import { getServiceClient, getSyncEngine } from './engineInstance';
 import { SignInDialog } from './SignInDialog';
@@ -27,12 +28,6 @@ interface OpenFromServicesDialogProps {
 }
 
 type LoadState = 'loading' | 'ready' | 'unauthorized' | 'error';
-
-/** The engine reports an existing local site in its message; pull the id out so we can go there. */
-function localSiteIdFromMessage(message: string): string | null {
-  const match = /local site with id (\S+) already exists/i.exec(message);
-  return match ? match[1] : null;
-}
 
 function formatUpdated(iso: string): string {
   const date = new Date(iso);
@@ -84,12 +79,9 @@ export function OpenFromServicesDialog({ open, onOpenChange }: OpenFromServicesD
       onOpenChange(false);
       navigate(`/sites/${siteId}/edit`);
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : '';
-
-      if (/already exists/i.test(errorMessage)) {
+      if (error instanceof LocalSiteExistsError) {
         setMessage('This site is already on this device.');
-        const localSiteId = localSiteIdFromMessage(errorMessage);
-        if (localSiteId) navigate(`/sites/${localSiteId}/edit`);
+        navigate(`/sites/${error.siteId}/edit`);
       } else if (error instanceof ServiceError && error.code === 'unauthorized') {
         setState('unauthorized');
       } else {

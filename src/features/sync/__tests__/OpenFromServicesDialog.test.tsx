@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { ServiceError } from '@/core/services/sync/serviceClient';
+import { LocalSiteExistsError } from '@/core/services/sync/syncEngine';
 import { OpenFromServicesDialog } from '../OpenFromServicesDialog';
 
 const { listSitesMock, openRemoteMock, initializeSitesMock, loadSiteMock } = vi.hoisted(() => ({
@@ -93,7 +94,7 @@ describe('OpenFromServicesDialog', () => {
 
   test('says the site is already on this device when openRemote refuses', async () => {
     listSitesMock.mockResolvedValue(remoteSites);
-    openRemoteMock.mockRejectedValue(new Error('A local site with id local-9 already exists'));
+    openRemoteMock.mockRejectedValue(new LocalSiteExistsError('local-9'));
     const user = userEvent.setup();
 
     // No matched routes, so the dialog stays mounted while the handler navigates.

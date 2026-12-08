@@ -40,7 +40,7 @@ import { buildSiteBundle } from '@/core/services/siteBuilder.service';
 import { useAppStore } from '@/core/state/useAppStore';
 import * as localFileSystem from '@/core/services/localFileSystem.service';
 import { createFakeServiceClient, type FakeServiceClient } from './fakeServiceClient';
-import { createSyncEngine, withSiteSyncLock, type EditorHooks, type SyncEngine } from '../syncEngine';
+import { createSyncEngine, LocalSiteExistsError, withSiteSyncLock, type EditorHooks, type SyncEngine } from '../syncEngine';
 import { notifySiteOpened, registerSyncEngine } from '../engineRegistry';
 
 vi.mock('@/core/services/storage/siteStorage.service', async (importOriginal) => {
@@ -486,7 +486,7 @@ describe('sync engine', () => {
     await saveSite(createSiteFixture('basicSite', { siteId: 'existing-local', title: 'Kept Local' }));
 
     const engine = createSyncEngine({ client: fake });
-    await expect(engine.openRemote(remote.id)).rejects.toThrow(/already exists/i);
+    await expect(engine.openRemote(remote.id)).rejects.toBeInstanceOf(LocalSiteExistsError);
 
     await expect(storedState('existing-local')).resolves.toBeNull();
     expect((await getManifestById('existing-local'))?.title).toBe('Kept Local');
