@@ -1,6 +1,7 @@
 import localforage from 'localforage';
 import { type LocalSiteData, type ParsedMarkdownFile, type Manifest, type RawFile } from '@/core/types';
 import { stringifyToMarkdown, parseMarkdownString } from '@/core/libraries/markdownParser';
+import { emitSiteChange } from '@/core/services/sync/changeBus';
 import {
   clearBlobNamespace,
   getStorageHealth,
@@ -188,6 +189,8 @@ export async function saveSite(siteData: LocalSiteData): Promise<void> {
       writeMetadata(STORE_NAMES.dataFiles, siteData.siteId, siteData.dataFiles ?? {}),
     ]);
   });
+
+  emitSiteChange(siteData.siteId, 'site');
 }
 
 export async function deleteSite(siteId: string): Promise<void> {
@@ -198,6 +201,7 @@ export async function deleteSite(siteId: string): Promise<void> {
   const { gitSyncService } = await import('./publishing/gitSync.service');
   const { clearPublishHistory } = await import('./publishing/history/publishHistory.service');
   const { clearBackupRecord } = await import('./backup/backupTracking.service');
+  const { servicesSyncState } = await import('./sync/syncState');
 
   await withSiteOperation(siteId, 'site-delete', async () => {
     await Promise.all([
@@ -210,6 +214,7 @@ export async function deleteSite(siteId: string): Promise<void> {
       deleteImageRegistry(siteId),
       deleteCustomAssetsForSite(siteId),
       gitSyncService.clearSyncState(siteId),
+      servicesSyncState.clear(siteId),
       clearPublishHistory(siteId),
       clearBlobNamespace('images', siteId),
       clearSiteDerivativeCache(siteId),
@@ -223,10 +228,12 @@ export async function saveManifest(siteId: string, manifest: Manifest): Promise<
   await withSiteOperation(siteId, 'manifest-save', async () => {
     await writeMetadata(STORE_NAMES.manifests, siteId, manifest);
   }, { title: manifest.title });
+
+  emitSiteChange(siteId, 'manifest');
 }
 
 export async function saveContentFile(siteId: string, filePath: string, rawMarkdownContent: string): Promise<ParsedMarkdownFile> {
-  return withSiteOperation(siteId, 'content-save', async () => {
+  const savedFile = await withSiteOperation(siteId, 'content-save', async () => {
     const contentFiles = (await readMetadata<ParsedMarkdownFile[]>(STORE_NAMES.content, siteId)) ?? [];
     const { frontmatter, content } = parseMarkdownString(rawMarkdownContent);
     const fileSlug = filePath.replace(/^content\//, '').replace(/\.md$/, '');
@@ -242,6 +249,9 @@ export async function saveContentFile(siteId: string, filePath: string, rawMarkd
     await writeMetadata(STORE_NAMES.content, siteId, contentFiles);
     return savedFile;
   }, { filePath });
+
+  emitSiteChange(siteId, 'content');
+  return savedFile;
 }
 
 export async function deleteContentFile(siteId: string, filePath: string): Promise<void> {
@@ -250,6 +260,8 @@ export async function deleteContentFile(siteId: string, filePath: string): Promi
     const updatedContentFiles = contentFiles.filter((file) => file.path !== filePath);
     await writeMetadata(STORE_NAMES.content, siteId, updatedContentFiles);
   }, { filePath });
+
+  emitSiteChange(siteId, 'content');
 }
 
 export async function getContentFileRaw(siteId: string, filePath: string): Promise<string | null> {
@@ -278,6 +290,8 @@ export async function moveContentFiles(siteId: string, pathsToMove: { oldPath: s
 
     await writeMetadata(STORE_NAMES.content, siteId, updatedFiles);
   }, { count: pathsToMove.length });
+
+  emitSiteChange(siteId, 'content');
 }
 
 export async function saveImageAsset(siteId: string, imagePath: string, imageData: Blob): Promise<void> {
@@ -292,6 +306,8 @@ export async function saveImageAsset(siteId: string, imagePath: string, imageDat
   await withSiteOperation(siteId, 'image-upload', async () => {
     await writeBlob('images', siteId, imagePath, imageData);
   }, { imagePath, sizeBytes: imageData.size });
+
+  emitSiteChange(siteId, 'image');
 }
 
 export async function getImageAsset(siteId: string, imagePath: string): Promise<Blob | null> {
@@ -357,6 +373,8 @@ export async function saveAllImageAssetsForSite(siteId: string, assets: Record<s
       })
     );
   }, { count: Object.keys(assets).length });
+
+  emitSiteChange(siteId, 'image');
 }
 
 /**
@@ -378,12 +396,16 @@ export async function deleteImageAsset(siteId: string, imagePath: string): Promi
       throw new Error(`Stored image could not be deleted: ${imagePath}`);
     }
   }, { imagePath });
+
+  emitSiteChange(siteId, 'image');
 }
 
 export async function saveDataFile(siteId: string, dataFilePath: string, content: string): Promise<void> {
   const dataFileMap = (await readMetadata<Record<string, string>>(STORE_NAMES.dataFiles, siteId)) ?? {};
   dataFileMap[dataFilePath] = content;
   await writeMetadata(STORE_NAMES.dataFiles, siteId, dataFileMap);
+
+  emitSiteChange(siteId, 'data');
 }
 
 export async function getDataFileContent(siteId: string, dataFilePath: string): Promise<string | null> {
