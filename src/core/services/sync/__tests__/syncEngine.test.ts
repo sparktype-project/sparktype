@@ -907,6 +907,67 @@ describe('sync engine', () => {
     }
   });
 
+  test('a signed-out site resumes on focus after the user signs in again', async () => {
+    const siteId = 'signed-out-resume';
+    const { fake, engine } = await connectEngine(siteId, lineSite(siteId));
+    const stop = engine.start();
+    await flush(100);
+    await settleStart(fake, siteId);
+
+    try {
+      fake.failures.getSite = () => {
+        throw new ServiceError('unauthorized', 401);
+      };
+      await engine.syncNow(siteId);
+      expect(storedStatus(siteId)).toBe('signed-out');
+
+      // The user signs in again in another tab.
+      delete fake.failures.getSite;
+      const before = fake.calls.getSite;
+
+      window.dispatchEvent(new Event('focus'));
+      await flushUntil(() => storedStatus(siteId) === 'synced', 'focus after sign-in');
+
+      expect(fake.calls.getSite).toBeGreaterThan(before);
+      expect(storedStatus(siteId)).toBe('synced');
+    } finally {
+      stop();
+    }
+  });
+
+  test('a signed-out site that is still signed out stays signed-out after focus and keeps pending', async () => {
+    const siteId = 'signed-out-still';
+    const { fake, engine } = await connectEngine(siteId, lineSite(siteId));
+    const stop = engine.start();
+    await flush(100);
+    await settleStart(fake, siteId);
+
+    try {
+      await editLocalContent(siteId, 'content/home.md', 'unsent\nbeta\ngamma');
+      await flushUntil(
+        async () => (await storedState(siteId))?.pending === true,
+        'pending flag',
+      );
+
+      fake.failures.getSite = () => {
+        throw new ServiceError('unauthorized', 401);
+      };
+      await engine.syncNow(siteId);
+      expect(storedStatus(siteId)).toBe('signed-out');
+
+      const before = fake.calls.getSite;
+      window.dispatchEvent(new Event('focus'));
+      await flushUntil(() => fake.calls.getSite > before, 'focus retry');
+      await flush(50);
+
+      expect(storedStatus(siteId)).toBe('signed-out');
+      expect(await storedState(siteId)).toMatchObject({ status: 'signed-out', pending: true });
+      expect(await localContent(siteId, 'content/home.md')).toBe('unsent\nbeta\ngamma');
+    } finally {
+      stop();
+    }
+  });
+
   test('a 404 sets disconnected and leaves local data', async () => {
     const { fake, engine } = await connectEngine('gone-site', lineSite('gone-site'));
     fake.failures.getSite = () => {

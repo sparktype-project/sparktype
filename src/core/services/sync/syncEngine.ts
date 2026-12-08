@@ -1239,7 +1239,10 @@ class SyncEngineInstance implements SyncEngine {
       for (const siteId of siteIds) {
         const state = await servicesSyncState.get(siteId);
         if (!state) continue;
-        if (state.status === 'signed-out' || state.status === 'disconnected') continue;
+        // A disconnected remote site stays untouched. A signed-out one is retried: the user may
+        // have signed in again, so one cycle (which ends signed-out again while the session is
+        // still bad) is cheaper than never resuming until the app restarts.
+        if (state.status === 'disconnected') continue;
 
         if (reason === 'focus') {
           const lastFocus = this.lastFocusSync.get(siteId) ?? 0;
