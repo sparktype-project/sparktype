@@ -803,6 +803,39 @@ describe('sync engine', () => {
     expect(useServicesSyncStore.getState().statuses['open-clean'].updateAvailable).toEqual([]);
   });
 
+  test('a page that becomes dirty just before its reload is not reloaded and stays updateAvailable', async () => {
+    const siteId = 'dirty-late';
+    let calls = 0;
+    const reloads: string[] = [];
+    let reloadResult: boolean | undefined;
+    const hooks: EditorHooks = {
+      // Clean when the engine first asks, dirty by the time the reload would happen.
+      getOpenDirtyPath: () => {
+        calls += 1;
+        return calls === 1 ? null : 'content/about.md';
+      },
+      reloadOpenPath: (_id, path) => {
+        reloads.push(path);
+        return reloadResult;
+      },
+    };
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, lineSite(siteId), {
+      hooks,
+    });
+
+    await pushDevice(fake, remoteSiteId, 1, {
+      'content/about.md': 'remote\nbeta\ngamma',
+    });
+    await engine.syncNow(siteId);
+    await flushUntil(() => storedStatus(siteId) === 'synced', 'pull applied');
+
+    expect(reloads).not.toContain('content/about.md');
+    expect(useServicesSyncStore.getState().statuses[siteId].updateAvailable).toEqual([
+      'content/about.md',
+    ]);
+    expect((await storedState(siteId))?.lastSyncedRevision).toBe(1);
+  });
+
   test('an offline failure sets offline and retries with backoff', async () => {
     const { fake, engine } = await connectEngine('offline-site', lineSite('offline-site'));
     fake.failures.getSite = () => {

@@ -192,17 +192,19 @@ function changedPaths(before: TreeIndex, after: TreeIndex): Set<string> {
 }
 
 /**
- * The base for the next merge: `target`, except a path kept because a page open with unsaved
- * edits also changed remotely. That path keeps its previous base entry so the remote version
- * stays unmerged until the user saves (deleting the entry when the previous base had none).
+ * The base for the next merge: `target`, except paths kept because a page open with unsaved
+ * edits also changed remotely (or the editor refused to reload it). Those paths keep their
+ * previous base entries so the remote version stays unmerged until the user saves, deleting
+ * the entry when the previous base had none.
  */
-function baseAfter(target: TreeIndex, previous: TreeIndex, keepPath: string | null): TreeIndex {
+function baseAfter(target: TreeIndex, previous: TreeIndex, keepPaths: string[]): TreeIndex {
   const next: TreeIndex = { ...target };
-  if (!keepPath) return next;
 
-  const entry = entryAt(previous, keepPath);
-  if (entry) next[keepPath] = entry;
-  else delete next[keepPath];
+  for (const keepPath of keepPaths) {
+    const entry = entryAt(previous, keepPath);
+    if (entry) next[keepPath] = entry;
+    else delete next[keepPath];
+  }
 
   return next;
 }
@@ -697,7 +699,7 @@ class SyncEngineInstance implements SyncEngine {
         skipped: local.skipped,
       },
       local.snapshot,
-      null,
+      [],
       remoteIndex,
     );
   }
@@ -713,10 +715,18 @@ class SyncEngineInstance implements SyncEngine {
     merged: SourceSnapshot,
   ): Promise<CycleResult> {
     const remoteChanged = changedPaths(context.previousBase, context.pulled.index);
-    const dirtyPath = this.hooks.getOpenDirtyPath(siteId);
-    const keepPath = dirtyPath && remoteChanged.has(dirtyPath) ? dirtyPath : null;
+    const keepPaths = new Set<string>();
 
-    const applied = keepPath ? keepLocalEntry(merged, context.local, keepPath) : merged;
+    // A page open with unsaved edits that also changed remotely is never replaced.
+    const initiallyDirty = this.hooks.getOpenDirtyPath(siteId);
+    if (initiallyDirty && remoteChanged.has(initiallyDirty)) {
+      keepPaths.add(initiallyDirty);
+    }
+
+    let applied = merged;
+    for (const path of keepPaths) {
+      applied = keepLocalEntry(applied, context.local, path);
+    }
 
     // A change arrived while this merge was built (during the network read or a long merge).
     // Appending it would let `applySnapshotToLocal` overwrite it, so start the cycle again with a
@@ -740,18 +750,30 @@ class SyncEngineInstance implements SyncEngine {
       await this.hooks.refreshSite?.(siteId);
     }
 
+    // Re-check dirtiness immediately before each reload: applying an image-heavy site is slow,
+    // and text typed while it ran must not be replaced by a reload.
     for (const path of remoteChanged) {
-      if (isContentPath(path) && path !== keepPath) {
-        this.hooks.reloadOpenPath(siteId, path);
+      if (!isContentPath(path) || keepPaths.has(path)) continue;
+
+      if (this.hooks.getOpenDirtyPath(siteId) === path) {
+        keepPaths.add(path);
+        continue;
+      }
+
+      // `false` means the editor refused because the page became dirty meanwhile.
+      if (this.hooks.reloadOpenPath(siteId, path) === false) {
+        keepPaths.add(path);
       }
     }
 
+    const kept = [...keepPaths];
+
     // A page kept local must keep the *previous* synced revision, so the next cycle re-pulls the
     // remote revision and merges it properly instead of pushing over the other device's edit.
-    state.lastSyncedRevision = keepPath
+    state.lastSyncedRevision = kept.length > 0
       ? context.priorSyncedRevision
       : context.remote.currentRevision;
-    state.baseIndex = baseAfter(context.pulled.index, context.previousBase, keepPath);
+    state.baseIndex = baseAfter(context.pulled.index, context.previousBase, kept);
     // Rule 6: a pulled revision that carries a built tree is the tree to carry forward, so this
     // device does not build again merely because another device built. A rebuild still happens
     // when this device's public content differs.
@@ -760,10 +782,10 @@ class SyncEngineInstance implements SyncEngine {
     await servicesSyncState.save(state);
     this.publishStatus(siteId, {
       status: 'syncing',
-      updateAvailable: keepPath ? [keepPath] : [],
+      updateAvailable: kept,
     });
 
-    return this.pushAndFinish(siteId, state, context, merged, keepPath, context.pulled.index);
+    return this.pushAndFinish(siteId, state, context, merged, kept, context.pulled.index);
   }
 
   /**
@@ -798,7 +820,7 @@ class SyncEngineInstance implements SyncEngine {
     state: ServicesSyncState,
     context: MergeContext,
     merged: SourceSnapshot,
-    keepPath: string | null,
+    keepPaths: string[],
     remoteIndex: TreeIndex | null,
   ): Promise<CycleResult> {
     // The builder must see the merged content that is about to be pushed, not the pre-merge site
@@ -847,7 +869,7 @@ class SyncEngineInstance implements SyncEngine {
 
     // The kept page stays behind, so `lastSyncedRevision` must not advance to the pushed
     // revision: the next cycle has to re-pull and merge the remote version of that page.
-    if (revision !== null && !keepPath) state.lastSyncedRevision = revision;
+    if (revision !== null && keepPaths.length === 0) state.lastSyncedRevision = revision;
     if (revision !== null) state.lastSyncedAt = Date.now();
 
     state.lastBuiltIndex = finalPlan.builtIndex;
@@ -855,11 +877,11 @@ class SyncEngineInstance implements SyncEngine {
     state.lastPublicHash = finalPlan.publicHash;
 
     // The pushed index is the next merge base (except a page kept local under the open page rule).
-    state.baseIndex = baseAfter(merged.index, context.previousBase, keepPath);
+    state.baseIndex = baseAfter(merged.index, context.previousBase, keepPaths);
     state.lastError = null;
     await servicesSyncState.save(state);
 
-    return this.finishCycle(siteId, state, context.generation, keepPath, [
+    return this.finishCycle(siteId, state, context.generation, keepPaths, [
       ...context.skipped,
       ...finalPlan.skipped,
     ], detail);
@@ -1022,7 +1044,7 @@ class SyncEngineInstance implements SyncEngine {
     siteId: string,
     state: ServicesSyncState,
     generation: number,
-    keepPath: string | null,
+    keepPaths: string[],
     skipped: SkippedFile[],
     detail: string | undefined,
   ): Promise<CycleResult> {
@@ -1042,7 +1064,7 @@ class SyncEngineInstance implements SyncEngine {
     // A kept page keeps its "update available" until it is no longer dirty. With nothing dirty
     // the banner has nothing to point at; otherwise leave the list as the pull left it.
     const dirtyPath = this.hooks.getOpenDirtyPath(siteId);
-    const keepUpdate = keepPath ? [keepPath] : dirtyPath ? null : [];
+    const keepUpdate = keepPaths.length > 0 ? keepPaths : dirtyPath ? null : [];
 
     this.publishStatus(siteId, {
       status: 'synced',
