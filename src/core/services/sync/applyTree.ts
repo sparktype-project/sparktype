@@ -20,6 +20,7 @@ import {
   saveSiteWithinLock,
 } from '@/core/services/localFileSystem.service';
 import type { LocalSiteData } from '@/core/types';
+import { getAllCustomThemeFiles, getAllCustomThemes } from '@/core/services/assetStorage.service';
 import { withChangeEventsSuppressed } from './changeBus';
 import { siteToSourceTree, sourceTreeToSite, type SkippedFile } from './treeMapper';
 import type { SourceSnapshot, TreeFiles } from './types';
@@ -43,6 +44,16 @@ export async function loadLocalSnapshot(siteId: string): Promise<{
     getAllImageAssetsForSite(siteId),
   ]);
 
+  // Read the uploaded theme bundles after the site collections: the store is per site and only
+  // touched by the sync mapper, so it is read sequentially rather than in the batch above.
+  const customThemeNames = await getAllCustomThemes(siteId);
+  const customThemeEntries = await Promise.all(
+    customThemeNames.map(async (themeName) => [
+      themeName,
+      await getAllCustomThemeFiles(siteId, themeName),
+    ] as const),
+  );
+
   const site: LocalSiteData = {
     siteId,
     manifest,
@@ -50,6 +61,7 @@ export async function loadLocalSnapshot(siteId: string): Promise<{
     layoutFiles,
     themeFiles,
     dataFiles,
+    customThemes: Object.fromEntries(customThemeEntries),
   };
 
   const { snapshot, skipped } = await siteToSourceTree(site, images);

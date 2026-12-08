@@ -423,6 +423,14 @@ export interface LocalSiteData {
   themeFiles?: RawFile[];
   dataFiles?: Record<string, string>; // Added for storing data like categories.json
   secrets?: SiteSecrets;
+  /**
+   * Uploaded (custom) theme files, keyed theme name → file path → content.
+   *
+   * Sync-only transport: the services sync mapper fills this from (and writes it back to) the
+   * per-site `customThemeFiles` metadata store, which is the source of truth. It is never part of
+   * a stored site and other code must not depend on it.
+   */
+  customThemes?: Record<string, Record<string, string | Blob>>;
 }
 
 // ============================================================================

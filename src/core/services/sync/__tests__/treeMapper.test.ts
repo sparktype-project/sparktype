@@ -412,6 +412,127 @@ describe('siteToSourceTree and sourceTreeToSite', () => {
   });
 });
 
+describe('custom (uploaded) themes', () => {
+  const FONT_BYTES = new Uint8Array([0, 1, 2, 250, 251, 252, 0, 255, 128, 7]);
+  const IMAGE_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
+
+  function siteWithThemes(): LocalSiteData {
+    const site = createSiteFixture('customThemeSite', { siteId: 'theme-site' });
+
+    return {
+      ...site,
+      customThemes: {
+        editorial: {
+          'theme.json': JSON.stringify({ name: 'editorial', version: '1.0.0' }),
+          'layouts/page/index.hbs': '<main>{{{content}}}</main>',
+          'styles/café.css': '/* Thème — accents: é, ü, ☕ */\nbody { color: #0f766e; }',
+          'fonts/display.woff2': new Blob([FONT_BYTES], { type: 'font/woff2' }),
+          'images/hero.png': new Blob([IMAGE_BYTES], { type: 'image/png' }),
+        },
+      },
+    };
+  }
+
+  it('round trips text, non-ASCII text and binary theme files byte for byte', async () => {
+    const site = siteWithThemes();
+    const { snapshot, skipped } = await siteToSourceTree(site, {});
+
+    expect(skipped).toEqual([]);
+    expect(
+      [...snapshot.files.keys()].filter((path) => path.startsWith('custom-themes/')).sort(),
+    ).toEqual(
+      [
+        'custom-themes/editorial/fonts/display.woff2',
+        'custom-themes/editorial/images/hero.png',
+        'custom-themes/editorial/layouts/page/index.hbs',
+        'custom-themes/editorial/styles/café.css',
+        'custom-themes/editorial/theme.json',
+      ].sort(),
+    );
+
+    const { site: rebuilt } = sourceTreeToSite(snapshot.files);
+    const themes = rebuilt.customThemes ?? {};
+
+    expect(Object.keys(themes)).toEqual(['editorial']);
+    expect(themes.editorial['theme.json']).toBe(site.customThemes!.editorial['theme.json']);
+    expect(themes.editorial['layouts/page/index.hbs']).toBe(
+      '<main>{{{content}}}</main>',
+    );
+    expect(themes.editorial['styles/café.css']).toBe(
+      '/* Thème — accents: é, ü, ☕ */\nbody { color: #0f766e; }',
+    );
+
+    const font = themes.editorial['fonts/display.woff2'];
+    expect(font).toBeInstanceOf(Blob);
+    expect(await blobBytes(font as Blob)).toEqual(FONT_BYTES);
+
+    const image = themes.editorial['images/hero.png'];
+    expect(image).toBeInstanceOf(Blob);
+    expect(await blobBytes(image as Blob)).toEqual(IMAGE_BYTES);
+  });
+
+  it('keeps custom themes separate from the themes/ tree files', async () => {
+    const site = siteWithThemes();
+    const { snapshot } = await siteToSourceTree(site, {});
+
+    // The fixture's own `themes/` files are still mapped under their existing prefix.
+    expect(snapshot.files.has('themes/editorial/theme.json')).toBe(true);
+    expect(snapshot.files.has('custom-themes/editorial/theme.json')).toBe(true);
+    expect([...snapshot.files.keys()].filter((path) => path.startsWith('custom-themes/'))).toHaveLength(5);
+  });
+
+  it('reports over-limit and invalid custom theme files with their origin', async () => {
+    const site = createSiteFixture('basicSite', { siteId: 'theme-skip-site' });
+    site.customThemes = {
+      broken: {
+        'bad\u0000name.css': 'body{}',
+        'huge.png': new Blob([new Uint8Array(MAX_FILE_BYTES + 1)], { type: 'image/png' }),
+        'ok.css': 'body{}',
+      },
+    };
+
+    const { snapshot, skipped } = await siteToSourceTree(site, {});
+
+    expect(skipped).toEqual(
+      expect.arrayContaining([
+        {
+          path: 'custom-themes/broken/bad\u0000name.css',
+          reason: 'invalid_path',
+          origin: { kind: 'customTheme', key: 'broken/bad\u0000name.css' },
+        },
+        {
+          path: 'custom-themes/broken/huge.png',
+          reason: 'too_large',
+          size: MAX_FILE_BYTES + 1,
+          origin: { kind: 'customTheme', key: 'broken/huge.png' },
+        },
+      ]),
+    );
+    expect(snapshot.files.has('custom-themes/broken/ok.css')).toBe(true);
+    expect([...snapshot.files.keys()].some((path) => path.includes('\u0000'))).toBe(false);
+  });
+
+  it('indexes the same themes identically on every mapping', async () => {
+    const site = siteWithThemes();
+    const first = await siteToSourceTree(site, {});
+    const second = await siteToSourceTree(siteWithThemes(), {});
+
+    expect(first.snapshot.index).toEqual(second.snapshot.index);
+  });
+
+  it('adds nothing for an empty customThemes record', async () => {
+    const without = createSiteFixture('basicSite', { siteId: 'theme-empty-site' });
+    const empty: LocalSiteData = { ...without, customThemes: {} };
+
+    const plain = await siteToSourceTree(without, {});
+    const withEmpty = await siteToSourceTree(empty, {});
+
+    expect(withEmpty.snapshot.index).toEqual(plain.snapshot.index);
+    expect([...withEmpty.snapshot.files.keys()].some((path) => path.startsWith('custom-themes/'))).toBe(false);
+    expect(sourceTreeToSite(withEmpty.snapshot.files).site.customThemes).toBeUndefined();
+  });
+});
+
 describe('normalizeTreePath', () => {
   it('returns the NFC form of a path', () => {
     expect(normalizeTreePath('Cafe\u0301.md')).toBe('Caf\u00e9.md');
