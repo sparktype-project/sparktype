@@ -28,6 +28,12 @@ import {
   saveSite,
 } from '@/core/services/localFileSystem.service';
 import { clearMetadataStore } from '@/core/services/storage/siteStorage.service';
+import {
+  getAllCustomThemeFiles,
+  getAllCustomThemes,
+  getCustomThemeFileContent,
+  saveCustomThemeBundle,
+} from '@/core/services/assetStorage.service';
 import { onSiteChange } from '@/core/services/sync/changeBus';
 import { buildPublicTree, treeIndexHash } from '@/core/services/sync/builtTree';
 import { ServiceError } from '@/core/services/sync/serviceClient';
@@ -301,6 +307,29 @@ async function pushDevice(
   const { snapshot } = await siteToSourceTree(site, {});
   // Another device carries its built tree with every push, as this client does.
   const { snapshot: builtSnapshot } = await buildPublicTree(site);
+  const { revision } = await pushSnapshot(fake, remoteSiteId, {
+    baseRevision,
+    source: snapshot,
+    built: builtSnapshot,
+  });
+  return revision;
+}
+
+/** Pushes, as another device would, the current revision with its uploaded themes mutated. */
+async function pushThemeDevice(
+  fake: FakeServiceClient,
+  remoteSiteId: string,
+  baseRevision: number,
+  mutate: (themes: Record<string, Record<string, string | Blob>>) => void,
+): Promise<number> {
+  const pulled = await pullRevision(fake, remoteSiteId, baseRevision);
+  const { site } = sourceTreeToSite(pulled.files);
+  const themes = site.customThemes ?? {};
+  mutate(themes);
+
+  const next: LocalSiteData = { ...site, customThemes: themes };
+  const { snapshot } = await siteToSourceTree(next, {});
+  const { snapshot: builtSnapshot } = await buildPublicTree(next);
   const { revision } = await pushSnapshot(fake, remoteSiteId, {
     baseRevision,
     source: snapshot,
@@ -2091,6 +2120,133 @@ describe('sync engine', () => {
     expect(state?.lastBuiltIndex).toEqual(deviceBuilt);
     expect(state?.lastBuiltHash).toBe(await treeIndexHash(deviceBuilt!));
     expect(storedStatus('adopt-built')).toBe('synced');
+  });
+
+  test('a custom theme added on another device is installed here after a sync', async () => {
+    const { fake, engine, remoteSiteId } = await connectEngine(
+      'theme-added',
+      lineSite('theme-added'),
+    );
+
+    const revision = await pushThemeDevice(fake, remoteSiteId, 1, (themes) => {
+      themes.editorial = {
+        'theme.json': '{"name":"editorial","layouts":["page"]}',
+        'layouts/page/index.hbs': '<main class="éditorial">{{{content}}}</main>',
+      };
+    });
+
+    await engine.syncNow('theme-added');
+
+    expect((await fake.getSite(remoteSiteId)).currentRevision).toBe(revision);
+    expect(await getAllCustomThemes('theme-added')).toEqual(['editorial']);
+    await expect(
+      getCustomThemeFileContent('theme-added', 'editorial', 'theme.json'),
+    ).resolves.toBe('{"name":"editorial","layouts":["page"]}');
+    await expect(
+      getCustomThemeFileContent('theme-added', 'editorial', 'layouts/page/index.hbs'),
+    ).resolves.toBe('<main class="éditorial">{{{content}}}</main>');
+
+    const state = await storedState('theme-added');
+    expect(state?.baseIndex['custom-themes/editorial/theme.json']).toBeDefined();
+    expect(storedStatus('theme-added')).toBe('synced');
+  });
+
+  test('a custom theme deleted on another device is removed here after a sync', async () => {
+    const siteId = 'theme-deleted';
+    const site = lineSite(siteId);
+    await saveCustomThemeBundle(siteId, 'editorial', {
+      'theme.json': '{"name":"editorial"}',
+    });
+
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, site);
+    expect(
+      fake.getRevision(remoteSiteId, 1)?.source['custom-themes/editorial/theme.json'],
+    ).toBeDefined();
+
+    const revision = await pushThemeDevice(fake, remoteSiteId, 1, (themes) => {
+      delete themes.editorial;
+    });
+
+    await engine.syncNow(siteId);
+
+    expect((await fake.getSite(remoteSiteId)).currentRevision).toBe(revision);
+    expect(await getAllCustomThemes(siteId)).toEqual([]);
+    await expect(
+      getCustomThemeFileContent(siteId, 'editorial', 'theme.json'),
+    ).resolves.toBeNull();
+    expect(storedStatus(siteId)).toBe('synced');
+  });
+
+  test('a custom theme file edited on another device merges into this device', async () => {
+    const siteId = 'theme-edited';
+    const site = lineSite(siteId);
+    await saveCustomThemeBundle(siteId, 'editorial', {
+      'theme.json': '{"name":"editorial"}',
+      'styles/theme.css': 'body { color: black; }',
+    });
+
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, site);
+
+    const revision = await pushThemeDevice(fake, remoteSiteId, 1, (themes) => {
+      themes.editorial['styles/theme.css'] = 'body { color: #0f766e; }';
+      themes.editorial['styles/extra.css'] = '.extra { padding: 1rem; }';
+    });
+
+    await engine.syncNow(siteId);
+
+    expect((await fake.getSite(remoteSiteId)).currentRevision).toBe(revision);
+    await expect(
+      getCustomThemeFileContent(siteId, 'editorial', 'styles/theme.css'),
+    ).resolves.toBe('body { color: #0f766e; }');
+    await expect(
+      getCustomThemeFileContent(siteId, 'editorial', 'styles/extra.css'),
+    ).resolves.toBe('.extra { padding: 1rem; }');
+    expect(storedStatus(siteId)).toBe('synced');
+  });
+
+  test('an over-limit custom theme file survives a pull on the device that has it', async () => {
+    const siteId = 'theme-keep';
+    const site = lineSite(siteId);
+    const hugeText = 'x'.repeat(MAX_FILE_BYTES + 1);
+    await saveCustomThemeBundle(siteId, 'editorial', {
+      'theme.json': '{"name":"editorial"}',
+      'assets/huge.txt': hugeText,
+    });
+
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, site);
+
+    await pushDevice(fake, remoteSiteId, 1, {
+      'content/about.md': 'remote about change',
+    });
+    await engine.syncNow(siteId);
+
+    expect(await localContent(siteId, 'content/about.md')).toBe('remote about change');
+    const files = await getAllCustomThemeFiles(siteId, 'editorial');
+    expect(Object.keys(files).sort()).toEqual(['assets/huge.txt', 'theme.json']);
+    expect(files['assets/huge.txt']).toBe(hugeText);
+    expect(storedStatus(siteId)).toBe('synced');
+  });
+
+  test('openRemote on an empty device installs the custom themes the revision carries', async () => {
+    const fake = createFakeServiceClient();
+    const origin = createSiteFixture('basicSite', { siteId: 'theme-remote-origin' });
+    origin.customThemes = {
+      editorial: {
+        'theme.json': '{"name":"editorial"}',
+        'layouts/page/index.hbs': '<main>{{{content}}}</main>',
+      },
+    };
+    const remote = fake.addSite('Theme Remote Origin');
+    const { snapshot } = await siteToSourceTree(origin, {});
+    await pushSnapshot(fake, remote.id, { baseRevision: null, source: snapshot });
+
+    const engine = createSyncEngine({ client: fake });
+    await engine.openRemote(remote.id);
+
+    expect(await getAllCustomThemes('theme-remote-origin')).toEqual(['editorial']);
+    await expect(
+      getCustomThemeFileContent('theme-remote-origin', 'editorial', 'layouts/page/index.hbs'),
+    ).resolves.toBe('<main>{{{content}}}</main>');
   });
 
   test('a burst of 25 draft-only pushes never loses the built tree from the latest revision', async () => {

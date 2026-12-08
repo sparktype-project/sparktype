@@ -70,6 +70,26 @@ export async function saveCustomThemeBundle(siteId: string, themeName: string, f
 }
 
 /**
+ * Replaces every uploaded theme for a site with `themes` in one write.
+ *
+ * Used when a pulled source tree is applied: themes deleted on another device disappear here, so
+ * the record is replaced rather than merged. The caller must already hold the site's
+ * `runExclusiveForSite` lock, and must not emit a change event for the write (a pull is not a
+ * local edit). An empty record removes the store entry.
+ */
+export async function replaceCustomThemesWithinLock(
+  siteId: string,
+  themes: Record<string, AssetBundle>
+): Promise<void> {
+  if (Object.keys(themes).length === 0) {
+    await removeMetadata('customThemeFiles', siteId);
+    return;
+  }
+
+  await writeMetadata('customThemeFiles', siteId, themes);
+}
+
+/**
  * Retrieves the raw text content of a single file from a custom theme bundle.
  *
  * @param siteId The ID of the site.

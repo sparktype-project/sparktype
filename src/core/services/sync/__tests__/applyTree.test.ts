@@ -7,6 +7,12 @@ import { onSiteChange } from '@/core/services/sync/changeBus';
 import { siteToSourceTree } from '@/core/services/sync/treeMapper';
 import { MAX_FILE_BYTES } from '@/core/services/sync/treeMapper';
 import {
+  getAllCustomThemeFiles,
+  getAllCustomThemes,
+  getCustomThemeFileContent,
+  saveCustomThemeBundle,
+} from '@/core/services/assetStorage.service';
+import {
   getAllDataFiles,
   getAllImageAssetsForSite,
   getSiteContentFiles,
@@ -228,6 +234,93 @@ describe('applyTree', () => {
     await applySnapshotToLocal(snapshot.files, site);
 
     await expect(listImageAssetPaths(site.siteId)).resolves.toEqual([]);
+  });
+
+  test('applySnapshotToLocal installs uploaded themes so they can be read back from storage', async () => {
+    const site = createSiteFixture('basicSite', { siteId: 'theme-apply' });
+    site.customThemes = {
+      editorial: {
+        'theme.json': JSON.stringify({ name: 'editorial' }),
+        'layouts/page/index.hbs': '<main class="thé">{{{content}}}</main>',
+        'styles/theme.css': 'body::after { content: "— ünïcode"; }',
+      },
+    };
+    const { snapshot } = await siteToSourceTree(site, {});
+
+    await applySnapshotToLocal(snapshot.files);
+
+    expect(await getAllCustomThemes('theme-apply')).toEqual(['editorial']);
+    await expect(
+      getCustomThemeFileContent('theme-apply', 'editorial', 'theme.json'),
+    ).resolves.toBe(JSON.stringify({ name: 'editorial' }));
+    await expect(
+      getCustomThemeFileContent('theme-apply', 'editorial', 'layouts/page/index.hbs'),
+    ).resolves.toBe('<main class="thé">{{{content}}}</main>');
+    await expect(
+      getCustomThemeFileContent('theme-apply', 'editorial', 'styles/theme.css'),
+    ).resolves.toBe('body::after { content: "— ünïcode"; }');
+
+    const files = await getAllCustomThemeFiles('theme-apply', 'editorial');
+    expect(Object.keys(files).sort()).toEqual([
+      'layouts/page/index.hbs',
+      'styles/theme.css',
+      'theme.json',
+    ]);
+  });
+
+  test('a pull removes an uploaded theme deleted on another device', async () => {
+    const siteId = 'theme-delete';
+    const site = createSiteFixture('basicSite', { siteId });
+    site.customThemes = { editorial: { 'theme.json': '{"name":"editorial"}' } };
+    const { snapshot: withTheme } = await siteToSourceTree(site, {});
+
+    await applySnapshotToLocal(withTheme.files);
+    expect(await getAllCustomThemes(siteId)).toEqual(['editorial']);
+
+    const withoutTheme = { ...site, customThemes: undefined };
+    const { snapshot: without } = await siteToSourceTree(withoutTheme, {});
+
+    await applySnapshotToLocal(without.files, site);
+
+    expect(await getAllCustomThemes(siteId)).toEqual([]);
+    await expect(
+      getCustomThemeFileContent(siteId, 'editorial', 'theme.json'),
+    ).resolves.toBeNull();
+  });
+
+  test('a pull preserves an over-limit uploaded theme file named in keep', async () => {
+    const siteId = 'theme-keep-skipped';
+    const site = createSiteFixture('basicSite', { siteId });
+    const hugeText = 'x'.repeat(MAX_FILE_BYTES + 1);
+
+    await saveSite(site);
+    await saveCustomThemeBundle(siteId, 'editorial', {
+      'theme.json': '{"name":"editorial"}',
+      'notes/huge.txt': hugeText,
+    });
+
+    const previous = await loadLocalSnapshot(siteId);
+    expect(previous.skipped).toEqual([
+      {
+        path: 'custom-themes/editorial/notes/huge.txt',
+        reason: 'too_large',
+        size: MAX_FILE_BYTES + 1,
+        origin: { kind: 'customTheme', key: 'editorial/notes/huge.txt' },
+      },
+    ]);
+
+    // The other device's tree carries the theme without the file it could not send.
+    const remote = {
+      ...site,
+      customThemes: { editorial: { 'theme.json': '{"name":"editorial"}' } },
+    };
+    const { snapshot: remoteTree } = await siteToSourceTree(remote, {});
+
+    await applySnapshotToLocal(remoteTree.files, previous.site, { keep: previous.skipped });
+
+    const files = await getAllCustomThemeFiles(siteId, 'editorial');
+    expect(Object.keys(files).sort()).toEqual(['notes/huge.txt', 'theme.json']);
+    expect(files['notes/huge.txt']).toBe(hugeText);
   });
 
   test('a pull preserves the files its source tree could not carry when they are named in keep', async () => {

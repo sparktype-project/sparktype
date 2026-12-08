@@ -20,7 +20,11 @@ import {
   saveSiteWithinLock,
 } from '@/core/services/localFileSystem.service';
 import type { LocalSiteData } from '@/core/types';
-import { getAllCustomThemeFiles, getAllCustomThemes } from '@/core/services/assetStorage.service';
+import {
+  getAllCustomThemeFiles,
+  getAllCustomThemes,
+  replaceCustomThemesWithinLock,
+} from '@/core/services/assetStorage.service';
 import { withChangeEventsSuppressed } from './changeBus';
 import { siteToSourceTree, sourceTreeToSite, type SkippedFile } from './treeMapper';
 import type { SourceSnapshot, TreeFiles } from './types';
@@ -92,9 +96,12 @@ export async function applySnapshotToLocal(
   const write = () =>
     withChangeEventsSuppressed(async () => {
       // `saveSite` replaces the content, layout, theme and data collections, so a file absent
-      // from the tree is removed. Images live in a separate blob namespace and are additive:
-      // write the tree's images, then remove the originals the tree no longer lists.
+      // from the tree is removed. Uploaded themes live in their own per-site store, so the pulled
+      // set replaces the record wholesale (a theme deleted elsewhere disappears here).
       await saveSiteWithinLock(site);
+      await replaceCustomThemesWithinLock(site.siteId, site.customThemes ?? {});
+      // Images live in a separate blob namespace and are additive: write the tree's images, then
+      // remove the originals the tree no longer lists.
       await saveAllImageAssetsForSiteWithinLock(site.siteId, blobsFromBytes(images));
 
       const existingImagePaths = await listImageAssetPaths(site.siteId);
@@ -155,6 +162,21 @@ function restoreSkippedCollections(
       site.dataFiles ??= {};
       if (!Object.prototype.hasOwnProperty.call(site.dataFiles, origin.key)) {
         site.dataFiles[origin.key] = kept;
+      }
+    } else if (origin.kind === 'customTheme') {
+      // Key is `<themeName>/<filePath>`; a key with no folder or no file part cannot be restored.
+      const slash = origin.key.indexOf('/');
+      if (slash <= 0 || slash === origin.key.length - 1) continue;
+
+      const themeName = origin.key.slice(0, slash);
+      const filePath = origin.key.slice(slash + 1);
+      const kept = previous.customThemes?.[themeName]?.[filePath];
+      if (kept === undefined) continue;
+
+      site.customThemes ??= {};
+      site.customThemes[themeName] ??= {};
+      if (!Object.prototype.hasOwnProperty.call(site.customThemes[themeName], filePath)) {
+        site.customThemes[themeName][filePath] = kept;
       }
     }
     // Images are preserved by not pruning them above; their bytes were never written by the
