@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { Editor, Node } from '@tiptap/core';
+import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from '@tiptap/markdown';
 import Link from '@tiptap/extension-link';
@@ -10,9 +10,7 @@ import { SparktypeImage } from '../extensions/SparktypeImage';
 import { SparktypeVideo } from '../extensions/SparktypeVideo';
 import { MediaEmbed } from '../extensions/MediaEmbed';
 import { CollectionView } from '../extensions/CollectionView';
-import { Column, ColumnGroup } from '../extensions/Columns';
 import { getCardExtensions } from '../cards';
-import { createContainerDirective, renderContainerDirective } from '../cards/directives';
 
 /**
  * Task 15 integration fixture: one page that exercises every card and the
@@ -22,62 +20,19 @@ import { createContainerDirective, renderContainerDirective } from '../cards/dir
  * one way and renders another fails here.
  */
 
-/** Throwaway outer container, so the callout sits inside a longer fence. */
-const columnsDirective = createContainerDirective('columns');
-
-const TestColumns = Node.create({
-  name: 'columns',
-  group: 'block',
-  content: 'block+',
-  defining: true,
-
-  addAttributes() {
-    return { fence: { default: 4 } };
-  },
-
-  parseHTML() {
-    return [{ tag: 'div[data-columns]' }];
-  },
-
-  renderHTML() {
-    return ['div', { 'data-columns': 'true' }, 0];
-  },
-
-  markdownTokenName: columnsDirective.markdownTokenName,
-  markdownTokenizer: columnsDirective.markdownTokenizer,
-
-  parseMarkdown: (token, helpers) => {
-    const parsed = columnsDirective.tokenFor(token, helpers);
-    return helpers.createNode('columns', { fence: parsed.fence }, parsed.content);
-  },
-
-  renderMarkdown: (node, helpers) => {
-    const fence = Number(node.attrs?.fence ?? 4);
-    return renderContainerDirective(
-      'columns',
-      {},
-      helpers.renderChildren(node.content ?? [], '\n\n'),
-      fence,
-    );
-  },
-});
-
 const editors: Editor[] = [];
 
 function createEditor(markdown = '') {
   const editor = new Editor({
     element: document.createElement('div'),
     extensions: [
-      StarterKit.configure({ codeBlock: false, link: false, underline: false }),
+      StarterKit.configure({ codeBlock: false, link: false, underline: false, document: false }),
       Markdown,
       Link,
       SparktypeImage.configure({ siteId: 'site-1' }),
       SparktypeVideo,
       MediaEmbed,
       CollectionView.configure({ collections: [{ id: 'posts', name: 'Posts' }] }),
-      Column,
-      ColumnGroup,
-      TestColumns,
       ...getCardExtensions({ siteId: 'site-1' }),
     ],
     content: markdown,
@@ -117,11 +72,16 @@ const FIXTURE = [
   'Five images in a gallery',
   ':::',
   '',
-  '::::columns',
+  ':::::columns{count="2"}',
+  '::::column',
   ':::callout{color="blue"}',
   'Inside a longer fence',
   ':::',
   '::::',
+  ':::column',
+  'Second column',
+  ':::',
+  ':::::',
   '',
   ':::cta{layout="minimal" align="center" color="blue" button="Get started" href="/signup" target="_blank"}',
   'Ready to start?',
@@ -165,7 +125,7 @@ describe('cards integration fixture', () => {
       'cta',
       'collectionView',
     ]);
-    expect(blocks(editor)[4]?.content?.[0]?.type).toBe('callout');
+    expect(blocks(editor)[4]?.content?.[0]?.content?.[0]?.type).toBe('callout');
     expect(editor.getMarkdown()).toBe(FIXTURE);
   });
 
@@ -192,7 +152,7 @@ describe('cards integration fixture', () => {
     expect(safe).not.toContain('column-group');
   });
 
-  test('old content (plain image, column group, video, collection view) re-saves identically', () => {
+  test('old content keeps its plain forms and legacy column blocks save as the new directive', () => {
     const source = [
       '![Hero](assets/images/hero.jpg)',
       '',
@@ -209,10 +169,26 @@ describe('cards integration fixture', () => {
       '',
       '::collection_view{collection="posts" layout="list-view" maxItems="10" sortBy="date" sortOrder="desc"}',
     ].join('\n');
+    const expected = [
+      '![Hero](assets/images/hero.jpg)',
+      '',
+      '::::columns{count="2"}',
+      ':::column',
+      'Paragraph one',
+      ':::',
+      ':::column',
+      'Paragraph two',
+      ':::',
+      '::::',
+      '',
+      '<video src="https://cdn.example.com/demo.mp4" controls preload="metadata"></video>',
+      '',
+      '::collection_view{collection="posts" layout="list-view" maxItems="10" sortBy="date" sortOrder="desc"}',
+    ].join('\n');
 
     const editor = createEditor(source);
 
-    expect(editor.getMarkdown()).toBe(source);
+    expect(editor.getMarkdown()).toBe(expected);
   });
 
   test('an unclosed callout does not swallow the heading that follows', () => {

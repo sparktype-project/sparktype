@@ -147,6 +147,9 @@ function findDirectiveStart(source: string, name: string): number {
   return match ? match.index : -1;
 }
 
+const CLOSER_PATTERN = /^(:{3,})[ \t]*$/;
+const OPENER_PATTERN = /^(:{3,})([A-Za-z0-9_-]+)(?=$|[\s{])/;
+
 /**
  * Tokenize a container directive:
  *
@@ -157,8 +160,9 @@ function findDirectiveStart(source: string, name: string): number {
  * ```
  *
  * A closer must use exactly the opening fence's colon count, so `::::` outer
- * and `:::callout` inner nest. Nesting the same directive inside itself is
- * tracked so the inner closer is not taken for the outer one. An unclosed
+ * and `:::callout` inner nest. A stack of nested container fences is kept so
+ * an inner closer (of any directive, including one that uses the same fence
+ * length as this container) is never taken for the outer one. An unclosed
  * directive returns `undefined`, which leaves the text as a plain paragraph
  * rather than swallowing the rest of the document.
  */
@@ -175,27 +179,37 @@ function tokenizeContainer(
   }
 
   const { fence, attrsRaw } = opening;
-  const closerPattern = new RegExp(`^:{${fence}}[ \\t]*$`);
-  const nestedOpenerPattern = new RegExp(`^:{${fence}}${escapeRegExp(name)}(?=$|[\\s{])`);
-
-  let depth = 0;
+  const stack: number[] = [];
   let closingLine = -1;
 
   for (let index = 1; index < lines.length; index += 1) {
     const line = lines[index];
+    const closer = CLOSER_PATTERN.exec(line);
 
-    if (closerPattern.test(line)) {
-      if (depth === 0) {
-        closingLine = index;
-        break;
+    if (closer) {
+      const length = closer[1].length;
+      const inner = stack[stack.length - 1];
+
+      if (inner === undefined) {
+        if (length === fence) {
+          closingLine = index;
+          break;
+        }
+
+        continue;
       }
 
-      depth -= 1;
+      if (inner <= length) {
+        stack.pop();
+      }
+
       continue;
     }
 
-    if (nestedOpenerPattern.test(line)) {
-      depth += 1;
+    const opener = OPENER_PATTERN.exec(line);
+
+    if (opener) {
+      stack.push(opener[1].length);
     }
   }
 

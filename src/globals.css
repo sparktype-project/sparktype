@@ -238,10 +238,6 @@
     @apply my-6 grid gap-4 md:grid-cols-3;
   }
 
-  .tiptap [data-column="true"] {
-    @apply min-w-0 rounded-lg border border-dashed border-border/60 p-3;
-  }
-
   .tiptap [data-collection-view="true"] {
     @apply my-6;
   }
@@ -312,6 +308,14 @@
 
   .card-settings__segments {
     @apply inline-flex items-center gap-1;
+  }
+
+  .card-settings__stepper {
+    @apply inline-flex items-center gap-1;
+  }
+
+  .card-settings__stepper-value {
+    @apply min-w-6 text-center text-sm font-medium tabular-nums;
   }
 }
 
@@ -505,6 +509,36 @@
     @apply -mx-4 md:-mx-16;
   }
   /* sparktype-gallery-width: end */
+}
+
+/* columns card */
+@layer components {
+  .card-columns {
+    @apply relative rounded-md p-2;
+    background-color: var(--columns-editor-bg, transparent);
+    color: var(--columns-editor-fg, inherit);
+  }
+
+  .card-columns__grid {
+    display: grid;
+    grid-template-columns: repeat(var(--columns-editor-count, 3), minmax(0, 1fr));
+    gap: var(--columns-editor-gap, 1rem);
+    padding: var(--columns-editor-padding, 0);
+    margin-block: var(--columns-editor-margin, 1rem);
+  }
+
+  /* The editor-only guide: authors can see where each column starts and ends. */
+  .tiptap .card-columns .card-column {
+    @apply min-w-0 rounded-md border border-dotted border-border/40 p-2;
+  }
+
+  .card-columns--wide {
+    @apply -mx-4 md:-mx-10;
+  }
+
+  .card-columns--full {
+    @apply -mx-4 md:-mx-16;
+  }
 }
 
 /* callout card */
