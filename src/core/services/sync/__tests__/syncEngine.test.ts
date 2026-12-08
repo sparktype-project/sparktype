@@ -37,6 +37,7 @@ import { servicesSyncState, type ServicesSyncState } from '@/core/services/sync/
 import { useServicesSyncStore } from '@/core/services/sync/servicesSyncStore';
 import { gitSyncService } from '@/core/services/publishing/gitSync.service';
 import { useAppStore } from '@/core/state/useAppStore';
+import * as localFileSystem from '@/core/services/localFileSystem.service';
 import { createFakeServiceClient, type FakeServiceClient } from './fakeServiceClient';
 import { createSyncEngine, withSiteSyncLock, type EditorHooks, type SyncEngine } from '../syncEngine';
 import { notifySiteOpened, registerSyncEngine } from '../engineRegistry';
@@ -1619,6 +1620,32 @@ describe('sync engine', () => {
       expect(fake.revisionCount(remoteSiteId)).toBe(2);
       expect(storedStatus('focus-pull')).toBe('synced');
     } finally {
+      stop();
+    }
+  });
+
+  test('a focus cycle for a synced site with no pending edits does not read local storage', async () => {
+    const siteId = 'focus-cheap';
+    const { fake, engine } = await connectEngine(siteId, lineSite(siteId));
+    const stop = engine.start();
+    await flush(100);
+    await settleStart(fake, siteId);
+    const imageReads = vi.spyOn(localFileSystem, 'getAllImageAssetsForSite');
+
+    try {
+      imageReads.mockClear();
+      const callsBefore = fake.calls.getSite;
+
+      window.dispatchEvent(new Event('focus'));
+      await flushUntil(() => fake.calls.getSite > callsBefore, 'focus cycle');
+      await flushUntil(() => storedStatus(siteId) === 'synced', 'focus cycle settled');
+      await flush(20);
+
+      expect(fake.calls.getSite - callsBefore).toBe(1);
+      expect(imageReads).not.toHaveBeenCalled();
+      expect(storedStatus(siteId)).toBe('synced');
+    } finally {
+      imageReads.mockRestore();
       stop();
     }
   });

@@ -17,7 +17,7 @@ import type { LocalSiteData } from '@/core/types';
 import { getManifestById, runExclusiveForSite } from '@/core/services/localFileSystem.service';
 import { applySnapshotToLocal, loadLocalSnapshot } from './applyTree';
 import { buildPublicTree, publicSnapshotHash, treeIndexHash } from './builtTree';
-import { onSiteChange } from './changeBus';
+import { onSiteChange, siteChangeCount } from './changeBus';
 import { sha256Hex } from './hash';
 import { mergeManifest } from './merge/mergeManifest';
 import { mergeText } from './merge/mergeText';
@@ -277,6 +277,8 @@ class SyncEngineInstance implements SyncEngine {
   private readonly backoffMaxMs: number;
 
   private readonly generation = new Map<string, number>();
+  /** Change count at which the last cycle settled with nothing pending for the site. */
+  private readonly settledChangeCount = new Map<string, number>();
   private readonly debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly backoffTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly backoffAttempts = new Map<string, number>();
@@ -342,6 +344,7 @@ class SyncEngineInstance implements SyncEngine {
       await servicesSyncState.save(state);
       this.conflictContexts.delete(siteId);
       this.clearBackoff(siteId);
+      this.settledChangeCount.set(siteId, siteChangeCount(siteId));
       this.publishStatus(siteId, {
         status: 'synced',
         skipped: [...skipped, ...pushed.plan.skipped],
@@ -399,6 +402,7 @@ class SyncEngineInstance implements SyncEngine {
 
       await servicesSyncState.save(state);
       this.conflictContexts.delete(siteId);
+      this.settledChangeCount.set(siteId, siteChangeCount(siteId));
       this.publishStatus(siteId, { status: 'synced', updateAvailable: [] });
 
       return { siteId };
@@ -409,6 +413,7 @@ class SyncEngineInstance implements SyncEngine {
     await withSiteSyncLock(siteId, async () => {
       this.clearTimers(siteId);
       this.conflictContexts.delete(siteId);
+      this.settledChangeCount.delete(siteId);
       await servicesSyncState.clear(siteId);
       useServicesSyncStore.setState((current) => {
         const statuses = { ...current.statuses };
@@ -594,6 +599,37 @@ class SyncEngineInstance implements SyncEngine {
     state.status = 'syncing';
     this.publishStatus(siteId, { status: 'syncing' });
 
+    // Fetch the remote site before reading (and hashing) every local file: a focus cycle with
+    // nothing to do must cost one request, not a full local snapshot.
+    let remote: RemoteSite;
+    try {
+      remote = await this.client.getSite(state.remoteSiteId);
+    } catch (error) {
+      await this.applyFailure(siteId, state, error);
+      return 'stop';
+    }
+
+    const updateAvailable = useServicesSyncStore.getState().statuses[siteId]?.updateAvailable ?? [];
+    // A change event bumps the change count synchronously, but persisting `pending` is async.
+    // An early exit is only safe when nothing has been written since the last settled cycle,
+    // which the count tells us without reading the local snapshot.
+    const settledCount = this.settledChangeCount.get(siteId) ?? 0;
+    const upToDate =
+      !state.pending &&
+      siteChangeCount(siteId) === settledCount &&
+      remote.currentRevision === state.lastSyncedRevision &&
+      updateAvailable.length === 0;
+
+    if (upToDate) {
+      this.clearBackoff(siteId);
+      state.status = 'synced';
+      state.pending = false;
+      state.lastError = null;
+      await servicesSyncState.save(state);
+      this.publishStatus(siteId, { status: 'synced', detail: undefined });
+      return 'done';
+    }
+
     let local: Awaited<ReturnType<typeof loadLocalSnapshot>>;
     try {
       local = await loadLocalSnapshot(siteId);
@@ -603,14 +639,6 @@ class SyncEngineInstance implements SyncEngine {
     }
 
     this.publishStatus(siteId, { status: 'syncing', skipped: local.skipped });
-
-    let remote: RemoteSite;
-    try {
-      remote = await this.client.getSite(state.remoteSiteId);
-    } catch (error) {
-      await this.applyFailure(siteId, state, error);
-      return 'stop';
-    }
 
     const previousBase = state.baseIndex;
 
@@ -1060,6 +1088,7 @@ class SyncEngineInstance implements SyncEngine {
     state.pending = false;
     state.status = 'synced';
     await servicesSyncState.save(state);
+    this.settledChangeCount.set(siteId, siteChangeCount(siteId));
 
     // A kept page keeps its "update available" until it is no longer dirty. With nothing dirty
     // the banner has nothing to point at; otherwise leave the list as the pull left it.
