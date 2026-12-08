@@ -9,6 +9,9 @@
  * Errors are mapped to a `ServiceError` with a fixed message per code so a
  * presigned URL or token can never leak through an error message.
  */
+import { sha256Hex } from './hash';
+import type { TreeIndex } from './types';
+
 export type ServiceErrorCode =
   | 'stale'
   | 'missing_blobs'
@@ -41,9 +44,6 @@ export class ServiceError extends Error {
     this.status = status;
   }
 }
-
-// matches TreeIndex in ./types (Task 1); unify after merge
-type TreeIndex = Record<string, { hash: string; size: number }>;
 
 export interface RemoteSite {
   id: string;
@@ -107,17 +107,6 @@ async function readJson(response: Response): Promise<unknown> {
     // A non-JSON or empty body is not a parse error we want to surface.
     return undefined;
   }
-}
-
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const buffer = bytes.buffer.slice(
-    bytes.byteOffset,
-    bytes.byteOffset + bytes.byteLength,
-  ) as ArrayBuffer;
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', buffer);
-  return Array.from(new Uint8Array(digest))
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('');
 }
 
 export function createServiceClient(options: {
