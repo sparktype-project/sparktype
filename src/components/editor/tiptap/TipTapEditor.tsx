@@ -451,6 +451,22 @@ export const TipTapEditor = forwardRef<TipTapEditorRef, TipTapEditorProps>(
       [supportsVideoUpload],
     );
 
+    // The handlers depend on the live `site`, which the store replaces on every autosave. If they
+    // were `extensions` dependencies, each save would rebuild the extension list, TipTap would
+    // reconfigure every plugin, and an open slash menu would be destroyed mid-use. The extensions
+    // call through this ref instead, so their identity depends only on inputs that really change
+    // the editor's schema.
+    const latestHandlersRef = useRef({
+      handleFileInsert,
+      handleImageInsertRequest,
+      handleVideoInsertRequest,
+    });
+    latestHandlersRef.current = {
+      handleFileInsert,
+      handleImageInsertRequest,
+      handleVideoInsertRequest,
+    };
+
     const extensions = useMemo(
       () => getEditorExtensions({
         placeholder,
@@ -459,30 +475,21 @@ export const TipTapEditor = forwardRef<TipTapEditorRef, TipTapEditorProps>(
         cards,
         supportsFilePickerVideoUpload,
         onPasteFiles: (files) => {
-          void handleFileInsert(files);
+          void latestHandlersRef.current.handleFileInsert(files);
         },
         onDropFiles: (files) => {
-          void handleFileInsert(files);
+          void latestHandlersRef.current.handleFileInsert(files);
         },
         onRequestImageUpload: () => {
-          void handleImageInsertRequest();
+          void latestHandlersRef.current.handleImageInsertRequest();
         },
         onOpenImageUrlDialog: () => setUrlDialogMode('image'),
         onRequestVideoUpload: () => {
-          void handleVideoInsertRequest();
+          void latestHandlersRef.current.handleVideoInsertRequest();
         },
         onOpenVideoUrlDialog: () => setUrlDialogMode('video'),
       }),
-      [
-        cards,
-        collections,
-        handleFileInsert,
-        handleImageInsertRequest,
-        handleVideoInsertRequest,
-        placeholder,
-        siteId,
-        supportsFilePickerVideoUpload,
-      ],
+      [cards, collections, placeholder, siteId, supportsFilePickerVideoUpload],
     );
 
     const editor = useEditor({

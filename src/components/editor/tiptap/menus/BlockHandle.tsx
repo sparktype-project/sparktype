@@ -3,6 +3,14 @@ import type { Editor } from '@tiptap/react';
 import { DragHandle } from '@tiptap/extension-drag-handle-react';
 import { GripVertical, Plus } from 'lucide-react';
 
+/**
+ * Fixed positioning lets the handle float over the sidebar gutter instead of being clipped by the
+ * editor pane's scroll container. This must be a module-level constant: DragHandle lists it as an
+ * effect dependency, so a new object per render would unregister and re-register the plugin on
+ * every render, which tears down the slash menu's plugin view.
+ */
+const HANDLE_POSITION_CONFIG = { placement: 'left-start', strategy: 'fixed' } as const;
+
 export interface BlockHandleProps {
   editor: Editor;
 }
@@ -18,9 +26,7 @@ export function BlockHandle({ editor }: BlockHandleProps) {
     <DragHandle
       editor={editor}
       className="editor-block-handle"
-      // Fixed positioning lets the handle float over the sidebar gutter instead of being
-      // clipped by the editor pane's scroll container.
-      computePositionConfig={{ placement: 'left-start', strategy: 'fixed' }}
+      computePositionConfig={HANDLE_POSITION_CONFIG}
       onNodeChange={({ pos }) => {
         positionRef.current = pos;
       }}
