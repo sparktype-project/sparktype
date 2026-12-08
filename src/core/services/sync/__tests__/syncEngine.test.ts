@@ -24,6 +24,7 @@ import {
   getSiteThemeFiles,
   listImageAssetPaths,
   saveAllImageAssetsForSite,
+  saveContentFile,
   saveSite,
 } from '@/core/services/localFileSystem.service';
 import { clearMetadataStore } from '@/core/services/storage/siteStorage.service';
@@ -1250,6 +1251,62 @@ describe('sync engine', () => {
     expect(latest).toContain('EPSILON-LOCAL');
     expect((await storedState('kept-open'))?.pending).toBe(false);
     expect(storedStatus('kept-open')).toBe('synced');
+  });
+
+  test('an autosave that starts as the apply begins survives locally and is pushed', async () => {
+    const siteId = 'autosave-race';
+    let started: Promise<unknown> | null = null;
+    let armed = false;
+    const hooks: EditorHooks = {
+      getOpenDirtyPath: () => {
+        if (!started && armed) {
+          // The editor's autosave of Home starts exactly as the engine is about to apply.
+          started = saveContentFile(
+            siteId,
+            'content/home.md',
+            '---\ntitle: Home\nlayout: page\nhomepage: true\n---\n\nalpha\nbeta\ngamma\nAUTOSAVED LINE',
+          );
+        }
+        return null;
+      },
+      reloadOpenPath: () => {},
+    };
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, lineSite(siteId), {
+      hooks,
+    });
+    const stop = engine.start();
+    await flush(100);
+    await settleStart(fake, siteId);
+
+    try {
+      await pushDevice(fake, remoteSiteId, 1, {
+        'content/about.md': 'REMOTE EDIT\nbeta\ngamma',
+      });
+
+      armed = true;
+      await engine.syncNow(siteId);
+      await started;
+      armed = false;
+
+      await flushUntil(
+        async () => (await storedState(siteId))?.pending === false && storedStatus(siteId) === 'synced',
+        'race settled',
+      );
+
+      expect(await localContent(siteId, 'content/home.md')).toContain('AUTOSAVED LINE');
+      expect(await localContent(siteId, 'content/about.md')).toBe('REMOTE EDIT\nbeta\ngamma');
+
+      const latest = fake.revisionCount(remoteSiteId);
+      expect(await readRemoteFile(fake, remoteSiteId, latest, 'content/home.md')).toContain(
+        'AUTOSAVED LINE',
+      );
+      expect(await readRemoteFile(fake, remoteSiteId, latest, 'content/about.md')).toContain(
+        'REMOTE EDIT',
+      );
+      expect(storedStatus(siteId)).toBe('synced');
+    } finally {
+      stop();
+    }
   });
 
   test('an edit made during the pull is not overwritten', async () => {

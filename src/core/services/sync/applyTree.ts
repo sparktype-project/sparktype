@@ -7,7 +7,7 @@
  * `withChangeEventsSuppressed` so the pull is never mistaken for a local edit and pushed back.
  */
 import {
-  deleteImageAsset,
+  deleteImageAssetWithinLock,
   getAllDataFiles,
   getAllImageAssetsForSite,
   getManifestById,
@@ -15,8 +15,9 @@ import {
   getSiteLayoutFiles,
   getSiteThemeFiles,
   listImageAssetPaths,
-  saveAllImageAssetsForSite,
-  saveSite,
+  runExclusiveForSite,
+  saveAllImageAssetsForSiteWithinLock,
+  saveSiteWithinLock,
 } from '@/core/services/localFileSystem.service';
 import type { LocalSiteData } from '@/core/types';
 import { withChangeEventsSuppressed } from './changeBus';
@@ -58,7 +59,7 @@ export async function loadLocalSnapshot(siteId: string): Promise<{
 export async function applySnapshotToLocal(
   files: TreeFiles,
   previous?: LocalSiteData,
-  options: { keep?: SkippedFile[] } = {},
+  options: { keep?: SkippedFile[]; alreadyLocked?: boolean } = {},
 ): Promise<LocalSiteData> {
   const { site: mapped, images } = sourceTreeToSite(files, previous);
   // Files the source tree could not carry (too large, invalid path) are not part of the tree.
@@ -76,25 +77,31 @@ export async function applySnapshotToLocal(
       .map((file) => file.origin!.key),
   );
 
-  return withChangeEventsSuppressed(async () => {
-    // `saveSite` replaces the content, layout, theme and data collections, so a file absent
-    // from the tree is removed. Images live in a separate blob namespace and are additive:
-    // write the tree's images, then remove the originals the tree no longer lists.
-    await saveSite(site);
-    await saveAllImageAssetsForSite(site.siteId, blobsFromBytes(images));
+  const write = () =>
+    withChangeEventsSuppressed(async () => {
+      // `saveSite` replaces the content, layout, theme and data collections, so a file absent
+      // from the tree is removed. Images live in a separate blob namespace and are additive:
+      // write the tree's images, then remove the originals the tree no longer lists.
+      await saveSiteWithinLock(site);
+      await saveAllImageAssetsForSiteWithinLock(site.siteId, blobsFromBytes(images));
 
-    const existingImagePaths = await listImageAssetPaths(site.siteId);
-    for (const imagePath of existingImagePaths) {
-      if (
-        !Object.prototype.hasOwnProperty.call(images, imagePath) &&
-        !keptImagePaths.has(imagePath)
-      ) {
-        await deleteImageAsset(site.siteId, imagePath);
+      const existingImagePaths = await listImageAssetPaths(site.siteId);
+      for (const imagePath of existingImagePaths) {
+        if (
+          !Object.prototype.hasOwnProperty.call(images, imagePath) &&
+          !keptImagePaths.has(imagePath)
+        ) {
+          await deleteImageAssetWithinLock(site.siteId, imagePath);
+        }
       }
-    }
 
-    return site;
-  });
+      return site;
+    });
+
+  // The engine calls this while already holding the site's local write lock, so its generation
+  // check and the write cannot be split by another save. Every other caller gets the lock here.
+  if (options.alreadyLocked) return write();
+  return runExclusiveForSite(site.siteId, async () => write());
 }
 
 /** Re-adds local content, layout, theme and data files that `siteToSourceTree` skipped. */

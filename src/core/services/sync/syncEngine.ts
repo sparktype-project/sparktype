@@ -14,7 +14,7 @@
  * human-readable message from `ServiceError`.
  */
 import type { LocalSiteData } from '@/core/types';
-import { getManifestById } from '@/core/services/localFileSystem.service';
+import { getManifestById, runExclusiveForSite } from '@/core/services/localFileSystem.service';
 import { applySnapshotToLocal, loadLocalSnapshot } from './applyTree';
 import { buildPublicTree, publicSnapshotHash, treeIndexHash } from './builtTree';
 import { onSiteChange } from './changeBus';
@@ -726,13 +726,18 @@ class SyncEngineInstance implements SyncEngine {
     }
 
     if (!sameIndex(applied.index, context.local.index)) {
-      try {
-        await applySnapshotToLocal(applied.files, context.site, { keep: context.skipped });
-        await this.hooks.refreshSite?.(siteId);
-      } catch (error) {
-        await this.applyFailure(siteId, state, error);
-        return 'stop';
-      }
+      const outcome = await this.applyMergedTree(
+        siteId,
+        state,
+        applied.files,
+        context.site,
+        context.skipped,
+        context.generation,
+      );
+      if (outcome !== 'applied') return outcome;
+
+      // The store copy must follow storage before the editor is asked to reload anything.
+      await this.hooks.refreshSite?.(siteId);
     }
 
     for (const path of remoteChanged) {
@@ -759,6 +764,33 @@ class SyncEngineInstance implements SyncEngine {
     });
 
     return this.pushAndFinish(siteId, state, context, merged, keepPath, context.pulled.index);
+  }
+
+  /**
+   * Applies a merged tree under the same per-site local write lock every editor write uses.
+   *
+   * The generation is re-read inside the lock, immediately before anything is written: a save
+   * that was already running when the merge was built has by now emitted its change and bumped
+   * the generation, so the cycle repeats instead of the apply overwriting that save.
+   */
+  private async applyMergedTree(
+    siteId: string,
+    state: ServicesSyncState,
+    files: TreeFiles,
+    previous: LocalSiteData,
+    keep: SkippedFile[],
+    generation: number,
+  ): Promise<'applied' | 'repeat' | 'stop'> {
+    try {
+      return await runExclusiveForSite(siteId, async () => {
+        if (this.generationOf(siteId) !== generation) return 'repeat';
+        await applySnapshotToLocal(files, previous, { keep, alreadyLocked: true });
+        return 'applied';
+      });
+    } catch (error) {
+      await this.applyFailure(siteId, state, error);
+      return 'stop';
+    }
   }
 
   private async pushAndFinish(
@@ -1159,10 +1191,13 @@ class SyncEngineInstance implements SyncEngine {
   // --- change events, wake-ups and backoff ----------------------------------------------
 
   private async onLocalChange(siteId: string): Promise<void> {
+    // Bumped synchronously at event time, before any await: a cycle that is between its own
+    // generation check and its write must see that a local save exists and step aside.
+    this.generation.set(siteId, this.generationOf(siteId) + 1);
+
     const state = await servicesSyncState.get(siteId);
     if (!state) return;
 
-    this.generation.set(siteId, this.generationOf(siteId) + 1);
     state.pending = true;
     await servicesSyncState.save(state);
 
