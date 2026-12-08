@@ -35,6 +35,13 @@ already excluded and are never made public by sync.
 - A built tree the service rejects as too large is dropped once; the previous tree is carried and
   the status reports that the built site was not updated.
 
+Before the tree is mapped, sync strips device-local fields the builder copies into the bundle:
+`manifest.auth` and `manifest.settings.imageProviders` are deleted from the built
+`_site/manifest.json`, and the `providers` block is deleted from the built `_site/data/media.json`
+(its provider id, `imageService` and per-image entries stay). The existing Netlify and GitHub
+publish flows still upload the unsanitised `manifest.json` the builder produces; that is
+pre-existing behaviour outside this branch and is unchanged here.
+
 ## Status
 
 The site header and the Sync settings page show one of:
