@@ -58,12 +58,23 @@ export async function loadLocalSnapshot(siteId: string): Promise<{
 export async function applySnapshotToLocal(
   files: TreeFiles,
   previous?: LocalSiteData,
+  options: { keep?: SkippedFile[] } = {},
 ): Promise<LocalSiteData> {
   const { site: mapped, images } = sourceTreeToSite(files, previous);
+  // Files the source tree could not carry (too large, invalid path) are not part of the tree.
+  // Without this, applying a pulled tree would delete them locally even though sync still lists
+  // them as skipped. Put them back from the previous local site instead of losing them.
+  restoreSkippedCollections(mapped, previous, options.keep ?? []);
   // Secrets never travel in a tree. The local device keeps its own copy when it has one.
   const site: LocalSiteData = previous?.secrets
     ? { ...mapped, secrets: previous.secrets }
     : mapped;
+
+  const keptImagePaths = new Set(
+    (options.keep ?? [])
+      .filter((file) => file.origin?.kind === 'image')
+      .map((file) => file.origin!.key),
+  );
 
   return withChangeEventsSuppressed(async () => {
     // `saveSite` replaces the content, layout, theme and data collections, so a file absent
@@ -74,13 +85,62 @@ export async function applySnapshotToLocal(
 
     const existingImagePaths = await listImageAssetPaths(site.siteId);
     for (const imagePath of existingImagePaths) {
-      if (!Object.prototype.hasOwnProperty.call(images, imagePath)) {
+      if (
+        !Object.prototype.hasOwnProperty.call(images, imagePath) &&
+        !keptImagePaths.has(imagePath)
+      ) {
         await deleteImageAsset(site.siteId, imagePath);
       }
     }
 
     return site;
   });
+}
+
+/** Re-adds local content, layout, theme and data files that `siteToSourceTree` skipped. */
+function restoreSkippedCollections(
+  site: Omit<LocalSiteData, 'secrets'>,
+  previous: LocalSiteData | undefined,
+  keep: SkippedFile[],
+): void {
+  if (!previous || keep.length === 0) return;
+
+  for (const file of keep) {
+    const origin = file.origin;
+    if (!origin) continue;
+
+    if (origin.kind === 'content') {
+      const kept = previous.contentFiles?.find((entry) => entry.path === origin.key);
+      if (!kept) continue;
+      site.contentFiles ??= [];
+      if (!site.contentFiles.some((entry) => entry.path === kept.path)) {
+        site.contentFiles.push(kept);
+      }
+    } else if (origin.kind === 'layout') {
+      const kept = previous.layoutFiles?.find((entry) => entry.path === origin.key);
+      if (!kept) continue;
+      site.layoutFiles ??= [];
+      if (!site.layoutFiles.some((entry) => entry.path === kept.path)) {
+        site.layoutFiles.push(kept);
+      }
+    } else if (origin.kind === 'theme') {
+      const kept = previous.themeFiles?.find((entry) => entry.path === origin.key);
+      if (!kept) continue;
+      site.themeFiles ??= [];
+      if (!site.themeFiles.some((entry) => entry.path === kept.path)) {
+        site.themeFiles.push(kept);
+      }
+    } else if (origin.kind === 'data') {
+      const kept = previous.dataFiles?.[origin.key];
+      if (kept === undefined) continue;
+      site.dataFiles ??= {};
+      if (!Object.prototype.hasOwnProperty.call(site.dataFiles, origin.key)) {
+        site.dataFiles[origin.key] = kept;
+      }
+    }
+    // Images are preserved by not pruning them above; their bytes were never written by the
+    // pull and so stay exactly as they were.
+  }
 }
 
 function blobsFromBytes(images: Record<string, Uint8Array>): Record<string, Blob> {

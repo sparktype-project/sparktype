@@ -727,7 +727,7 @@ class SyncEngineInstance implements SyncEngine {
 
     if (!sameIndex(applied.index, context.local.index)) {
       try {
-        await applySnapshotToLocal(applied.files, context.site);
+        await applySnapshotToLocal(applied.files, context.site, { keep: context.skipped });
         await this.hooks.refreshSite?.(siteId);
       } catch (error) {
         await this.applyFailure(siteId, state, error);

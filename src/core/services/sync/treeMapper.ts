@@ -18,10 +18,21 @@ import type { SourceSnapshot, TreeEntry, TreeFiles } from './types';
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 
+export interface SkippedFileOrigin {
+  kind: 'content' | 'layout' | 'theme' | 'data' | 'image';
+  /** The original stored key or path the skipped tree file came from. */
+  key: string;
+}
+
 export interface SkippedFile {
   path: string;
   reason: 'too_large' | 'invalid_path';
   size?: number;
+  /**
+   * Where the file lives locally. Set for every file `siteToSourceTree` skips, so an apply can
+   * put back the local file a source tree could not carry. Build outputs have no local origin.
+   */
+  origin?: SkippedFileOrigin;
 }
 
 const IMAGES_PREFIX = 'images/';
@@ -38,15 +49,19 @@ export async function siteToSourceTree(
   const index: Record<string, TreeEntry> = {};
   const skipped: SkippedFile[] = [];
 
-  const addFile = async (sourcePath: string, data: Uint8Array): Promise<void> => {
+  const addFile = async (
+    sourcePath: string,
+    data: Uint8Array,
+    origin: SkippedFileOrigin
+  ): Promise<void> => {
     const path = normalizeTreePath(sourcePath);
     if (!path) {
-      skipped.push({ path: sourcePath, reason: 'invalid_path' });
+      skipped.push({ path: sourcePath, reason: 'invalid_path', origin });
       return;
     }
 
     if (data.length > MAX_FILE_BYTES) {
-      skipped.push({ path, reason: 'too_large', size: data.length });
+      skipped.push({ path, reason: 'too_large', size: data.length, origin });
       return;
     }
 
@@ -55,40 +70,44 @@ export async function siteToSourceTree(
   };
 
   for (const file of site.contentFiles ?? []) {
-    await addFile(file.path, encodeContentFile(file));
+    await addFile(file.path, encodeContentFile(file), { kind: 'content', key: file.path });
   }
 
   const manifestJson = `${JSON.stringify(sortJsonValue(manifestForTree(site.manifest)), null, 2)}\n`;
-  await addFile(MANIFEST_PATH, encoder.encode(manifestJson));
+  await addFile(MANIFEST_PATH, encoder.encode(manifestJson), {
+    kind: 'data',
+    key: MANIFEST_PATH,
+  });
 
   for (const file of site.layoutFiles ?? []) {
-    await addFile(file.path, encoder.encode(file.content));
+    await addFile(file.path, encoder.encode(file.content), { kind: 'layout', key: file.path });
   }
 
   for (const file of site.themeFiles ?? []) {
-    await addFile(file.path, encoder.encode(file.content));
+    await addFile(file.path, encoder.encode(file.content), { kind: 'theme', key: file.path });
   }
 
   for (const [path, content] of Object.entries(site.dataFiles ?? {})) {
-    await addFile(path, encoder.encode(content));
+    await addFile(path, encoder.encode(content), { kind: 'data', key: path });
   }
 
   for (const [imagePath, blob] of Object.entries(images)) {
     const treePath = `${IMAGES_PREFIX}${imagePath}`;
+    const origin: SkippedFileOrigin = { kind: 'image', key: imagePath };
     const path = normalizeTreePath(treePath);
     if (!path) {
-      skipped.push({ path: treePath, reason: 'invalid_path' });
+      skipped.push({ path: treePath, reason: 'invalid_path', origin });
       continue;
     }
 
     // Check the declared size before reading a multi-megabyte blob into memory.
     if (blob.size > MAX_FILE_BYTES) {
-      skipped.push({ path, reason: 'too_large', size: blob.size });
+      skipped.push({ path, reason: 'too_large', size: blob.size, origin });
       continue;
     }
 
     const data = new Uint8Array(await blob.arrayBuffer());
-    await addFile(path, data);
+    await addFile(path, data, origin);
   }
 
   return { snapshot: { index, files }, skipped };

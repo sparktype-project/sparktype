@@ -22,6 +22,7 @@ import {
   getSiteContentFiles,
   getSiteLayoutFiles,
   getSiteThemeFiles,
+  listImageAssetPaths,
   saveAllImageAssetsForSite,
   saveSite,
 } from '@/core/services/localFileSystem.service';
@@ -887,6 +888,81 @@ describe('sync engine', () => {
     expect(fake.calls.prepare).toBe(1);
   });
 
+  test('a pull preserves a local image the sync skipped as too large and still reports it', async () => {
+    const siteId = 'preserve-huge';
+    await saveSite(lineSite(siteId));
+    await saveAllImageAssetsForSite(siteId, {
+      'assets/originals/huge.png': new Blob([new Uint8Array(MAX_FILE_BYTES + 1)]),
+    });
+    const fake = createFakeServiceClient();
+    const engine = createSyncEngine({ client: fake });
+    await engine.connect(siteId);
+    const remoteSiteId = (await storedState(siteId))!.remoteSiteId;
+
+    await pushDevice(fake, remoteSiteId, 1, {
+      'content/about.md': 'edited elsewhere\nbeta\ngamma',
+    });
+    await engine.syncNow(siteId);
+    await flushUntil(() => storedStatus(siteId) === 'synced', 'pull applied');
+
+    expect((await listImageAssetPaths(siteId)).sort()).toEqual([
+      'assets/originals/huge.png',
+    ]);
+    expect(useServicesSyncStore.getState().statuses[siteId].skipped).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: 'images/assets/originals/huge.png',
+          reason: 'too_large',
+          origin: { kind: 'image', key: 'assets/originals/huge.png' },
+        }),
+      ]),
+    );
+  });
+
+  test('a pull preserves files skipped for an invalid path and still reports them', async () => {
+    const siteId = 'preserve-invalid';
+    const site = lineSite(siteId);
+    site.contentFiles = [
+      ...(site.contentFiles ?? []),
+      {
+        path: 'content/bad\u0000name.md',
+        slug: 'bad',
+        frontmatter: { title: 'Bad', layout: 'page' },
+        content: 'typed locally',
+      },
+    ];
+    site.dataFiles = {
+      'data/good.json': '{"good":true}',
+      'data/bad\u0000file.json': '{"bad":true}',
+    };
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, site);
+
+    await pushDevice(fake, remoteSiteId, 1, {
+      'content/about.md': 'edited elsewhere\nbeta\ngamma',
+    });
+    await engine.syncNow(siteId);
+    await flushUntil(() => storedStatus(siteId) === 'synced', 'pull applied');
+
+    expect(await localContent(siteId, 'content/bad\u0000name.md')).toBe('typed locally');
+    expect((await getAllDataFiles(siteId))['data/bad\u0000file.json']).toBe('{"bad":true}');
+
+    const skipped = useServicesSyncStore.getState().statuses[siteId].skipped ?? [];
+    expect(skipped).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: 'content/bad\u0000name.md',
+          reason: 'invalid_path',
+          origin: { kind: 'content', key: 'content/bad\u0000name.md' },
+        }),
+        expect.objectContaining({
+          path: 'data/bad\u0000file.json',
+          reason: 'invalid_path',
+          origin: { kind: 'data', key: 'data/bad\u0000file.json' },
+        }),
+      ]),
+    );
+  });
+
   test('oversized files are reported in skipped and do not block the push', async () => {
     const siteId = 'oversized-site';
     const site = lineSite(siteId);
@@ -907,7 +983,12 @@ describe('sync engine', () => {
     const remoteSiteId = state!.remoteSiteId;
 
     expect(useServicesSyncStore.getState().statuses[siteId].skipped).toEqual([
-      { path: 'images/assets/originals/huge.png', reason: 'too_large', size: MAX_FILE_BYTES + 1 },
+      {
+        path: 'images/assets/originals/huge.png',
+        reason: 'too_large',
+        size: MAX_FILE_BYTES + 1,
+        origin: { kind: 'image', key: 'assets/originals/huge.png' },
+      },
     ]);
     expect(
       fake.getRevision(remoteSiteId, 1)?.source['images/assets/originals/huge.png'],

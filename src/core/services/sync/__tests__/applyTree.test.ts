@@ -5,6 +5,7 @@ import type * as StorageModule from '@/core/services/storage/siteStorage.service
 import type { LocalSiteData } from '@/core/types';
 import { onSiteChange } from '@/core/services/sync/changeBus';
 import { siteToSourceTree } from '@/core/services/sync/treeMapper';
+import { MAX_FILE_BYTES } from '@/core/services/sync/treeMapper';
 import {
   getAllDataFiles,
   getAllImageAssetsForSite,
@@ -227,5 +228,62 @@ describe('applyTree', () => {
     await applySnapshotToLocal(snapshot.files, site);
 
     await expect(listImageAssetPaths(site.siteId)).resolves.toEqual([]);
+  });
+
+  test('a pull preserves the files its source tree could not carry when they are named in keep', async () => {
+    const siteId = 'keep-skipped';
+    const site = createSiteFixture('basicSite', { siteId });
+    site.contentFiles = [
+      ...(site.contentFiles ?? []),
+      {
+        path: 'content/bad\u0000name.md',
+        slug: 'bad',
+        frontmatter: { title: 'Bad', layout: 'page' },
+        content: 'not carried anywhere',
+      },
+    ];
+    site.dataFiles = {
+      'data/good.json': '{"good":true}',
+      'data/bad\u0000file.json': '{"bad":true}',
+    };
+    await saveSite(site);
+    await saveAllImageAssetsForSite(siteId, {
+      ...IMAGES,
+      'assets/originals/huge.png': new Blob([new Uint8Array(MAX_FILE_BYTES + 1)]),
+    });
+
+    const previous = await loadLocalSnapshot(siteId);
+    expect(previous.skipped.map((entry) => entry.origin?.kind).sort()).toEqual([
+      'content',
+      'data',
+      'image',
+    ]);
+
+    // A pull from another device carries only the files the sync could send.
+    const remote: LocalSiteData = {
+      ...site,
+      contentFiles: (site.contentFiles ?? []).filter((file) => file.path === 'content/home.md'),
+      dataFiles: { 'data/good.json': '{"good":true,"changed":true}' },
+    };
+    const { snapshot: remoteTree } = await siteToSourceTree(remote, IMAGES);
+
+    await applySnapshotToLocal(remoteTree.files, previous.site, { keep: previous.skipped });
+
+    const storedContent = await getSiteContentFiles(siteId);
+    expect(storedContent.map((file) => file.path)).toEqual(
+      expect.arrayContaining(['content/home.md', 'content/bad\u0000name.md']),
+    );
+    expect(storedContent.find((file) => file.path === 'content/bad\u0000name.md')?.content).toBe(
+      'not carried anywhere',
+    );
+
+    const storedData = await getAllDataFiles(siteId);
+    expect(storedData['data/bad\u0000file.json']).toBe('{"bad":true}');
+    expect(storedData['data/good.json']).toBe('{"good":true,"changed":true}');
+
+    const storedImages = await listImageAssetPaths(siteId);
+    expect(storedImages.sort()).toEqual(
+      ['assets/originals/hero.png', 'assets/originals/huge.png', 'assets/originals/logo.svg'],
+    );
   });
 });

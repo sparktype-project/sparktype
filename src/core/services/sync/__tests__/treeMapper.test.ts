@@ -308,7 +308,12 @@ describe('siteToSourceTree and sourceTreeToSite', () => {
     const { snapshot, skipped } = await siteToSourceTree(site, images);
 
     expect(skipped).toEqual([
-      { path: oversizedPath, reason: 'too_large', size: MAX_FILE_BYTES + 1 },
+      {
+        path: oversizedPath,
+        reason: 'too_large',
+        size: MAX_FILE_BYTES + 1,
+        origin: { kind: 'image', key: 'assets/originals/huge.png' },
+      },
     ]);
     expect(snapshot.files.has(oversizedPath)).toBe(false);
     expect(snapshot.index[oversizedPath]).toBeUndefined();
@@ -340,9 +345,42 @@ describe('siteToSourceTree and sourceTreeToSite', () => {
 
     const { snapshot, skipped } = await siteToSourceTree(site, {});
 
-    expect(skipped).toContainEqual({ path: 'content/bad\u0000name.md', reason: 'invalid_path' });
+    expect(skipped).toContainEqual({
+      path: 'content/bad\u0000name.md',
+      reason: 'invalid_path',
+      origin: { kind: 'content', key: 'content/bad\u0000name.md' },
+    });
     expect([...snapshot.files.keys()].some((path) => path.includes('\u0000'))).toBe(false);
     expect(snapshot.files.has('content/home.md')).toBe(true);
+  });
+
+  it('records where every skipped file came from, including data files', async () => {
+    const site = createSiteFixture('basicSite');
+    site.dataFiles = { 'data/bad\u0000file.json': '{"bad":true}' };
+    site.layoutFiles = [{ path: 'layouts/bad\u0000layout.hbs', content: '<div></div>' }];
+    site.themeFiles = [{ path: 'themes/bad\u0000theme.css', content: 'body{}' }];
+
+    const { skipped } = await siteToSourceTree(site, {});
+
+    expect(skipped).toEqual(
+      expect.arrayContaining([
+        {
+          path: 'data/bad\u0000file.json',
+          reason: 'invalid_path',
+          origin: { kind: 'data', key: 'data/bad\u0000file.json' },
+        },
+        {
+          path: 'layouts/bad\u0000layout.hbs',
+          reason: 'invalid_path',
+          origin: { kind: 'layout', key: 'layouts/bad\u0000layout.hbs' },
+        },
+        {
+          path: 'themes/bad\u0000theme.css',
+          reason: 'invalid_path',
+          origin: { kind: 'theme', key: 'themes/bad\u0000theme.css' },
+        },
+      ]),
+    );
   });
 
   it('maps Windows line endings and a trailing newline stably', async () => {
