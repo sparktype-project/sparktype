@@ -104,7 +104,7 @@ function createState() {
 
   const slice = createContentSlice(set as never, get as never, {} as never);
 
-  return { getState: () => state, slice };
+  return { getState: () => state, slice, updateManifest };
 }
 
 describe('contentSlice.updateContentFileOnly', () => {
@@ -134,5 +134,40 @@ describe('contentSlice.updateContentFileOnly', () => {
     expect(mockUpdateImageReferences).toHaveBeenCalledWith('site-1', 'content/home.md', []);
     expect(getState().sites[0].contentFiles[0]).toEqual(persistedFile);
     expect(getState().sites[0].contentFiles[0].content).toBe('Latest body');
+  });
+
+  test('does not replace the manifest when a body-only autosave leaves it unchanged', async () => {
+    // Replacing `site.manifest` re-renders the right sidebar and rebuilds the editor
+    // extensions, which destroys an open slash menu. A body-only save must not do that.
+    const { getState, slice, updateManifest } = createState();
+    const manifestBefore = getState().sites[0].manifest;
+    const incomingFile: ParsedMarkdownFile = {
+      path: 'content/home.md',
+      slug: 'home',
+      frontmatter: { title: 'Home', layout: 'page' },
+      content: 'New body',
+    };
+    mockSaveContentFile.mockResolvedValue(incomingFile);
+
+    await slice.updateContentFileOnly('site-1', incomingFile);
+
+    expect(updateManifest).not.toHaveBeenCalled();
+    expect(getState().sites[0].manifest).toBe(manifestBefore);
+  });
+
+  test('still writes the manifest when the title changes', async () => {
+    const { getState, slice, updateManifest } = createState();
+    const incomingFile: ParsedMarkdownFile = {
+      path: 'content/home.md',
+      slug: 'home',
+      frontmatter: { title: 'Renamed', layout: 'page' },
+      content: 'Old body',
+    };
+    mockSaveContentFile.mockResolvedValue(incomingFile);
+
+    await slice.updateContentFileOnly('site-1', incomingFile);
+
+    expect(updateManifest).toHaveBeenCalledOnce();
+    expect(getState().sites[0].manifest.structure[0].title).toBe('Renamed');
   });
 });

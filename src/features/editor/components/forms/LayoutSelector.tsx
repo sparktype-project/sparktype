@@ -25,29 +25,39 @@ export default function LayoutSelector({ siteId, selectedLayoutId, onChange, fil
   const [availableLayouts, setAvailableLayouts] = useState<LayoutManifest[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const getSiteById = useAppStore(state => state.getSiteById);
-  const siteData = getSiteById(siteId);
+  // Read only the parts of the site that decide which layouts exist. Depending on the whole
+  // `site` object re-ran this on every autosave, because saving replaces it.
+  const manifest = useAppStore(state => state.getSiteById(siteId)?.manifest);
+  const layoutFiles = useAppStore(state => state.getSiteById(siteId)?.layoutFiles);
+  const themeFiles = useAppStore(state => state.getSiteById(siteId)?.themeFiles);
 
-  // Load all available layouts when the component mounts or siteData changes.
+  // Load the available layouts. `loading` is only true until the first result: a later refresh
+  // (for example the theme changing) keeps showing the current layouts instead of swapping the
+  // select for a placeholder, which read as a flicker.
   useEffect(() => {
-    if (!siteData) return;
+    if (!manifest) return;
+
+    let cancelled = false;
 
     const loadLayouts = async () => {
       try {
-        setLoading(true);
         // Fetches all layouts, regardless of type.
-        const layouts = await getAvailableLayouts(siteData);
-        setAvailableLayouts(layouts);
+        const layouts = await getAvailableLayouts({ siteId, manifest, layoutFiles, themeFiles });
+        if (!cancelled) setAvailableLayouts(layouts);
       } catch (error) {
         console.error('Failed to load layouts:', error);
-        setAvailableLayouts([]);
+        if (!cancelled) setAvailableLayouts([]);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     loadLayouts();
-  }, [siteData]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [siteId, manifest, layoutFiles, themeFiles]);
 
   // Filter layouts by layoutType if specified
   const filteredLayouts = useMemo(() => {

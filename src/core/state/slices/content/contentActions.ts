@@ -116,6 +116,12 @@ export const createContentActions: ContentSliceFragment<
         findAndUpdateStructureNode(draft.structure);
     });
 
+    // An autosave of body text usually changes nothing in the manifest, but rebuilding
+    // `collectionItems` always yields a new object. Writing it back would replace `site.manifest`
+    // and re-render everything that reads it (the right sidebar, the editor extensions) for no
+    // reason, so only write when the content differs.
+    if (JSON.stringify(newManifest) === JSON.stringify(siteData.manifest)) return;
+
     await get().updateManifest(siteId, newManifest);
   },
 

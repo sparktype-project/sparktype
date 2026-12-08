@@ -73,14 +73,20 @@ export default function FrontmatterSidebar({
   }, [setAsHomepage, siteId, filePath, isHomepage]);
 
   useEffect(() => {
+    // `isLoading` starts true and is only cleared here, never set again: a refresh after the
+    // inputs change keeps the current form on screen instead of swapping it for a placeholder.
+    let cancelled = false;
     async function fetchAllLayouts() {
-      setIsLoading(true);
       const siteDataForAssets = { siteId, manifest, layoutFiles, themeFiles };
       const layouts = await getAvailableLayouts(siteDataForAssets);
+      if (cancelled) return;
       setAllLayouts(layouts);
       setIsLoading(false);
     }
     fetchAllLayouts();
+    return () => {
+      cancelled = true;
+    };
   }, [siteId, manifest, layoutFiles, themeFiles]);
 
   // Use the collection context passed from the parent component
