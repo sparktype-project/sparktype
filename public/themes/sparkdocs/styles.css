@@ -63,6 +63,8 @@
 .sparktype-columns{display:grid;grid-template-columns:repeat(var(--cols,1),minmax(0,1fr));gap:var(--gap,1rem);margin:1rem 0}
 .sparktype-columns__inner{grid-column:1/-1;display:grid;grid-template-columns:repeat(var(--cols,1),minmax(0,1fr));gap:var(--gap,1rem)}
 .sparktype-column{min-width:0}
+/* A wide card inside a column fills the column, not the viewport. */
+.sparktype-column .sparktype-figure--wide,.sparktype-column .sparktype-gallery--wide,.sparktype-column .sparktype-columns--wide{width:100%;max-width:none;margin-left:0;margin-right:0}
 .sparktype-columns[class*="sparktype-color--"]{background-color:var(--sparktype-bg,transparent);color:var(--sparktype-fg,inherit)}
 .sparktype-columns--gap-none{--gap:0}
 .sparktype-columns--gap-sm{--gap:.5rem}

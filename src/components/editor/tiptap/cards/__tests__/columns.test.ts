@@ -135,6 +135,22 @@ describe('columns editor layout', () => {
   });
 });
 
+describe('columns theme css', () => {
+  test.each(['sparksite', 'sparkdocs'])(
+    '%s sizes a wide card inside a column to the column, not the viewport',
+    (theme) => {
+      const css = readFileSync(`${process.cwd()}/public/themes/${theme}/styles.css`, 'utf8');
+
+      expect(css).toMatch(
+        /\.sparktype-column \.sparktype-figure--wide[^{]*\{[^}]*width:100%/,
+      );
+      expect(css).toMatch(
+        /\.sparktype-column \.sparktype-gallery--wide[^{]*\{[^}]*width:100%/,
+      );
+    },
+  );
+});
+
 describe('columns card markdown', () => {
   test('round-trips the spec example in canonical form (default margin omitted)', () => {
     const editor = createEditor(SPEC_EXAMPLE);
