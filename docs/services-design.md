@@ -188,7 +188,8 @@ Sketch only, not designed in detail.
 3. Better Auth on Node with Neon (magic link and passkeys). Spike A passed on Node.
 4. Postgres-backed job queue, and the object-storage adapter (R2 via S3 API, MinIO for local).
 5. Store: push, pull, presigned upload, retained manifests, garbage collection.
-6. Sparktype client: sign-in, connect site, push and pull.
+6. Sparktype client: sign-in, connect site, push and pull. **Built** — see
+   `docs/services-sync.md`.
 7. Deploy: GitHub App flow, then Netlify OAuth flow, chunked jobs.
 8. Settings UI in Sparktype for service connection and deploy targets.
 

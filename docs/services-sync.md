@@ -1,0 +1,123 @@
+# Sparktype Services sync
+
+How the editor syncs a site to Sparktype Services. Design:
+`docs/superpowers/specs/2026-12-08-services-sync-client-design.md`.
+
+## What syncs
+
+Each push sends a source tree plus, when the public site changed, a built tree.
+
+- Markdown content, **drafts included**, with frontmatter.
+- The manifest (`manifest.json`), including `publishingConfig`. Target tokens stay in `secrets`.
+- Layout files, theme files, and site data files as stored in `LocalSiteData`.
+- Original images, byte for byte.
+
+## What never syncs
+
+- `secrets` (API keys, tokens) — never read by the tree mapper.
+- `manifest.auth` and `manifest.settings.imageProviders` — stripped on the way out; each device
+  keeps its own values when a pulled tree is applied.
+- Image derivatives, caches, snapshots, imports and exports — they are rebuilt locally.
+- **Custom block bundles and custom theme bundles are not synced yet.** They live in the separate
+  `customBlockFiles` / `customThemeFiles` asset stores, which the source tree does not map. This is
+  a known gap: a second device opens the site without its custom blocks or custom themes.
+
+## The built tree
+
+The built tree is the public site the builder produces from the public snapshot, so drafts are
+already excluded and are never made public by sync.
+
+- The engine rebuilds only when the public snapshot changes: published content, manifest
+  structure/settings, or referenced images. A draft-only edit does not rebuild.
+- Every push still carries a built tree. When no rebuild is needed, the previous built tree is
+  carried forward unchanged, so a revision always has both trees.
+- An identical rebuild is skipped rather than pushed again.
+- A built tree the service rejects as too large is dropped once; the previous tree is carried and
+  the status reports that the built site was not updated.
+
+## Status
+
+The site header and the Sync settings page show one of:
+
+- **Synced** — local and remote match at the last revision.
+- **Syncing** — a push, pull or merge is running.
+- **Offline** — the service could not be reached. Work stays local and retries with backoff
+  (30 s, doubling to 10 min), and on the next focus or online event.
+- **Conflict** — both devices changed the same lines; nothing more is pushed until resolved.
+- **Signed out** — the session or token expired. Local work is kept and marked pending; it syncs
+  after signing in again.
+- **Disconnected** — the remote site was deleted. The local site is untouched.
+- **Sync failed** — a failure with a fixed message (for example an invalid path); it needs a
+  person.
+
+Files skipped by the size or path rules are listed in the site's sync status; the rest of the
+site still syncs.
+
+## Conflicts
+
+Merging is three-way, per file, against the last synced revision:
+
+- Changed on one side only wins; an identical change is not a conflict.
+- Deleted on one side and unchanged on the other deletes the file.
+- Changed versus deleted is a conflict.
+- Markdown changed on both sides is merged line by line.
+- `manifest.json` is merged by key; arrays and scalars are whole values.
+
+A content conflict opens the conflict dialog with keep-local or accept-remote per file. Nothing is
+pushed until every file has a choice. A page open with unsaved edits that also changed remotely
+keeps the user's text and shows an update-available banner; a clean open page reloads.
+
+## Limits
+
+- 25 MB per file. Larger originals are skipped and reported; larger built files are left out.
+- 5000 files per push, counting source plus built (a path in both trees counts twice). The client
+  refuses a larger push before any network call.
+- 500 MB per user, counted by the service.
+- 5 MB per request body; file bodies go straight to object storage with presigned uploads.
+- The service keeps the last 20 revisions per site.
+
+## Sign-in prerequisites
+
+- The editor is served from `app.sparktype.org`; the service from `api.sparktype.org`. Browser
+  sign-in needs both under the same registrable domain so the `SameSite=Lax` session cookie is
+  sent.
+- Service environment: `BASE_URL=https://api.sparktype.org`,
+  `COOKIE_DOMAIN=sparktype.org`, `PASSKEY_RP_ID=sparktype.org`, and `WEB_ORIGINS` containing the
+  editor origin (the bucket's CORS policy must allow it too).
+- On a different API host (for example `*.onrender.com`), browser cookies do not work; only a
+  bearer token does. Development builds show a token field in site settings for that.
+
+## Running the integration test
+
+The test is skipped unless both variables are set, so the normal suite stays hermetic.
+
+1. Start the service's dependencies: `docker compose up -d --wait` in `sparktype-services`
+   (Postgres on `localhost:5433`, MinIO on `localhost:9000`, the `sparktype-test` bucket).
+2. Run migrations and start the service (Node 26, its `.nvmrc`/`engines`) with the `.env.example`
+   values, `DATABASE_URL` pointing at `sparktype_test`, `RUN_MIGRATIONS_ON_BOOT=true` and
+   `PORT=3000`.
+3. Sign in with any address:
+   `POST /api/auth/sign-in/magic-link` with `{ "email", "callbackURL": "http://localhost:5173" }`
+   and `Origin: http://localhost:5173`. In development the link is printed to the service log.
+   Open it with `curl -D -` and read the `set-auth-token` response header; that is the bearer
+   token.
+4. Run (Node 22 for the editor):
+
+   ```sh
+   SPARKTYPE_SERVICE_URL=http://localhost:3000 SPARKTYPE_SERVICE_TOKEN=<token> \
+     npx vitest run src/core/services/sync/__tests__/localService.integration.test.ts
+   ```
+
+The test creates one remote site per case, named with a random suffix, and deletes it at the end.
+It needs no cookies: the bearer token path is used. Never commit the token, the link or the email.
+
+## Known limitations
+
+- Custom blocks and custom theme bundles do not sync yet (above).
+- Secrets stay on the device that entered them; a second device must enter its own keys.
+- One account, many devices. Sharing a site between people needs sharing in the service first.
+- No real-time collaboration: sync after a debounce, on site open, and on window focus.
+- The service stores revisions; it does not host or deploy the site. Publishing to Netlify or
+  GitHub is unchanged.
+- Only the last 20 revisions are retained, and a single file over 25 MB is skipped rather than
+  resized.
