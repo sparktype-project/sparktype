@@ -5,7 +5,7 @@
  * added by the task that builds the card.
  */
 
-import { isPaletteName } from '@/core/services/palette.service';
+import { BUILT_IN_PALETTE, isPaletteName } from '@/core/services/palette.service';
 
 export const CARD_GROUP_LABELS = {
   text: 'Text',
@@ -33,22 +33,15 @@ export const CARD_GROUP_ORDER: readonly CardGroup[] = [
 ];
 
 /**
- * The fallback callout and CTA background colours. Named tokens only: the
- * value is stored in markdown and mapped to a `sparktype-color--<colour>`
- * class, never to a hex code, so themes and the site palette own the actual
- * colours.
+ * The built-in palette's names, in order. The values live in
+ * `BUILT_IN_PALETTE`, so this list cannot drift from the actual fallback.
+ * Named tokens only: the value is stored in markdown and mapped to a
+ * `sparktype-color--<colour>` class, never to a hex code, so themes and the
+ * site palette own the actual colours.
  */
-export const CALLOUT_COLORS = [
-  'white',
-  'grey',
-  'blue',
-  'green',
-  'yellow',
-  'red',
-  'pink',
-  'purple',
-  'accent',
-] as const;
+export const CALLOUT_COLORS: readonly string[] = BUILT_IN_PALETTE.map(
+  (color) => color.name,
+);
 
 export type CalloutColor = (typeof CALLOUT_COLORS)[number];
 

@@ -19,6 +19,7 @@ import { remarkSparktypeCards } from '@/core/services/renderer/cardDirectives';
 import '@/core/services/renderer/cardHandlers/callout';
 import { CalloutNodeView } from '../Callout';
 import { createContainerDirective, renderContainerDirective } from '../directives';
+import { BUILT_IN_PALETTE } from '@/core/services/palette.service';
 import { CALLOUT_COLORS, DEFAULT_CALLOUT_COLOR, DEFAULT_CALLOUT_EMOJI } from '../constants';
 import { getCardExtensions } from '../index';
 
@@ -137,6 +138,10 @@ describe('callout card', () => {
     expect(editor.getMarkdown()).toBe(source);
   });
 
+  test('the colour list is derived from the built-in palette', () => {
+    expect(CALLOUT_COLORS).toEqual(BUILT_IN_PALETTE.map((color) => color.name));
+  });
+
   test('each callout colour round-trips and the default is omitted', () => {
     for (const color of CALLOUT_COLORS) {
       const source =
@@ -249,6 +254,16 @@ describe('callout card', () => {
 
     expect(html).toContain('sparktype-color--chartreuse');
   });
+
+  test.each(['../x', 'Brand Blue'])(
+    'an invalid colour %s falls back to the default class',
+    async (color) => {
+      const html = await renderDirectives(`:::callout{color="${color}"}\nText\n:::`);
+
+      expect(html).toContain('sparktype-color--green');
+      expect(html).not.toContain(color);
+    },
+  );
 
   test('the sanitised pipeline output keeps the callout classes and drops no content', async () => {
     const html = await renderMarkdownToHtml(

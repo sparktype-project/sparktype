@@ -106,6 +106,7 @@ describe('usePalette', () => {
     render(createElement(CalloutNodeView, props));
 
     await waitFor(() => expect(getJsonAsset).toHaveBeenCalled());
+    expect(screen.getByRole('group', { name: 'Background' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { pressed: true })).not.toBeInTheDocument();
   });
 });

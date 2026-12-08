@@ -214,6 +214,18 @@ describe('CTA card', () => {
     expect(html).toContain('sparktype-color--grey');
   });
 
+  test.each(['../x', 'Brand Blue'])(
+    'an invalid colour %s falls back to the default class',
+    async (color) => {
+      const html = await renderDirectives(
+        `:::cta{color="${color}" button="Go" href="/go"}\nBody\n:::`,
+      );
+
+      expect(html).toContain('sparktype-color--grey');
+      expect(html).not.toContain(color);
+    },
+  );
+
   test('the sanitised pipeline output keeps CTA classes and the button', async () => {
     const html = await renderMarkdownToHtml(
       pipelineInput(':::cta{color="pink" button="Go" href="/go"}\nKeep **this**\n:::'),

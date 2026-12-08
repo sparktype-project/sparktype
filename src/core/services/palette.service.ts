@@ -7,8 +7,8 @@ import type { PaletteColor } from '@/core/types';
  * without a `palette` falls back to this list so existing `color="blue"`
  * content keeps its colour.
  *
- * Values are copied from the `--sparktype-callout-<name>-*` variables in
- * `public/themes/sparksite/styles.css`.
+ * These are the nine colours the built-in themes shipped before the palette
+ * moved into `theme.json`.
  */
 export const BUILT_IN_PALETTE: readonly PaletteColor[] = [
   { name: 'white', label: 'White', bg: '#ffffff', fg: '#1f2937', border: '#e5e7eb' },

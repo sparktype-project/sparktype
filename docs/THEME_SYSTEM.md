@@ -1006,7 +1006,6 @@ Classes a theme can style:
 Images inside a row are plain `<img>` elements. Without CSS the gallery degrades to a stack of
 readable images. Use the theme's own spacing, border and muted-text tokens; do not add inline
 styles or colour values in the renderer.
-<!-- sparktype-palette: begin -->
 ## Card: callout
 
 A highlighted note with an optional emoji and one paragraph of inline text. Stored as a
@@ -1085,4 +1084,3 @@ Class contract (no inline `style` is emitted):
 The CTA reads `var(--sparktype-bg, #f3f4f6)` and `var(--sparktype-fg, inherit)`, so restyling a
 palette entry also restyles the matching CTA background. An unknown name has no rule and keeps
 the default styling. With no CSS the CTA is still readable text plus a link.
-<!-- sparktype-palette: end -->

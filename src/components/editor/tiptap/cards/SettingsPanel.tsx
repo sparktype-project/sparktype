@@ -41,7 +41,7 @@ export interface ColorSettingOption {
   name: string;
   /** Visible and accessible swatch name. */
   label: string;
-  /** Theme class that paints the swatch, for example `bg-blue-100`. */
+  /** Optional theme class that paints the swatch, for example `bg-blue-100`. */
   className?: string;
   /**
    * Real palette values, painted inline. Editor-only: content stores the name,
