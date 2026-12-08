@@ -157,6 +157,21 @@ describe('SyncPage', () => {
     await waitFor(() => expect(setDevTokenMock).toHaveBeenCalledWith('dev-token-123'));
   });
 
+  test('shows a long detail as truncated plain text with the full text in the title', async () => {
+    const detail = `<b>Build failed</b> ${'the builder message goes on. '.repeat(8)}`.trim();
+    useServicesSyncStore.setState({
+      statuses: { 'site-1': { status: 'error', detail } },
+    });
+
+    renderPage();
+
+    const line = await screen.findByTitle(detail);
+    expect(line.textContent).toContain('<b>Build failed</b>');
+    expect(line.textContent?.endsWith('…')).toBe(true);
+    expect((line.textContent ?? '').length).toBeLessThan(detail.length);
+    expect(document.querySelector('b')).toBeNull();
+  });
+
   test('skipped files and a detail message are listed', async () => {
     useServicesSyncStore.setState({
       statuses: {

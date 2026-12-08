@@ -123,6 +123,12 @@ It needs no cookies: the bearer token path is used. Never commit the token, the 
 ## Known limitations
 
 - Custom blocks and custom theme bundles do not sync yet (above).
+- Every cycle that has work hashes the site's images to see whether the public site changed. The
+  engine skips a cycle with nothing to do, but a large image library still costs a hash pass
+  each time something needs syncing.
+- Conflicts are per file. A `manifest.json` conflict is offered only when the same key changed
+  differently on both devices (or was deleted on one side and changed on the other); edits to
+  different keys merge without asking.
 - Secrets stay on the device that entered them; a second device must enter its own keys.
 - One account, many devices. Sharing a site between people needs sharing in the service first.
 - No real-time collaboration: sync after a debounce, on site open, and on window focus.

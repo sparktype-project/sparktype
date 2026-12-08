@@ -33,6 +33,18 @@ type Account =
   | { state: 'signed-out' }
   | { state: 'error' };
 
+/** Longest detail text shown in the settings page before it is cut with an ellipsis. */
+const DETAIL_PREVIEW_LENGTH = 120;
+
+/**
+ * A short, plain-text preview of a status detail. React escapes the text, so builder messages
+ * can never render as markup; the full text stays on the element's `title`.
+ */
+function detailPreview(detail: string): string {
+  if (detail.length <= DETAIL_PREVIEW_LENGTH) return detail;
+  return `${detail.slice(0, DETAIL_PREVIEW_LENGTH).trimEnd()}…`;
+}
+
 function formatLastSynced(timestamp: number | null): string {
   if (!timestamp) return 'Never';
   return new Date(timestamp).toLocaleString();
@@ -290,7 +302,9 @@ export default function SyncPage() {
           )}
 
           {statusEntry?.detail && (
-            <p className="text-sm text-muted-foreground">{statusEntry.detail}</p>
+            <p className="text-sm text-muted-foreground" title={statusEntry.detail}>
+              {detailPreview(statusEntry.detail)}
+            </p>
           )}
 
           {tooLarge.length > 0 && (
