@@ -107,8 +107,9 @@ describe('columns render handler', () => {
 
     expect(columnDivs(html)).toHaveLength(12);
     expect(outerClasses(html)).toContain('sparktype-columns--cols-12');
-    expect(html).toContain('Column 12');
-    expect(html).toContain('Column 13');
+    expect(html).toContain(
+      '<div class="sparktype-column"><p>Column 12</p><p>Column 13</p></div>',
+    );
   });
 
   test('wraps the columns in an inner element only for full width', async () => {
