@@ -13,6 +13,7 @@ import BackupReminderToast from './features/backup/BackupReminderToast';
 import UpdateLaunchCheck from './features/updates/UpdateLaunchCheck';
 import Loader from './core/components/ui/Loader';
 import { Button } from './core/components/ui/button';
+import { getSyncEngine } from './features/sync/engineInstance';
 // --- Code-Splitting Page Imports using React.lazy ---
 // This is a best practice to keep the initial bundle size small.
 // Each page component is only loaded when its route is visited.
@@ -31,6 +32,7 @@ const ThemeSettingsPage = lazy(() => import('@/pages/sites/settings/AppearancePa
 const ImageSettingsPage = lazy(() => import('@/pages/sites/settings/MediaPage'));       // app/sites/[siteId]/settings/images/page.tsx
 const PublishingSettingsPage = lazy(() => import('@/pages/sites/settings/PublishingPage')); // app/sites/[siteId]/settings/publishing/page.tsx
 const SecuritySettingsPage = lazy(() => import('@/pages/sites/settings/SecurityPage')); // app/sites/[siteId]/settings/security/page.tsx
+const SyncSettingsPage = lazy(() => import('@/pages/sites/settings/SyncPage')); // app/sites/[siteId]/settings/sync/page.tsx
 const ViewSitePage = lazy(() => import('@/pages/sites/view/ViewSitePage'));                     // app/sites/[siteId]/view/[[...slug]]/page.tsx
 
 
@@ -50,6 +52,28 @@ export default function App() {
       initialize();
     }
   }, [initialize, isInitialized]);
+
+  // Start Sparktype Services sync once the store is ready. The engine degrades to offline
+  // states when IndexedDB or the network is unavailable, and a failure here must never break
+  // app start or unmount.
+  useEffect(() => {
+    if (!isInitialized) return;
+
+    let stop: (() => void) | null = null;
+    try {
+      stop = getSyncEngine().start();
+    } catch {
+      stop = null;
+    }
+
+    return () => {
+      try {
+        stop?.();
+      } catch {
+        // Stopping is best effort.
+      }
+    };
+  }, [isInitialized]);
 
   const showLoading = clientMounted && !isInitialized;
 
@@ -113,6 +137,7 @@ export default function App() {
               <Route path="images" element={<ImageSettingsPage />} />
               <Route path="publishing" element={<PublishingSettingsPage />} />
               <Route path="security" element={<SecuritySettingsPage />} />
+              <Route path="sync" element={<SyncSettingsPage />} />
             </Route>
           </Route>
           

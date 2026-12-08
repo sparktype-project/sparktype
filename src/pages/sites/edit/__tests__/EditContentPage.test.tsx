@@ -35,6 +35,14 @@ vi.mock('@/features/editor/contexts/useEditor', () => ({
   useEditor: vi.fn(),
 }));
 
+const { registerEditorBridgeMock } = vi.hoisted(() => ({
+  registerEditorBridgeMock: vi.fn(),
+}));
+
+vi.mock('@/features/sync/editorSyncBridge', () => ({
+  registerEditorBridge: registerEditorBridgeMock,
+}));
+
 vi.mock('@/core/components/layout/ThreeColumnLayout', () => ({
   default: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
@@ -339,5 +347,28 @@ describe('EditContentPage', () => {
     renderPage();
     expect(await screen.findByTestId('tiptap-editor')).toBeInTheDocument();
     expect(screen.queryByTestId('collection-config-form')).not.toBeInTheDocument();
+  });
+
+  test('registers the open page with the sync bridge on mount and clears it on unmount', () => {
+    registerEditorBridgeMock.mockClear();
+    mockUseEditor.mockReturnValue({
+      activeProviderUploadCount: 0,
+      hasUnsavedChanges: true,
+    } as ReturnType<typeof useEditor>);
+
+    const view = renderPage();
+
+    expect(registerEditorBridgeMock).toHaveBeenCalledTimes(1);
+    const bridge = registerEditorBridgeMock.mock.calls[0][0] as {
+      getOpenDirtyPath: (siteId: string) => string | null;
+    } | null;
+
+    expect(bridge).not.toBeNull();
+    expect(bridge?.getOpenDirtyPath('site-1')).toBe('content/posts.md');
+    expect(bridge?.getOpenDirtyPath('site-2')).toBeNull();
+
+    view.unmount();
+
+    expect(registerEditorBridgeMock).toHaveBeenLastCalledWith(null);
   });
 });
