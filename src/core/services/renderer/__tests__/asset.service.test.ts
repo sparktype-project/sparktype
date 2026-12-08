@@ -1,4 +1,5 @@
 import type { PaletteColor } from '@/core/types';
+import { mergePalette } from '@/core/services/palette.service';
 import { generateStyleOverrides } from '../asset.service';
 
 const brand: PaletteColor = {
@@ -69,5 +70,13 @@ describe('generateStyleOverrides', () => {
 
     expect(css).toContain('<style id="signum-style-overrides">');
     expect(css).toContain('.sparktype-color--brand{');
+  });
+
+  test('falls back to the built-in nine when neither the theme nor the site has a palette', () => {
+    const css = generateStyleOverrides({}, mergePalette(undefined, undefined));
+
+    expect(css).toContain('.sparktype-color--blue{');
+    expect(css).toContain('.sparktype-color--accent{');
+    expect(css).toContain('--sparktype-bg:#e8f1fd');
   });
 });
