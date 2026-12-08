@@ -284,6 +284,11 @@ class SyncEngineInstance implements SyncEngine {
   private readonly backoffAttempts = new Map<string, number>();
   private readonly lastFocusSync = new Map<string, number>();
   private readonly conflictContexts = new Map<string, ConflictContext>();
+  /** Choices submitted with no in-memory conflict context, applied by the next cycle that finds one. */
+  private readonly pendingChoices = new Map<
+    string,
+    Record<string, 'keep-local' | 'accept-remote'>
+  >();
 
   private stopSubscriptions: (() => void) | null = null;
 
@@ -316,16 +321,24 @@ class SyncEngineInstance implements SyncEngine {
       const name = site.manifest.title?.trim() || siteId;
       const remote = await this.client.createSite(name);
 
-      const plan = await this.planBuiltTree(site, snapshot.index, null, null);
-      const pushed = await this.pushWithBuilt({
-        remoteSiteId: remote.id,
-        baseRevision: null,
-        source: snapshot,
-        site,
-        plan,
-        carryIndex: null,
-        priorPublicHash: null,
-      });
+      let pushed: { revision: number; plan: BuiltPlan; detail?: string };
+      try {
+        const plan = await this.planBuiltTree(site, snapshot.index, null, null);
+        pushed = await this.pushWithBuilt({
+          remoteSiteId: remote.id,
+          baseRevision: null,
+          source: snapshot,
+          site,
+          plan,
+          carryIndex: null,
+          priorPublicHash: null,
+        });
+      } catch (error) {
+        // The site was created but its first revision never landed. Remove the empty remote site
+        // best-effort so connecting again starts clean; the original error is what the user sees.
+        await this.client.deleteSite(remote.id).catch(() => undefined);
+        throw error;
+      }
 
       const state: ServicesSyncState = {
         siteId,
@@ -413,6 +426,7 @@ class SyncEngineInstance implements SyncEngine {
     await withSiteSyncLock(siteId, async () => {
       this.clearTimers(siteId);
       this.conflictContexts.delete(siteId);
+      this.pendingChoices.delete(siteId);
       this.settledChangeCount.delete(siteId);
       await servicesSyncState.clear(siteId);
       useServicesSyncStore.setState((current) => {
@@ -470,88 +484,105 @@ class SyncEngineInstance implements SyncEngine {
       const context = this.conflictContexts.get(siteId);
 
       if (!context) {
-        // No conflict is held in memory (for example after a reload): rebuild one.
-        await this.runCycleLoop(siteId);
-        return;
-      }
+        // No conflict is held in memory (for example after a reload). Remember what the user
+        // chose, run a fresh cycle, and let it apply the choices if it finds the same paths.
+        this.pendingChoices.set(siteId, choices);
 
-      const state = await servicesSyncState.get(siteId);
-      if (!state) {
-        this.conflictContexts.delete(siteId);
-        return;
-      }
-
-      // The user may have kept editing while the dialog was open, so merge the current local
-      // snapshot afresh instead of trusting the one captured when the conflict was found. If a
-      // save lands while the merge is being built, rebuild from the newer snapshot.
-      let fresh: Awaited<ReturnType<typeof loadLocalSnapshot>>;
-      let merged: { index: TreeIndex; files: TreeFiles; conflicts: MergeConflict[] };
-      let generation = this.generationOf(siteId);
-
-      for (;;) {
         try {
-          fresh = await loadLocalSnapshot(siteId);
-          merged = await this.mergeSnapshots(state, fresh.snapshot, context.pulled);
-        } catch (error) {
-          await this.applyFailure(siteId, state, error);
-          return;
+          await this.runCycleLoop(siteId);
+        } finally {
+          this.pendingChoices.delete(siteId);
         }
-
-        if (this.generationOf(siteId) === generation) break;
-        generation = this.generationOf(siteId);
-      }
-
-      const storedChoices = { ...(context.choices ?? {}), ...choices };
-      const conflictPaths = merged.conflicts.map((conflict) => conflict.path);
-      const missing = conflictPaths.filter((path) => !storedChoices[path]);
-
-      // Keep the context on the fresh view so a later attempt resolves what the user now has.
-      context.site = fresh.site;
-      context.local = fresh.snapshot;
-      context.partial = { index: merged.index, files: merged.files };
-      context.conflicts = conflictPaths;
-      context.choices = storedChoices;
-      context.generation = generation;
-      context.priorSyncedRevision = state.lastSyncedRevision;
-      context.skipped = fresh.skipped;
-
-      if (missing.length > 0) {
-        state.status = 'conflict';
-        state.pending = true;
-        state.lastError = null;
-        await servicesSyncState.save(state);
-        this.publishStatus(siteId, {
-          status: 'conflict',
-          conflicts: conflictPaths,
-          updateAvailable: [],
-        });
         return;
       }
 
-      const index: TreeIndex = { ...merged.index };
-      const files = new Map(merged.files);
+      await this.resolveConflictContext(siteId, choices);
+    });
+  }
 
-      for (const path of conflictPaths) {
-        const source = storedChoices[path] === 'keep-local' ? fresh.snapshot : context.pulled;
-        const entry = entryAt(source.index, path);
-        const bytes = source.files.get(path);
+  private async resolveConflictContext(
+    siteId: string,
+    choices: Record<string, 'keep-local' | 'accept-remote'>,
+  ): Promise<void> {
+    const context = this.conflictContexts.get(siteId);
+    if (!context) return;
 
-        if (entry && bytes) {
-          index[path] = entry;
-          files.set(path, bytes);
-        } else {
-          delete index[path];
-          files.delete(path);
-        }
+    const state = await servicesSyncState.get(siteId);
+    if (!state) {
+      this.conflictContexts.delete(siteId);
+      return;
+    }
+
+    // The user may have kept editing while the dialog was open, so merge the current local
+    // snapshot afresh instead of trusting the one captured when the conflict was found. If a
+    // save lands while the merge is being built, rebuild from the newer snapshot.
+    let fresh: Awaited<ReturnType<typeof loadLocalSnapshot>>;
+    let merged: { index: TreeIndex; files: TreeFiles; conflicts: MergeConflict[] };
+    let generation = this.generationOf(siteId);
+
+    for (;;) {
+      try {
+        fresh = await loadLocalSnapshot(siteId);
+        merged = await this.mergeSnapshots(state, fresh.snapshot, context.pulled);
+      } catch (error) {
+        await this.applyFailure(siteId, state, error);
+        return;
       }
 
-      this.conflictContexts.delete(siteId);
-      this.publishStatus(siteId, { status: 'syncing', conflicts: [] });
+      if (this.generationOf(siteId) === generation) break;
+      generation = this.generationOf(siteId);
+    }
 
-      const resolved: SourceSnapshot = { index, files };
-      const result = await this.continueAfterMerge(siteId, state, context, resolved);
-      await this.handleCycleResult(siteId, result);
-    });
+    const storedChoices = { ...(context.choices ?? {}), ...choices };
+    const conflictPaths = merged.conflicts.map((conflict) => conflict.path);
+    const missing = conflictPaths.filter((path) => !storedChoices[path]);
+
+    // Keep the context on the fresh view so a later attempt resolves what the user now has.
+    context.site = fresh.site;
+    context.local = fresh.snapshot;
+    context.partial = { index: merged.index, files: merged.files };
+    context.conflicts = conflictPaths;
+    context.choices = storedChoices;
+    context.generation = generation;
+    context.priorSyncedRevision = state.lastSyncedRevision;
+    context.skipped = fresh.skipped;
+
+    if (missing.length > 0) {
+      state.status = 'conflict';
+      state.pending = true;
+      state.lastError = null;
+      await servicesSyncState.save(state);
+      this.publishStatus(siteId, {
+        status: 'conflict',
+        conflicts: conflictPaths,
+        updateAvailable: [],
+      });
+      return;
+    }
+
+    const index: TreeIndex = { ...merged.index };
+    const files = new Map(merged.files);
+
+    for (const path of conflictPaths) {
+      const source = storedChoices[path] === 'keep-local' ? fresh.snapshot : context.pulled;
+      const entry = entryAt(source.index, path);
+      const bytes = source.files.get(path);
+
+      if (entry && bytes) {
+        index[path] = entry;
+        files.set(path, bytes);
+      } else {
+        delete index[path];
+        files.delete(path);
+      }
+    }
+
+    this.conflictContexts.delete(siteId);
+    this.publishStatus(siteId, { status: 'syncing', conflicts: [] });
+
+    const resolved: SourceSnapshot = { index, files };
+    const result = await this.continueAfterMerge(siteId, state, context, resolved);
+    await this.handleCycleResult(siteId, result);
   }
 
   // --- the cycle ------------------------------------------------------------------------
@@ -681,6 +712,15 @@ class SyncEngineInstance implements SyncEngine {
           partial: merged,
           conflicts: paths,
         });
+
+        // A choice submitted while the app had no conflict in memory applies to this fresh
+        // conflict as soon as every conflicting path has one.
+        const stashed = this.pendingChoices.get(siteId);
+        if (stashed && paths.every((path) => stashed[path])) {
+          this.pendingChoices.delete(siteId);
+          await this.resolveConflictContext(siteId, stashed);
+          return 'done';
+        }
 
         state.status = 'conflict';
         state.pending = true;
@@ -1018,7 +1058,32 @@ class SyncEngineInstance implements SyncEngine {
       const isMissingBytes = error instanceof MissingLocalBytesError;
 
       if (isMissingBytes && plan.builtIndex !== null) {
-        const rebuilt = await buildPublicTree(site);
+        let rebuilt: Awaited<ReturnType<typeof buildPublicTree>>;
+
+        try {
+          rebuilt = await buildPublicTree(site);
+        } catch (buildError) {
+          // The rebuild cannot produce bytes either. Source is what matters most: push it with
+          // no built tree rather than failing the whole sync, and report the build problem.
+          const retried = await pushSnapshot(this.client, remoteSiteId, {
+            baseRevision,
+            source,
+          });
+
+          return {
+            revision: retried.revision,
+            detail: builtFailureDetail(buildError),
+            plan: {
+              built: undefined,
+              builtIndex: null,
+              builtHash: null,
+              publicHash: args.priorPublicHash,
+              skipped: [],
+              changed: false,
+            },
+          };
+        }
+
         const retried = await pushSnapshot(this.client, remoteSiteId, {
           baseRevision,
           source,

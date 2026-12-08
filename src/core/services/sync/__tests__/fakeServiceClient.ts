@@ -26,6 +26,7 @@ export type FakeServiceMethod =
   | 'listSites'
   | 'createSite'
   | 'getSite'
+  | 'deleteSite'
   | 'prepare'
   | 'uploadBlob'
   | 'commit'
@@ -100,6 +101,7 @@ export function createFakeServiceClient(): FakeServiceClient {
     listSites: 0,
     createSite: 0,
     getSite: 0,
+    deleteSite: 0,
     prepare: 0,
     uploadBlob: 0,
     commit: 0,
@@ -206,6 +208,13 @@ export function createFakeServiceClient(): FakeServiceClient {
 
     getSite(id) {
       return invoke('getSite', [id], () => ({ ...findSite(id).site }));
+    },
+
+    deleteSite(id) {
+      return invoke('deleteSite', [id], () => {
+        findSite(id);
+        sites.delete(id);
+      });
     },
 
     prepare(siteId, input) {

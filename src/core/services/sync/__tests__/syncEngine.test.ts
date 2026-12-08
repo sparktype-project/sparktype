@@ -36,6 +36,7 @@ import { MAX_FILE_BYTES, siteToSourceTree, sourceTreeToSite } from '@/core/servi
 import { servicesSyncState, type ServicesSyncState } from '@/core/services/sync/syncState';
 import { useServicesSyncStore } from '@/core/services/sync/servicesSyncStore';
 import { gitSyncService } from '@/core/services/publishing/gitSync.service';
+import { buildSiteBundle } from '@/core/services/siteBuilder.service';
 import { useAppStore } from '@/core/state/useAppStore';
 import * as localFileSystem from '@/core/services/localFileSystem.service';
 import { createFakeServiceClient, type FakeServiceClient } from './fakeServiceClient';
@@ -58,7 +59,7 @@ vi.mock('@/core/services/siteBuilder.service', async (importOriginal) => {
 
   return {
     ...actual,
-    buildSiteBundle: async (site: LocalSiteData): Promise<Record<string, string>> => {
+    buildSiteBundle: vi.fn(async (site: LocalSiteData): Promise<Record<string, string>> => {
       const publicSite = createPublicSiteSnapshot(site);
       const bundle: Record<string, string> = {
         '404.html': '<html><body>Not found</body></html>',
@@ -74,7 +75,7 @@ vi.mock('@/core/services/siteBuilder.service', async (importOriginal) => {
 
       bundle['_site/manifest.json'] = JSON.stringify(publicSite.manifest);
       return bundle;
-    },
+    }),
   };
 });
 
@@ -209,6 +210,30 @@ async function editLocalContent(siteId: string, path: string, body: string): Pro
 
   file.content = body;
   await saveSite({ siteId, manifest, contentFiles: files });
+}
+
+/** Like `editLocalContent`, but writes every other collection back instead of emptying them. */
+async function editLocalContentKeepingCollections(
+  siteId: string,
+  path: string,
+  body: string,
+): Promise<void> {
+  const manifest = await getManifestById(siteId);
+  if (!manifest) throw new Error(`No manifest for ${siteId}`);
+
+  const files = await getSiteContentFiles(siteId);
+  const file = files.find((entry) => entry.path === path);
+  if (!file) throw new Error(`No content file ${path} for ${siteId}`);
+
+  file.content = body;
+  await saveSite({
+    siteId,
+    manifest,
+    contentFiles: files,
+    layoutFiles: await getSiteLayoutFiles(siteId),
+    themeFiles: await getSiteThemeFiles(siteId),
+    dataFiles: await getAllDataFiles(siteId),
+  });
 }
 
 /** Patches a stored content file's frontmatter (for publishing, unpublishing and the like). */
@@ -563,6 +588,30 @@ describe('sync engine', () => {
     expect(storedStatus('conflict-site')).toBe('synced');
     const state = await storedState('conflict-site');
     expect(state).toMatchObject({ lastSyncedRevision: 3, pending: false, status: 'synced' });
+  });
+
+  test('conflict choices submitted after a reload are applied by the next cycle', async () => {
+    const siteId = 'reload-choices';
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, lineSite(siteId));
+
+    await editLocalContent(siteId, 'content/home.md', 'alpha\nBETA-LOCAL\ngamma');
+    await pushDevice(fake, remoteSiteId, 1, {
+      'content/home.md': 'alpha\nBETA-REMOTE\ngamma',
+    });
+    await engine.syncNow(siteId);
+    expect(storedStatus(siteId)).toBe('conflict');
+
+    // The dialog state is gone (the app reloaded); a fresh engine only knows the site id.
+    const afterReload = createSyncEngine({ client: fake });
+    await afterReload.resolveConflicts(siteId, { 'content/home.md': 'accept-remote' });
+
+    expect(storedStatus(siteId)).toBe('synced');
+    expect(await localContent(siteId, 'content/home.md')).toBe('alpha\nBETA-REMOTE\ngamma');
+    const latest = fake.revisionCount(remoteSiteId);
+    expect(await readRemoteFile(fake, remoteSiteId, latest, 'content/home.md')).toContain(
+      'BETA-REMOTE',
+    );
+    expect((await storedState(siteId))?.pending).toBe(false);
   });
 
   test('a stale commit pulls, merges and retries', async () => {
@@ -1715,6 +1764,42 @@ describe('sync engine', () => {
     expect((await storedState('already-connected'))?.remoteSiteId).toBe(remoteSiteId);
   });
 
+  test('a failed first connect deletes the remote site it just created', async () => {
+    const siteId = 'connect-cleanup';
+    const fake = createFakeServiceClient();
+    fake.failures.commit = () => {
+      throw new ServiceError('server', 500);
+    };
+    const engine = createSyncEngine({ client: fake });
+    await saveSite(lineSite(siteId));
+
+    await expect(engine.connect(siteId)).rejects.toBeInstanceOf(ServiceError);
+
+    expect(fake.calls.createSite).toBe(1);
+    expect(fake.calls.deleteSite).toBe(1);
+    expect(fake.sites.size).toBe(0);
+    await expect(storedState(siteId)).resolves.toBeNull();
+    expect(storedStatus(siteId)).toBeUndefined();
+    expect((await getManifestById(siteId))?.siteId).toBe(siteId);
+  });
+
+  test('a failed cleanup does not replace the original connect error', async () => {
+    const siteId = 'connect-cleanup-fails';
+    const fake = createFakeServiceClient();
+    fake.failures.commit = () => {
+      throw new ServiceError('server', 500);
+    };
+    fake.failures.deleteSite = () => {
+      throw new ServiceError('offline');
+    };
+    const engine = createSyncEngine({ client: fake });
+    await saveSite(lineSite(siteId));
+
+    const error = await engine.connect(siteId).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ServiceError);
+    expect((error as ServiceError).code).toBe('server');
+  });
+
   // --- Task 7: the built tree follows the public snapshot ---------------------------------
 
   test('the first connect builds and pushes source and built in one revision', async () => {
@@ -1761,6 +1846,19 @@ describe('sync engine', () => {
     const newUploads = fake.uploadedHashes.slice(uploadsBefore);
     expect(newUploads.some((hash) => builtHashes.has(hash))).toBe(false);
     expect(storedStatus('draft-carries')).toBe('synced');
+  });
+
+  test('editing a draft page does not call the builder at all', async () => {
+    const siteId = 'draft-no-build';
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, draftSite(siteId));
+    const buildsBefore = vi.mocked(buildSiteBundle).mock.calls.length;
+
+    await editLocalContentKeepingCollections(siteId, 'content/draft.md', 'draft body v2');
+    await engine.syncNow(siteId);
+    await flushUntil(() => storedStatus(siteId) === 'synced', 'draft push');
+
+    expect(fake.revisionCount(remoteSiteId)).toBe(2);
+    expect(vi.mocked(buildSiteBundle).mock.calls.length).toBe(buildsBefore);
   });
 
   test('publishing a page builds and pushes built together with source in one revision', async () => {
@@ -1945,6 +2043,29 @@ describe('sync engine', () => {
       expect(fake.hasBlob(entry.hash)).toBe(true);
     }
     expect(second?.source['content/draft.md']).toBeDefined();
+  });
+
+  test('a rebuild that fails during missing-blob recovery still pushes source without a built tree', async () => {
+    const siteId = 'missing-blob-build-fails';
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, draftSite(siteId));
+    const first = fake.getRevision(remoteSiteId, 1);
+    for (const entry of Object.values(first!.built!)) fake.removeBlob(entry.hash);
+
+    vi.mocked(buildSiteBundle).mockRejectedValueOnce(new Error('builder exploded'));
+
+    await editLocalContentKeepingCollections(siteId, 'content/draft.md', 'draft after gc');
+    await engine.syncNow(siteId);
+    await flushUntil(() => storedStatus(siteId) === 'synced', 'source-only fallback');
+
+    const entry = useServicesSyncStore.getState().statuses[siteId];
+    expect(entry.status).toBe('synced');
+    expect(entry.detail).toContain('Built site not updated:');
+
+    expect(fake.revisionCount(remoteSiteId)).toBe(2);
+    const second = fake.getRevision(remoteSiteId, 2);
+    expect(second?.source['content/draft.md']).toBeDefined();
+    expect(second?.built).toBeUndefined();
+    expect((await storedState(siteId))?.lastBuiltIndex).toBeNull();
   });
 
   test('a pull that brings a built tree adopts it as the carried-forward tree', async () => {
