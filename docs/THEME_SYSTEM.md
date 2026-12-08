@@ -1118,6 +1118,9 @@ Every attribute is optional and defaults are omitted from the stored directive:
 - `bg` is a palette colour name (see the `sparktype-color--<name>` rule) or absent.
 - `width` is `regular` (default, omitted), `wide` or `full`, the same tokens as a figure.
 
+On narrow viewports (about 900px and below) `wide` equals the text column, because the article
+already fills the viewport there.
+
 The `:::column` children are authoritative: the number of `:::column` directives decides how
 many columns render, whatever `count` says. Content past the twelfth column is merged into the
 twelfth. Blocks written directly inside `::::columns` (before, between or after the columns) are
