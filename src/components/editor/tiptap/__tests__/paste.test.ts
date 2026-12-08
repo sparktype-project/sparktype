@@ -96,7 +96,11 @@ function paste(editor: Editor, markdown: string): boolean {
     },
   } as unknown as ClipboardEvent;
 
-  return Boolean(editor.view.someProp('handlePaste', (handler) => handler(editor.view, event)));
+  return Boolean(
+    editor.view.someProp('handlePaste', (handler) =>
+      handler(editor.view, event, Slice.empty),
+    ),
+  );
 }
 
 describe('column-aware paste and drop', () => {
