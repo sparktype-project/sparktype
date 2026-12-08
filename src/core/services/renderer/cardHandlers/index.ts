@@ -3,6 +3,7 @@ import { figureHandler } from './figure';
 import { calloutHandler } from './callout';
 import { ctaHandler } from './cta';
 import { galleryHandler } from './gallery';
+import { columnHandler, columnsHandler } from './columns';
 
 /**
  * Every card render handler, keyed by directive name.
@@ -17,4 +18,6 @@ export const CARD_RENDER_HANDLERS: Record<string, CardHandler> = {
   gallery: galleryHandler,
   callout: calloutHandler,
   cta: ctaHandler,
+  columns: columnsHandler,
+  column: columnHandler,
 };
