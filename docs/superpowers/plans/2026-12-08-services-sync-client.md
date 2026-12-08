@@ -252,7 +252,8 @@ Modified: `src/core/services/localFileSystem.service.ts` (emit changes), `src/pa
     reloadOpenPath(siteId: string, path: string): void;
   }
   export interface SyncEngine {
-    connect(siteId: string, options?: { remoteSiteId?: string }): Promise<void>;   // create remote site or link; first push or first pull
+    connect(siteId: string): Promise<void>;                                        // create the remote site and push the first revision
+    openRemote(remoteSiteId: string): Promise<{ siteId: string }>;                 // new device: pull the latest revision, create the local site (id from the pulled manifest), store state
     disconnect(siteId: string): Promise<void>;                                     // clears state only, remote untouched
     syncNow(siteId: string): Promise<void>;
     start(): () => void;                                                            // subscribes to change bus, focus and online events; returns stop
@@ -270,7 +271,7 @@ Modified: `src/core/services/localFileSystem.service.ts` (emit changes), `src/pa
 - [ ] **Step 1: Write failing tests** (all with the fake client and fake IndexedDB; names are the test names)
   - `connect creates a remote site, pushes revision 1 and stores the state`
   - `a content change pushes once after the debounce, not per change`
-  - `a second device (empty local, remote has revision 1) connects with remoteSiteId and gets the files` (pull path creates a local site)
+  - `openRemote on a second device pulls revision 1, creates the local site with the manifest's siteId and stores the state`
   - `two devices editing different files merge without conflict`
   - `two devices editing different lines of the same page merge`
   - `two devices editing the same line report a conflict and stop pushing; resolveConflicts accepts a mix of local and remote`
@@ -319,7 +320,7 @@ Modified: `src/core/services/localFileSystem.service.ts` (emit changes), `src/pa
 - Behaviour:
   - `SyncPage`: shows account state (`me()` email or "Not signed in"), a "Sync with Sparktype Services" toggle (connect or disconnect), last synced time, status text, a "Sync now" button, and, in development builds only, a token field writing to `syncToken`.
   - `SignInDialog`: asks for an email, calls `POST /api/auth/sign-in/magic-link` with `{ email, callbackURL: <current origin> }` and says to check the inbox.
-  - `OpenFromServicesDialog`: opened from the site list; lists `client.listSites()`; choosing one calls `engine.connect(remoteSite.id-derived local id)`: pulls the latest revision, creates the local site (id from the pulled manifest) and navigates to it.
+  - `OpenFromServicesDialog`: opened from the site list; lists `client.listSites()`; choosing one calls `engine.openRemote(remoteSite.id)`, which pulls the latest revision and creates the local site, then navigates to the returned `siteId`.
   - `ServicesSyncIndicator`: small icon plus label from the status (synced, syncing, offline, conflict, signed out, disconnected); clicking `conflict` opens `ConflictDialog`, clicking `signed-out` opens `SignInDialog`.
   - `ConflictDialog`: lists conflicting paths with keep-local or accept-remote per file (reuse the visual pattern of the existing GitHub conflict dialog), then calls `engine.resolveConflicts`.
   - Copy follows the repo's UI copy rules (sentence case, verb plus outcome on buttons).
