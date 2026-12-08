@@ -1143,13 +1143,18 @@ Class contract (no inline `style` is emitted):
 | `.sparktype-columns--tablet-<n>` | Tablet count, applies from 768px. Always emitted. |
 | `.sparktype-columns--mobile-<n>` | Mobile count, the base. Always emitted. |
 | `.sparktype-columns--gap-<token>` | Grid gap: `none`, `sm`, `md`, `lg`, `xl`. |
-| `.sparktype-columns--padding-<token>` | Padding on all sides. |
+| `.sparktype-columns--padding-<token>` | Padding on all sides; sets `--pad` for the full-width gutter. |
 | `.sparktype-columns--margin-<token>` | Space above and below. |
 | `.sparktype-color--<name>` | Background palette colour. |
 | `.sparktype-columns--wide` | `width="wide"`. |
 | `.sparktype-columns--full` | `width="full"`; edge to edge of the window. |
 | `.sparktype-columns__inner` | Only for `full`: spans the band, keeps content at the wide measure. |
 | `.sparktype-column` | One column; always a direct child of the grid. |
+
+On a `width="full"` band the horizontal gutter is
+`calc(var(--pad, 0px) + max(1rem, calc(50vw - 32rem)))`, so the padding token is added to the
+band's minimum gutter and the content still stays inside the wide measure. The padding token
+classes set `--pad`, which the full-width rule reads.
 
 A theme maps the three count classes onto CSS variables and declares the grid itself:
 
