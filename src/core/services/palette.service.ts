@@ -146,7 +146,8 @@ const VAR_VALUE_PATTERN = /^var\(--[a-z0-9-]+\)$/i;
  * `;`, `{`, `}`, `<`, `>`, quotes or a backslash is rejected, so a value from
  * the site can never break out of the style block.
  */
-function isCssColor(value: string): boolean {
+function isCssColor(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
   if (HEX_COLOR_PATTERN.test(value)) return true;
   if (!CSS_VALUE_CHARSET_PATTERN.test(value)) return false;
   if (VAR_VALUE_PATTERN.test(value)) return true;

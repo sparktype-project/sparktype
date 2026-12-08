@@ -233,4 +233,27 @@ describe('paletteCss', () => {
 
     expect(css).toBe('');
   });
+
+  it('omits non-string values instead of throwing', () => {
+    const entry = { name: 'brand', label: 'Brand', bg: '#336699', fg: '#ffffff', border: '#2d5a87' };
+    const palette = [
+      { ...entry, bg: null },
+      { ...entry, bg: 123 },
+      { ...entry, fg: undefined },
+      { ...entry, border: undefined },
+    ] as unknown as PaletteColor[];
+
+    expect(() => paletteCss(palette)).not.toThrow();
+    expect(paletteCss(palette)).toBe('');
+  });
+
+  it('skips one malformed entry but keeps a valid one', () => {
+    const css = paletteCss([
+      { name: 'broken', label: 'Broken', bg: null, fg: '#ffffff', border: '#2d5a87' },
+      { name: 'blue', label: 'Blue', bg: '#e8f1fd', fg: '#123a63', border: '#b6d4f5' },
+    ] as unknown as PaletteColor[]);
+
+    expect(css).toContain('.sparktype-color--blue{');
+    expect(css).not.toContain('.sparktype-color--broken{');
+  });
 });
