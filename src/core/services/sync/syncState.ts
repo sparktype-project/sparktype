@@ -34,6 +34,14 @@ export interface ServicesSyncState {
   baseIndex: TreeIndex;
   /** Hash over the sorted built index at the last built push. */
   lastBuiltHash: string | null;
+  /**
+   * `publicSnapshotHash` at the last built push; `null` means a build has never been recorded.
+   * Optional so a record written before this field existed still type-checks; `get` reads a
+   * missing value as `null`.
+   */
+  lastPublicHash?: string | null;
+  /** The built index carried in the latest pushed revision, for carrying it forward. */
+  lastBuiltIndex?: TreeIndex | null;
   /** True while local changes have not been pushed yet. */
   pending: boolean;
   status: SyncStatus;
@@ -46,8 +54,17 @@ const AUTH_STORE = 'servicesSyncAuth';
 const TOKEN_KEY = 'token';
 
 export const servicesSyncState = {
-  get(siteId: string): Promise<ServicesSyncState | null> {
-    return readMetadata<ServicesSyncState>(STATE_STORE, siteId);
+  async get(siteId: string): Promise<ServicesSyncState | null> {
+    const stored = await readMetadata<ServicesSyncState>(STATE_STORE, siteId);
+    if (!stored) return null;
+
+    // A record written before the built tree gained these fields has neither; read it as null so
+    // the engine treats it as "no built tree has been recorded yet".
+    return {
+      ...stored,
+      lastPublicHash: stored.lastPublicHash ?? null,
+      lastBuiltIndex: stored.lastBuiltIndex ?? null,
+    };
   },
 
   /** Every site id with stored sync state, for wake-up passes over connected sites. */
