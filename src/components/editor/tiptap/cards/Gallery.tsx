@@ -19,6 +19,9 @@ import { CardView } from './CardView';
 import { CardToolbar, CardToolbarButton } from './CardToolbar';
 import { createContainerDirective } from './directives';
 import { GALLERY_MAX_IMAGES } from './constants';
+import { FIGURE_WIDTH_OPTIONS } from './Figure';
+import { SegmentedSetting, SettingsPanel } from './SettingsPanel';
+import { DEFAULT_FIGURE_WIDTH, normalizeFigureWidth } from '@/core/services/renderer/figureContract';
 import {
   appendGalleryImages,
   captionFromContent,
@@ -130,6 +133,7 @@ export function GalleryNode(props: ReactNodeViewProps<HTMLDivElement>) {
   const siteId = extension.options.siteId as string | undefined;
   const images = useMemo(() => normalizeGalleryImages(node.attrs.images), [node.attrs.images]);
   const caption = typeof node.attrs.caption === 'string' ? node.attrs.caption : '';
+  const width = normalizeFigureWidth(node.attrs.width);
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -331,9 +335,21 @@ export function GalleryNode(props: ReactNodeViewProps<HTMLDivElement>) {
           />
         </CardToolbar>
       }
+      settings={
+        <SettingsPanel>
+          <SegmentedSetting
+            label="Width"
+            options={FIGURE_WIDTH_OPTIONS.map((option) => ({ ...option }))}
+            value={width}
+            onChange={(value) => updateAttributes({ width: normalizeFigureWidth(value) })}
+          />
+        </SettingsPanel>
+      }
     >
       <NodeViewWrapper
-        className={`gallery-card${dragOver ? ' gallery-card--drag-over' : ''}`}
+        className={`gallery-card card-gallery${
+          width === DEFAULT_FIGURE_WIDTH ? '' : ` card-gallery--${width}`
+        }${dragOver ? ' gallery-card--drag-over' : ''}`}
         data-gallery=""
         contentEditable={false}
         onPaste={handlePaste}
@@ -484,6 +500,9 @@ export const Gallery = Node.create<GalleryOptions>({
       fence: {
         default: 3,
       },
+      width: {
+        default: DEFAULT_FIGURE_WIDTH,
+      },
     };
   },
 
@@ -512,6 +531,7 @@ export const Gallery = Node.create<GalleryOptions>({
       images: imagesFromContent(content),
       caption: captionFromContent(content),
       fence: parsed.fence,
+      width: normalizeFigureWidth(parsed.attrs.width),
     });
   },
 

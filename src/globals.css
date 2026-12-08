@@ -495,6 +495,16 @@
   .gallery-card__error {
     @apply rounded border border-destructive/40 bg-destructive/10 px-2 py-1 text-xs text-destructive;
   }
+
+  /* sparktype-gallery-width: begin */
+  .card-gallery--wide {
+    @apply -mx-4 md:-mx-10;
+  }
+
+  .card-gallery--full {
+    @apply -mx-4 md:-mx-16;
+  }
+  /* sparktype-gallery-width: end */
 }
 
 /* callout card */

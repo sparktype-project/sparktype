@@ -128,6 +128,23 @@ describe('gallery card markdown', () => {
     expect(createEditor(source).getMarkdown()).toBe(source);
   });
 
+  test('round-trips a wide gallery and keeps a regular gallery unwrapped', () => {
+    const wide = ':::gallery{width="wide"}\n![One](assets/originals/one.jpg)\n:::';
+    const regular = ':::gallery\n![One](assets/originals/one.jpg)\n:::';
+
+    expect(createEditor(wide).getMarkdown()).toBe(wide);
+    expect(createEditor(regular).getMarkdown()).toBe(regular);
+  });
+
+  test('normalizes an unknown gallery width to regular', () => {
+    const editor = createEditor(
+      ':::gallery{width="bogus"}\n![One](assets/originals/one.jpg)\n:::',
+    );
+
+    expect(blocks(editor)[0]?.attrs?.width).toBe('regular');
+    expect(editor.getMarkdown()).toBe(':::gallery\n![One](assets/originals/one.jpg)\n:::');
+  });
+
   test('an empty gallery serializes to an empty string', () => {
     const editor = createEditor();
     editor.commands.setContent({
