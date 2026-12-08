@@ -17,6 +17,8 @@ export interface SiteSlice {
   loadingSites: Set<string>;
   getSiteById: (siteId: string) => LocalSiteData | undefined;
   loadSite: (siteId: string) => Promise<void>;
+  /** Reloads the stored site's data into the store entry, replacing what storage owns. */
+  refreshSiteFromStorage: (siteId: string) => Promise<void>;
   addSite: (siteData: LocalSiteData) => Promise<void>;
   updateManifest: (siteId: string, manifest: Manifest) => Promise<void>;
   deleteSiteAndState: (siteId: string) => Promise<void>;
@@ -157,6 +159,34 @@ export const createSiteSlice: StateCreator<SiteSlice, [], [], SiteSlice> = (set,
   },
   
   // --- This action is now safe to use because loadSite is no longer destructive ---
+  refreshSiteFromStorage: async (siteId) => {
+    // Nothing to refresh into: a site the store has never opened stays unloaded.
+    if (!get().getSiteById(siteId)) return;
+
+    const manifest = await localSiteFs.getManifestById(siteId);
+    if (!manifest) return;
+
+    const [contentFiles, layoutFiles, themeFiles, secrets] = await Promise.all([
+      localSiteFs.getSiteContentFiles(siteId),
+      localSiteFs.getSiteLayoutFiles(siteId),
+      localSiteFs.getSiteThemeFiles(siteId),
+      loadSiteSecretsFromDb(siteId),
+    ]);
+
+    set(produce((draft: SiteSlice) => {
+      const site = draft.sites.find(entry => entry.siteId === siteId);
+      if (!site) return;
+      // Replace what storage owns rather than merging: a file a pull removed must disappear
+      // here too, or the next save would write the stale copy back over it. Fields storage
+      // does not refresh for a pull (data files, other in-memory state) are left untouched.
+      site.manifest = manifest;
+      site.contentFiles = contentFiles;
+      site.layoutFiles = layoutFiles;
+      site.themeFiles = themeFiles;
+      site.secrets = secrets;
+    }));
+  },
+
   updateManifest: async (siteId, newManifest) => {
     await localSiteFs.saveManifest(siteId, newManifest);
     ensureStoragePersistence();

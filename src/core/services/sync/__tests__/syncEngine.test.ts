@@ -34,6 +34,7 @@ import { MAX_FILE_BYTES, siteToSourceTree, sourceTreeToSite } from '@/core/servi
 import { servicesSyncState, type ServicesSyncState } from '@/core/services/sync/syncState';
 import { useServicesSyncStore } from '@/core/services/sync/servicesSyncStore';
 import { gitSyncService } from '@/core/services/publishing/gitSync.service';
+import { useAppStore } from '@/core/state/useAppStore';
 import { createFakeServiceClient, type FakeServiceClient } from './fakeServiceClient';
 import { createSyncEngine, withSiteSyncLock, type EditorHooks, type SyncEngine } from '../syncEngine';
 import { notifySiteOpened, registerSyncEngine } from '../engineRegistry';
@@ -616,6 +617,53 @@ describe('sync engine', () => {
     const state = await storedState('quiet-pull');
     expect(state).toMatchObject({ lastSyncedRevision: 2, pending: false, status: 'synced' });
     expect(storedStatus('quiet-pull')).toBe('synced');
+  });
+
+  test('a pull refreshes the app store so a later save from the editor keeps the remote paragraph', async () => {
+    const siteId = 'store-refresh';
+    const hooks: EditorHooks = {
+      getOpenDirtyPath: () => null,
+      reloadOpenPath: () => {},
+      refreshSite: (id) => useAppStore.getState().refreshSiteFromStorage(id),
+    };
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, lineSite(siteId), { hooks });
+    await useAppStore.getState().loadSite(siteId);
+    await flush();
+
+    await pushDevice(fake, remoteSiteId, 1, {
+      'content/about.md': 'alpha\nbeta\ngamma\nA WROTE THIS PARAGRAPH',
+    });
+    await engine.syncNow(siteId);
+    await flushUntil(
+      async () =>
+        (await localContent(siteId, 'content/about.md'))?.includes('A WROTE THIS PARAGRAPH') ??
+        false,
+      'pull applied',
+    );
+
+    // The editor opens About from the store after the pull; it must see the pulled paragraph.
+    const opened = useAppStore
+      .getState()
+      .getSiteById(siteId)!
+      .contentFiles!.find((file) => file.path === 'content/about.md')!;
+    expect(opened.content).toContain('A WROTE THIS PARAGRAPH');
+
+    // A typo fix autosaves the file the editor opened, from the store copy.
+    await useAppStore
+      .getState()
+      .updateContentFileOnly(
+        siteId,
+        { ...opened, content: opened.content.replace('alpha', 'ALPHA') },
+        true,
+      );
+    await engine.syncNow(siteId);
+    await flushUntil(() => storedStatus(siteId) === 'synced', 'save pushed');
+
+    const latest = fake.revisionCount(remoteSiteId);
+    expect(await readRemoteFile(fake, remoteSiteId, latest, 'content/about.md')).toContain(
+      'A WROTE THIS PARAGRAPH',
+    );
+    expect(await readRemoteFile(fake, remoteSiteId, latest, 'content/about.md')).toContain('ALPHA');
   });
 
   test('a change made while a push is in flight causes a second push', async () => {

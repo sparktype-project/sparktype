@@ -37,7 +37,12 @@ export interface EditorHooks {
   /** The content path open with unsaved edits, if any. */
   getOpenDirtyPath(siteId: string): string | null;
   /** Called after a pulled tree was applied, for a path the editor may have open. */
-  reloadOpenPath(siteId: string, path: string): void;
+  reloadOpenPath(siteId: string, path: string): boolean | void;
+  /**
+   * Called after a pulled tree was applied: reload the store entry from storage so an editor
+   * save made from the in-memory copy cannot write stale data back over the pull.
+   */
+  refreshSite?(siteId: string): Promise<void> | void;
 }
 
 export interface SyncEngine {
@@ -360,6 +365,9 @@ class SyncEngineInstance implements SyncEngine {
       }
 
       await applySnapshotToLocal(pulled.files);
+      // The store may hold this site already (open from a stale tab). Reload it before anything
+      // else reads it, so a later save writes what the pull brought in.
+      await this.hooks.refreshSite?.(siteId);
 
       // Adopt the built tree the pulled revision carries so a later push can carry it forward.
       // The public hash lets the first cycle skip a rebuild the revision already matches.
@@ -720,6 +728,7 @@ class SyncEngineInstance implements SyncEngine {
     if (!sameIndex(applied.index, context.local.index)) {
       try {
         await applySnapshotToLocal(applied.files, context.site);
+        await this.hooks.refreshSite?.(siteId);
       } catch (error) {
         await this.applyFailure(siteId, state, error);
         return 'stop';
