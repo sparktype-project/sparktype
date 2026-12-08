@@ -176,6 +176,48 @@ describe('paletteCss', () => {
     expect(css).toContain('--sparktype-border:#b6d4f5');
   });
 
+  it('accepts a var() value', () => {
+    const css = paletteCss([
+      { name: 'brand', label: 'Brand', bg: 'var(--color-primary)', fg: '#ffffff', border: 'var(--color-border)' },
+    ]);
+
+    expect(css).toContain('.sparktype-color--brand{');
+    expect(css).toContain('--sparktype-bg:var(--color-primary)');
+    expect(css).toContain('--sparktype-border:var(--color-border)');
+  });
+
+  it('accepts a color-mix() value built from safe tokens', () => {
+    const css = paletteCss([
+      {
+        name: 'accent',
+        label: 'Accent',
+        bg: 'color-mix(in srgb, var(--color-primary, #0d6efd) 12%, #ffffff)',
+        fg: 'color-mix(in srgb, var(--color-primary, #0d6efd) 80%, #000000)',
+        border: 'color-mix(in srgb, var(--color-primary, #0d6efd) 40%, #ffffff)',
+      },
+    ]);
+
+    expect(css).toContain('.sparktype-color--accent{');
+    expect(css).toContain('color-mix(in srgb, var(--color-primary, #0d6efd) 12%, #ffffff)');
+  });
+
+  it.each([';', '{', '}', '<', '>', '"', "'", '\\'])(
+    'omits a value containing the unsafe character %s',
+    (character) => {
+      const css = paletteCss([
+        {
+          name: 'brand',
+          label: 'Brand',
+          bg: `#336699${character}`,
+          fg: '#ffffff',
+          border: '#2d5a87',
+        },
+      ]);
+
+      expect(css).toBe('');
+    },
+  );
+
   it('omits an entry whose value cannot safely be written to CSS', () => {
     const css = paletteCss([
       { name: 'brand', label: 'Brand', bg: 'red;}</style>', fg: '#ffffff', border: '#2d5a87' },

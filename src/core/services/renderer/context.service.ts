@@ -20,6 +20,7 @@ import { type RenderOptions } from './render.types';
 import { getRelativePath } from '@/core/services/relativePaths.service';
 import { getTagsByIds } from '@/core/services/tags.service';
 import { getJsonAsset } from '@/core/services/config/configHelpers.service';
+import { mergePalette } from '@/core/services/palette.service';
 import { getSiteOrigin } from '@/core/services/siteOrigin.service';
 import { buildJsonLd } from '@/core/services/seo/jsonLd';
 import { resolveCanonicalUrl, resolveNoindex, resolveOgType, resolveSocialImage, resolveTwitterCard } from './headMeta';
@@ -227,7 +228,12 @@ export async function assembleBaseContext(
             jsonLd: new Handlebars.SafeString(jsonLd ?? ''),
             hasFeed: !options.isExport || siteOrigin !== null,
             baseUrl: options.relativeAssetPath ?? '/',
-            styleOverrides: new Handlebars.SafeString(generateStyleOverrides(manifest.theme.config)),
+            styleOverrides: new Handlebars.SafeString(
+                generateStyleOverrides(
+                    manifest.theme.config,
+                    mergePalette(themeManifest?.palette, manifest.theme.palette),
+                ),
+            ),
         },
     };
 }

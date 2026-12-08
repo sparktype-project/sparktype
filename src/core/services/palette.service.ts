@@ -134,14 +134,30 @@ export function makeCustomColor(name: string, label: string, bg: string): Palett
   };
 }
 
+/** Characters a palette value may use: colour syntax and `var()`/`color-mix()`. */
+const CSS_VALUE_CHARSET_PATTERN = /^[A-Za-z0-9 #%,.\-()]+$/;
+const VAR_VALUE_PATTERN = /^var\(--[a-z0-9-]+\)$/i;
+
+/**
+ * True when a value can safely be written as a CSS custom property value.
+ * Accepts hex colours and the two expression forms the built-in palette uses:
+ * `var(--name)` and `color-mix(...)`, as long as both are built only from
+ * letters, digits, spaces, `#`, `%`, `,`, `.`, `-`, `(` and `)`. Anything with
+ * `;`, `{`, `}`, `<`, `>`, quotes or a backslash is rejected, so a value from
+ * the site can never break out of the style block.
+ */
 function isCssColor(value: string): boolean {
-  return HEX_COLOR_PATTERN.test(value);
+  if (HEX_COLOR_PATTERN.test(value)) return true;
+  if (!CSS_VALUE_CHARSET_PATTERN.test(value)) return false;
+  if (VAR_VALUE_PATTERN.test(value)) return true;
+
+  return value.toLowerCase().startsWith('color-mix(') && value.endsWith(')');
 }
 
 /**
  * Emit one generic colour rule per palette entry. Entries whose name is not a
- * slug or whose values are not hex colours are skipped, so a value from the
- * site can never break out of the style block.
+ * slug or whose values are not a safe colour value are skipped, so a value
+ * from the site can never break out of the style block.
  */
 export function paletteCss(palette: PaletteColor[]): string {
   return palette
