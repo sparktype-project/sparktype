@@ -198,21 +198,28 @@ function mergeKeyedArray(
   const localOrder = orderOf(local, key, survivors);
   const remoteOrder = orderOf(remote, key, survivors);
 
-  if (
-    !sameOrder(baseOrder, localOrder) &&
-    !sameOrder(baseOrder, remoteOrder) &&
-    !sameOrder(localOrder, remoteOrder)
-  ) {
+  const localMoved = !sameOrder(baseOrder, localOrder);
+  const remoteMoved = !sameOrder(baseOrder, remoteOrder);
+
+  if (localMoved && remoteMoved && !sameOrder(localOrder, remoteOrder)) {
     conflicts.push(path);
   }
+
+  // A reorder made on one side wins over an unchanged order on the other (the other side may
+  // only have added or edited elements); local wins when both moved and conflict was reported.
+  const survivorOrder = localMoved ? localOrder : remoteMoved ? remoteOrder : baseOrder;
+  const queue = [...survivorOrder];
 
   const result: unknown[] = [];
   const added = new Set<string>();
 
+  // Walk the base positions: a position held by a surviving element takes the next element of the
+  // winning order, any other kept element stays where the base had it.
   for (const elementKey of baseIndex.keys()) {
     if (!merged.has(elementKey)) continue;
-    result.push(merged.get(elementKey));
-    added.add(elementKey);
+    const placed = survivors.has(elementKey) ? (queue.shift() as string) : elementKey;
+    result.push(merged.get(placed));
+    added.add(placed);
   }
 
   // Additions keep their own side's order: local first, then remote.

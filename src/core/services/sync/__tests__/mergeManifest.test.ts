@@ -204,7 +204,33 @@ describe('mergeManifest', () => {
       const result = mergeManifest(base, local, remote);
 
       expect(result.conflicts).toEqual(['structure']);
-      expect(result.manifest).toEqual({ structure: [a, b, c] });
+      // A conflict keeps the local value, here the local order.
+      expect(result.manifest).toEqual({ structure: [b, a, c] });
+    });
+
+    it('keeps a reorder made on one side when the other side only adds a page', () => {
+      const a = structurePage('content/a.md', 'A');
+      const b = structurePage('content/b.md', 'B');
+      const c = structurePage('content/c.md', 'C');
+      const d = structurePage('content/d.md', 'D');
+      const base = { structure: [a, b, c] };
+
+      const localReorders = mergeManifest(base, { structure: [c, a, b] }, { structure: [a, b, c, d] });
+      expect(localReorders).toEqual({ manifest: { structure: [c, a, b, d] }, conflicts: [] });
+
+      const remoteReorders = mergeManifest(base, { structure: [a, b, c, d] }, { structure: [c, a, b] });
+      expect(remoteReorders).toEqual({ manifest: { structure: [c, a, b, d] }, conflicts: [] });
+    });
+
+    it('keeps a reorder made on one side when the other side deletes a page', () => {
+      const a = structurePage('content/a.md', 'A');
+      const b = structurePage('content/b.md', 'B');
+      const c = structurePage('content/c.md', 'C');
+      const base = { structure: [a, b, c] };
+
+      const result = mergeManifest(base, { structure: [c, b, a] }, { structure: [a, c] });
+
+      expect(result).toEqual({ manifest: { structure: [c, a] }, conflicts: [] });
     });
 
     it('merges children added under the same parent on both sides', () => {
