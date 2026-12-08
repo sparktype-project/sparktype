@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -78,5 +78,23 @@ describe('ServicesSyncIndicator', () => {
     renderIndicator('signed-out');
     await user.click(screen.getByRole('button', { name: /Signed out/ }));
     expect(screen.getByText('Sign in')).toBeInTheDocument();
+  });
+
+  test('keeps the conflict dialog open while a cycle flips the status', async () => {
+    const user = userEvent.setup();
+
+    renderIndicator('conflict');
+    await user.click(screen.getByRole('button', { name: /Conflict/ }));
+    expect(screen.getByText('Resolve conflicts')).toBeInTheDocument();
+
+    act(() => {
+      useServicesSyncStore.getState().setStatus('site-a', { status: 'syncing' });
+    });
+    expect(screen.getByText('Resolve conflicts')).toBeInTheDocument();
+
+    act(() => {
+      useServicesSyncStore.getState().setStatus('site-a', { status: 'conflict' });
+    });
+    expect(screen.getByText('Resolve conflicts')).toBeInTheDocument();
   });
 });

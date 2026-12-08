@@ -164,6 +164,15 @@ export function useFileContent(siteId: string, filePath: string, isNewFileMode: 
     onContentModified();
   }, [isNewFileMode, onContentModified]);
 
+  /**
+   * Replaces the frontmatter wholesale rather than merging a partial update. Callers that hold
+   * the complete stored object (the sync reload) use this so deleted keys stay deleted. It does
+   * not mark the page as modified.
+   */
+  const replaceFrontmatter = useCallback((next: PageFrontmatter) => {
+    setFrontmatter(next);
+  }, []);
+
   // Store pending slug changes (for existing files, only applied on save)
   const [pendingSlug, setPendingSlug] = useState<string | null>(null);
 
@@ -246,6 +255,7 @@ export function useFileContent(siteId: string, filePath: string, isNewFileMode: 
     slug, 
     setSlug, 
     handleFrontmatterChange, 
+    replaceFrontmatter,
     onContentModified,
     applyPendingSlugChange,
     hasPendingSlugChange: !!pendingSlug

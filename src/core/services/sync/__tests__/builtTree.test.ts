@@ -171,6 +171,58 @@ describe('buildPublicTree', () => {
     }
   });
 
+  test('strips auth, image provider configuration and secrets from every built file', async () => {
+    const site = createSite([page('content/home.md', 'Home', { homepage: true }, 'Home body')]);
+    site.manifest.auth = {
+      publicKey: 'AUTH-PUBLIC-KEY-MARKER',
+      credentialId: 'AUTH-CREDENTIAL-MARKER',
+      requiresAuth: true,
+      registeredAt: '2026-12-01T00:00:00Z',
+    };
+    site.manifest.settings = {
+      imageService: 'cloudinary',
+      imageProviders: {
+        cloudinary: {
+          cloudName: 'PROVIDER-CLOUD-MARKER',
+          apiKey: 'PROVIDER-KEY-MARKER',
+        },
+      },
+    };
+    site.secrets = {
+      publishing: { netlify: { apiToken: 'SECRET-TOKEN-MARKER' } },
+    } as never;
+
+    const first = await buildPublicTree(site);
+    const markers = [
+      'AUTH-PUBLIC-KEY-MARKER',
+      'AUTH-CREDENTIAL-MARKER',
+      'PROVIDER-CLOUD-MARKER',
+      'PROVIDER-KEY-MARKER',
+      'SECRET-TOKEN-MARKER',
+    ];
+
+    for (const [path, bytes] of first.snapshot.files) {
+      const text = decoder.decode(bytes);
+      for (const marker of markers) {
+        expect(text, `${path} contains ${marker}`).not.toContain(marker);
+      }
+    }
+
+    const manifest = JSON.parse(bodyOf(first.snapshot.files, '_site/manifest.json'));
+    expect(manifest.title).toBe('Built Tree Site');
+    expect(manifest.structure).toEqual(site.manifest.structure);
+    expect(manifest.auth).toBeUndefined();
+    expect(manifest.settings?.imageProviders).toBeUndefined();
+    expect(manifest.settings?.imageService).toBe('cloudinary');
+
+    const media = JSON.parse(bodyOf(first.snapshot.files, '_site/data/media.json'));
+    expect(media.providerId).toBe('cloudinary');
+    expect(media.providers).toBeUndefined();
+
+    const second = await buildPublicTree(site);
+    expect(second.treeHash).toBe(first.treeHash);
+  });
+
   test('treeHash is stable for the same input and changes when a file changes', async () => {
     const site = createSite([page('content/home.md', 'Home', { homepage: true }, 'First body')]);
 

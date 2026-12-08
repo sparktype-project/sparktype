@@ -41,6 +41,7 @@ import { getContentFileRaw } from '@/core/services/localFileSystem.service';
 import { parseMarkdownString } from '@/core/libraries/markdownParser';
 import { generateContentHash } from '@/core/libraries/utils';
 import { registerEditorBridge, type EditorBridge } from '@/features/sync/editorSyncBridge';
+import { useServicesSyncStore } from '@/core/services/sync/servicesSyncStore';
 
 /**
  * A loading skeleton specifically for the main editor content area.
@@ -68,9 +69,12 @@ function EditContentPageInternal() {
   const siteStructure = useMemo(() => site?.manifest.structure || [], [site?.manifest.structure]);
   const allContentFiles = useMemo(() => site?.contentFiles || [], [site?.contentFiles]);
   const siteCollections = useMemo(() => site?.manifest.collections || [], [site?.manifest.collections]);
+  const updateAvailablePaths = useServicesSyncStore(
+    useCallback((state) => state.statuses[siteId]?.updateAvailable, [siteId]),
+  );
 
   const { isNewFileMode, filePath, collectionContext } = usePageIdentifier({ siteStructure, allContentFiles, siteData: site || null });
-  const { status, frontmatter, slug, setSlug, handleFrontmatterChange, onContentModified, applyPendingSlugChange } = useFileContent(siteId, filePath, isNewFileMode, collectionContext);
+  const { status, frontmatter, slug, setSlug, handleFrontmatterChange, replaceFrontmatter, onContentModified, applyPendingSlugChange } = useFileContent(siteId, filePath, isNewFileMode, collectionContext);
   const editorRef = useRef<TipTapEditorRef>(null);
   const initializedEditorSignatureRef = useRef<string | null>(null);
   // Session key of the most recent user edit; initialisation must not overwrite it.
@@ -96,13 +100,36 @@ function EditContentPageInternal() {
   dirtyPathRef.current = !isNewFileMode && filePath && hasUnsavedChanges ? filePath : null;
   const openFilePathRef = useRef(filePath);
   openFilePathRef.current = filePath;
+  // A live read of the dirty flag: the storage read below is asynchronous, and the person may
+  // start typing (or a queued autosave may land) between the engine's check and the replacement.
+  const hasUnsavedChangesRef = useRef(hasUnsavedChanges);
+  hasUnsavedChangesRef.current = hasUnsavedChanges;
 
-  const reloadOpenPageFromStorage = useCallback(async (path: string) => {
-    if (isNewFileMode) return;
+  /**
+   * The open page is dirty when it has unsaved edits. New pages have no storage path yet, so
+   * they are never reloaded.
+   */
+  const openPageIsDirty = useCallback(
+    (path: string) =>
+      openFilePathRef.current === path &&
+      (dirtyPathRef.current === path || hasUnsavedChangesRef.current),
+    [],
+  );
+
+  /**
+   * Re-reads a page from storage into the open editor. Returns `false` when the page is dirty
+   * (before or during the read) or the read fails, so the caller knows its text was kept.
+   */
+  const reloadOpenPageFromStorage = useCallback(async (path: string): Promise<boolean> => {
+    if (isNewFileMode || openFilePathRef.current !== path) return false;
+    if (openPageIsDirty(path)) return false;
 
     try {
       const raw = await getContentFileRaw(siteId, path);
-      if (raw === null) return;
+      if (raw === null) return false;
+
+      // Text arrives while the storage read is in flight; the person's own words win.
+      if (openPageIsDirty(path)) return false;
 
       const parsed = parseMarkdownString(raw);
 
@@ -122,7 +149,9 @@ function EditContentPageInternal() {
         ),
       }));
 
-      handleFrontmatterChange(parsed.frontmatter);
+      // Replace the frontmatter wholesale: merging would keep keys the remote deleted and would
+      // make the saved hash describe a different object than the editor now holds.
+      replaceFrontmatter(parsed.frontmatter);
       editorRef.current?.initializeWithContent(normalizeEditorContentForLoad(parsed.content));
 
       // Treat the pulled page as saved rather than as a fresh edit. The hash uses the editor's
@@ -134,13 +163,16 @@ function EditContentPageInternal() {
       setSaveState('saved');
       setHasUnsavedChanges(false);
       setHasUnsavedChangesSinceManualSave(false);
+      return true;
     } catch {
       // Keep the current text; a later sync cycle can try the reload again.
+      return false;
     }
   }, [
     siteId,
     isNewFileMode,
-    handleFrontmatterChange,
+    openPageIsDirty,
+    replaceFrontmatter,
     setContentHash,
     setLastSavedHash,
     setSaveState,
@@ -152,15 +184,17 @@ function EditContentPageInternal() {
     const bridge: EditorBridge = {
       getOpenDirtyPath: (id) => (id === siteId ? dirtyPathRef.current : null),
       reloadOpenPath: (id, path) => {
-        if (id === siteId && path === openFilePathRef.current) {
-          void reloadOpenPageFromStorage(path);
-        }
+        if (id !== siteId || path !== openFilePathRef.current) return;
+        if (isNewFileMode || openPageIsDirty(path)) return false;
+
+        void reloadOpenPageFromStorage(path);
+        return true;
       },
     };
 
     registerEditorBridge(bridge);
     return () => registerEditorBridge(null);
-  }, [siteId, reloadOpenPageFromStorage]);
+  }, [siteId, isNewFileMode, openPageIsDirty, reloadOpenPageFromStorage]);
 
   const initialSavedContent = useMemo(() => {
     if (isNewFileMode) {
@@ -322,6 +356,8 @@ function EditContentPageInternal() {
 
   // --- 3. Determine Page State for Rendering ---
   const isSiteEmpty = siteId && siteStructure.length === 0 && (site?.manifest.collections ?? []).length === 0 && !isNewFileMode;
+  const hasUpdateForOpenPage =
+    !isNewFileMode && Boolean(filePath) && (updateAvailablePaths?.includes(filePath) ?? false);
 
   const pageTitle = status === 'ready' && frontmatter?.title
     ? `Editing: ${frontmatter.title} | ${site?.manifest.title || 'Sparktype'}`
@@ -361,6 +397,14 @@ function EditContentPageInternal() {
             }
             return (
               <div className='container mx-auto flex flex-col max-w-[900px] p-4 md:p-6'>
+                {hasUpdateForOpenPage && (
+                  <div
+                    role="status"
+                    className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+                  >
+                    This page changed on another device. Saving merges your edits with it.
+                  </div>
+                )}
                 <div className="">
                   {/* Context Indicator */}
                   <div className="mb-4">

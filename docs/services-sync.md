@@ -35,6 +35,13 @@ already excluded and are never made public by sync.
 - A built tree the service rejects as too large is dropped once; the previous tree is carried and
   the status reports that the built site was not updated.
 
+Before the tree is mapped, sync strips device-local fields the builder copies into the bundle:
+`manifest.auth` and `manifest.settings.imageProviders` are deleted from the built
+`_site/manifest.json`, and the `providers` block is deleted from the built `_site/data/media.json`
+(its provider id, `imageService` and per-image entries stay). The existing Netlify and GitHub
+publish flows still upload the unsanitised `manifest.json` the builder produces; that is
+pre-existing behaviour outside this branch and is unchanged here.
+
 ## Status
 
 The site header and the Sync settings page show one of:
@@ -61,7 +68,9 @@ Merging is three-way, per file, against the last synced revision:
 - Deleted on one side and unchanged on the other deletes the file.
 - Changed versus deleted is a conflict.
 - Markdown changed on both sides is merged line by line.
-- `manifest.json` is merged by key; arrays and scalars are whole values.
+- `manifest.json` is merged by key. Arrays of objects with a stable key (`structure` and its
+  `children` by `path`, `collectionItems` by `path`, `collections`, `tags`, `tagGroups`, `layouts`
+  and `themes` by `id`) merge element by element; other arrays and scalars are whole values.
 
 A content conflict opens the conflict dialog with keep-local or accept-remote per file. Nothing is
 pushed until every file has a choice. A page open with unsaved edits that also changed remotely
@@ -114,6 +123,12 @@ It needs no cookies: the bearer token path is used. Never commit the token, the 
 ## Known limitations
 
 - Custom blocks and custom theme bundles do not sync yet (above).
+- Every cycle that has work hashes the site's images to see whether the public site changed. The
+  engine skips a cycle with nothing to do, but a large image library still costs a hash pass
+  each time something needs syncing.
+- Conflicts are per file. A `manifest.json` conflict is offered only when the same key changed
+  differently on both devices (or was deleted on one side and changed on the other); edits to
+  different keys merge without asking.
 - Secrets stay on the device that entered them; a second device must enter its own keys.
 - One account, many devices. Sharing a site between people needs sharing in the service first.
 - No real-time collaboration: sync after a debounce, on site open, and on window focus.

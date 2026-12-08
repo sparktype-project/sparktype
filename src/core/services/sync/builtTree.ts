@@ -21,6 +21,78 @@ import type { SourceSnapshot, TreeFiles, TreeIndex } from './types';
 
 const encoder = new TextEncoder();
 
+const BUILT_MANIFEST_PATH = '_site/manifest.json';
+const BUILT_MEDIA_PATH = '_site/data/media.json';
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseBuiltJson(value: unknown, path: string): Record<string, unknown> {
+  if (typeof value !== 'string') {
+    throw new Error(`The built ${path} is not JSON text`);
+  }
+
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new Error(`The built ${path} is not valid JSON`);
+  }
+
+  if (!isPlainObject(parsed)) {
+    throw new Error(`The built ${path} is not a JSON object`);
+  }
+
+  return parsed;
+}
+
+/**
+ * Removes device-local fields the builder copied verbatim from the manifest.
+ *
+ * `manifest.auth` (WebAuthn credentials) and `manifest.settings.imageProviders` (provider
+ * configuration such as the Cloudinary cloud name and API key) are device-local: the source
+ * mapper strips them before they ever reach the service, so the built tree must not publish
+ * them either. The builder itself is shared with the existing publish flows and is left alone.
+ */
+function sanitiseBuiltManifest(value: unknown): string {
+  const manifest = parseBuiltJson(value, BUILT_MANIFEST_PATH);
+  delete manifest.auth;
+
+  if (isPlainObject(manifest.settings)) {
+    const settings = { ...manifest.settings };
+    delete settings.imageProviders;
+
+    if (Object.keys(settings).length > 0) {
+      manifest.settings = settings;
+    } else {
+      delete manifest.settings;
+    }
+  }
+
+  return JSON.stringify(manifest, null, 2);
+}
+
+/**
+ * Removes the provider configuration block from the built media index.
+ *
+ * The index keeps `version`, `imageService`, `providerId`, `images` and `videos`: the provider
+ * *id* is enough to read the index, while `providers` carries the provider configuration values
+ * (and can carry secrets such as an API key) that must not be published.
+ */
+function sanitiseBuiltMedia(value: unknown): string {
+  const media = parseBuiltJson(value, BUILT_MEDIA_PATH);
+  delete media.providers;
+  return JSON.stringify(media, null, 2);
+}
+
+function sanitiseBundleValue(path: string, value: unknown): string | Blob {
+  if (path === BUILT_MANIFEST_PATH) return sanitiseBuiltManifest(value);
+  if (path === BUILT_MEDIA_PATH) return sanitiseBuiltMedia(value);
+  return value as string | Blob;
+}
+
 /** SHA-256 over the sorted `path:hash:size` lines of an index; identical indexes hash the same. */
 export async function treeIndexHash(index: TreeIndex): Promise<string> {
   const lines = Object.keys(index)
@@ -47,7 +119,7 @@ export async function buildPublicTree(site: LocalSiteData): Promise<{
   const index: TreeIndex = {};
   const skipped: SkippedFile[] = [];
 
-  for (const [bundlePath, value] of Object.entries(bundle)) {
+  for (const [bundlePath, rawValue] of Object.entries(bundle)) {
     const path = normalizeTreePath(bundlePath);
 
     if (!path) {
@@ -55,6 +127,7 @@ export async function buildPublicTree(site: LocalSiteData): Promise<{
       continue;
     }
 
+    const value = sanitiseBundleValue(path, rawValue);
     let data: Uint8Array;
 
     if (typeof value === 'string') {
