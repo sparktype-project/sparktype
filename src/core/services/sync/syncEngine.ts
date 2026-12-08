@@ -60,6 +60,8 @@ const DEFAULT_DEBOUNCE_MS = 5000;
 const DEFAULT_BACKOFF_START_MS = 30_000;
 const DEFAULT_BACKOFF_MAX_MS = 600_000;
 const MAX_STALE_ATTEMPTS = 5;
+/** A focus event no more often than this per site; `online` and app start always run. */
+const FOCUS_THROTTLE_MS = 15_000;
 
 const MANIFEST_PATH = 'manifest.json';
 const CONTENT_PREFIX = 'content/';
@@ -99,7 +101,9 @@ interface MergeContext {
   remote: RemoteSite;
   /** `state.baseIndex` before this cycle, the three-way merge base. */
   previousBase: TreeIndex;
-  /** Change-bus generation when the cycle started. */
+  /** `state.lastSyncedRevision` before this cycle. */
+  priorSyncedRevision: number | null;
+  /** Change-bus generation the merge was built from. */
   generation: number;
 }
 
@@ -107,6 +111,8 @@ interface ConflictContext extends MergeContext {
   /** The merge with every non-conflicting path resolved; conflicted paths are absent. */
   partial: SourceSnapshot;
   conflicts: string[];
+  /** Choices already given for this conflict, kept across attempts while the user resolves. */
+  choices?: Record<string, 'keep-local' | 'accept-remote'>;
 }
 
 type StatusPatch = { status: SyncStatus } & Partial<{
@@ -237,6 +243,7 @@ class SyncEngineInstance implements SyncEngine {
   private readonly debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly backoffTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly backoffAttempts = new Map<string, number>();
+  private readonly lastFocusSync = new Map<string, number>();
   private readonly conflictContexts = new Map<string, ConflictContext>();
 
   private stopSubscriptions: (() => void) | null = null;
@@ -262,6 +269,10 @@ class SyncEngineInstance implements SyncEngine {
 
   async connect(siteId: string): Promise<void> {
     await withSiteSyncLock(siteId, async () => {
+      if (await servicesSyncState.get(siteId)) {
+        throw new Error('Site is already connected');
+      }
+
       const { site, snapshot, skipped } = await loadLocalSnapshot(siteId);
       const name = site.manifest.title?.trim() || siteId;
       const remote = await this.client.createSite(name);
@@ -351,18 +362,21 @@ class SyncEngineInstance implements SyncEngine {
     const unsubscribe = onSiteChange((siteId) => {
       void this.onLocalChange(siteId);
     });
-    const onWake = () => {
-      void this.resume();
+    const onFocus = () => {
+      void this.resume('focus');
+    };
+    const onOnline = () => {
+      void this.resume('online');
     };
 
-    window.addEventListener('focus', onWake);
-    window.addEventListener('online', onWake);
-    void this.resume();
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('online', onOnline);
+    void this.resume('start');
 
     const stop = () => {
       unsubscribe();
-      window.removeEventListener('focus', onWake);
-      window.removeEventListener('online', onWake);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onOnline);
       this.clearAllTimers();
       this.stopSubscriptions = null;
     };
@@ -388,18 +402,63 @@ class SyncEngineInstance implements SyncEngine {
         return;
       }
 
-      for (const path of context.conflicts) {
-        const choice = choices[path];
-        if (choice !== 'keep-local' && choice !== 'accept-remote') {
-          throw new Error(`Missing a choice for the conflict at ${path}`);
-        }
+      const state = await servicesSyncState.get(siteId);
+      if (!state) {
+        this.conflictContexts.delete(siteId);
+        return;
       }
 
-      const index: TreeIndex = { ...context.partial.index };
-      const files = new Map(context.partial.files);
+      // The user may have kept editing while the dialog was open, so merge the current local
+      // snapshot afresh instead of trusting the one captured when the conflict was found. If a
+      // save lands while the merge is being built, rebuild from the newer snapshot.
+      let fresh: Awaited<ReturnType<typeof loadLocalSnapshot>>;
+      let merged: { index: TreeIndex; files: TreeFiles; conflicts: MergeConflict[] };
+      let generation = this.generationOf(siteId);
 
-      for (const path of context.conflicts) {
-        const source = choices[path] === 'keep-local' ? context.local : context.pulled;
+      for (;;) {
+        try {
+          fresh = await loadLocalSnapshot(siteId);
+          merged = await this.mergeSnapshots(state, fresh.snapshot, context.pulled);
+        } catch (error) {
+          await this.applyFailure(siteId, state, error);
+          return;
+        }
+
+        if (this.generationOf(siteId) === generation) break;
+        generation = this.generationOf(siteId);
+      }
+
+      const storedChoices = { ...(context.choices ?? {}), ...choices };
+      const conflictPaths = merged.conflicts.map((conflict) => conflict.path);
+      const missing = conflictPaths.filter((path) => !storedChoices[path]);
+
+      // Keep the context on the fresh view so a later attempt resolves what the user now has.
+      context.site = fresh.site;
+      context.local = fresh.snapshot;
+      context.partial = { index: merged.index, files: merged.files };
+      context.conflicts = conflictPaths;
+      context.choices = storedChoices;
+      context.generation = generation;
+      context.priorSyncedRevision = state.lastSyncedRevision;
+
+      if (missing.length > 0) {
+        state.status = 'conflict';
+        state.pending = true;
+        state.lastError = null;
+        await servicesSyncState.save(state);
+        this.publishStatus(siteId, {
+          status: 'conflict',
+          conflicts: conflictPaths,
+          updateAvailable: [],
+        });
+        return;
+      }
+
+      const index: TreeIndex = { ...merged.index };
+      const files = new Map(merged.files);
+
+      for (const path of conflictPaths) {
+        const source = storedChoices[path] === 'keep-local' ? fresh.snapshot : context.pulled;
         const entry = entryAt(source.index, path);
         const bytes = source.files.get(path);
 
@@ -412,23 +471,12 @@ class SyncEngineInstance implements SyncEngine {
         }
       }
 
-      const state = await servicesSyncState.get(siteId);
-      if (!state) {
-        this.conflictContexts.delete(siteId);
-        return;
-      }
-
       this.conflictContexts.delete(siteId);
       this.publishStatus(siteId, { status: 'syncing', conflicts: [] });
 
       const resolved: SourceSnapshot = { index, files };
       const result = await this.continueAfterMerge(siteId, state, context, resolved);
-
-      if (result === 'stale') {
-        // The remote moved since the conflict was found. The resolved tree is already local, so a
-        // fresh cycle merges the newer revision against it and keeps the user's choices.
-        await this.runCycleLoop(siteId);
-      }
+      await this.handleCycleResult(siteId, result);
     });
   }
 
@@ -473,6 +521,7 @@ class SyncEngineInstance implements SyncEngine {
     }
 
     const generation = this.generationOf(siteId);
+    const priorSyncedRevision = state.lastSyncedRevision;
     state.status = 'syncing';
     this.publishStatus(siteId, { status: 'syncing' });
 
@@ -529,6 +578,7 @@ class SyncEngineInstance implements SyncEngine {
           pulled,
           remote,
           previousBase,
+          priorSyncedRevision,
           generation,
           partial: merged,
           conflicts: paths,
@@ -553,6 +603,7 @@ class SyncEngineInstance implements SyncEngine {
           pulled,
           remote,
           previousBase,
+          priorSyncedRevision,
           generation,
         },
         merged,
@@ -572,6 +623,7 @@ class SyncEngineInstance implements SyncEngine {
         pulled: local.snapshot,
         remote,
         previousBase,
+        priorSyncedRevision,
         generation,
       },
       local.snapshot,
@@ -596,6 +648,13 @@ class SyncEngineInstance implements SyncEngine {
 
     const applied = keepPath ? keepLocalEntry(merged, context.local, keepPath) : merged;
 
+    // A change arrived while this merge was built (during the network read or a long merge).
+    // Appending it would let `applySnapshotToLocal` overwrite it, so start the cycle again with a
+    // fresh local snapshot instead of applying anything.
+    if (this.generationOf(siteId) !== context.generation) {
+      return 'repeat';
+    }
+
     if (!sameIndex(applied.index, context.local.index)) {
       try {
         await applySnapshotToLocal(applied.files, context.site);
@@ -611,7 +670,11 @@ class SyncEngineInstance implements SyncEngine {
       }
     }
 
-    state.lastSyncedRevision = context.remote.currentRevision;
+    // A page kept local must keep the *previous* synced revision, so the next cycle re-pulls the
+    // remote revision and merges it properly instead of pushing over the other device's edit.
+    state.lastSyncedRevision = keepPath
+      ? context.priorSyncedRevision
+      : context.remote.currentRevision;
     state.baseIndex = baseAfter(context.pulled.index, context.previousBase, keepPath);
     state.lastSyncedAt = Date.now();
     await servicesSyncState.save(state);
@@ -648,7 +711,9 @@ class SyncEngineInstance implements SyncEngine {
       }
 
       // Task 7: built tree
-      state.lastSyncedRevision = revision;
+      // The kept page stays behind, so `lastSyncedRevision` must not advance to the pushed
+      // revision: the next cycle has to re-pull and merge the remote version of that page.
+      if (!keepPath) state.lastSyncedRevision = revision;
       state.lastSyncedAt = Date.now();
     }
 
@@ -845,15 +910,22 @@ class SyncEngineInstance implements SyncEngine {
     this.scheduleDebounce(siteId);
   }
 
-  private async resume(): Promise<void> {
+  private async resume(reason: 'start' | 'focus' | 'online'): Promise<void> {
     try {
       const siteIds = await servicesSyncState.listSiteIds();
+      const now = Date.now();
 
       for (const siteId of siteIds) {
         const state = await servicesSyncState.get(siteId);
         if (!state) continue;
         if (state.status === 'signed-out' || state.status === 'disconnected') continue;
-        if (!state.pending && state.status !== 'offline') continue;
+
+        if (reason === 'focus') {
+          const lastFocus = this.lastFocusSync.get(siteId) ?? 0;
+          if (now - lastFocus < FOCUS_THROTTLE_MS) continue;
+          this.lastFocusSync.set(siteId, now);
+        }
+
         void this.syncNow(siteId);
       }
     } catch {
@@ -978,6 +1050,16 @@ class SyncEngineInstance implements SyncEngine {
     const state = await servicesSyncState.get(siteId);
     if (!state) return;
     await this.applyFailure(siteId, state, error);
+  }
+
+  /**
+   * Handles the outcome of a continue step that was not run through the cycle loop (conflict
+   * resolution). `'repeat'` and `'stale'` both need a fresh cycle, exactly as the loop does.
+   */
+  private async handleCycleResult(siteId: string, result: CycleResult): Promise<void> {
+    if (result === 'repeat' || result === 'stale') {
+      await this.runCycleLoop(siteId);
+    }
   }
 }
 

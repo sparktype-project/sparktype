@@ -22,6 +22,7 @@ import {
   saveAllImageAssetsForSite,
   saveSite,
 } from '@/core/services/localFileSystem.service';
+import { clearMetadataStore } from '@/core/services/storage/siteStorage.service';
 import { onSiteChange } from '@/core/services/sync/changeBus';
 import { ServiceError } from '@/core/services/sync/serviceClient';
 import { pullRevision, pushSnapshot } from '@/core/services/sync/syncOps';
@@ -93,6 +94,35 @@ function lineSite(siteId: string): LocalSiteData {
   };
 
   return site;
+}
+
+/** `lineSite` plus a third page, so a new conflict can appear for a path that was not in the
+ * original conflict set. */
+function threePageSite(siteId: string): LocalSiteData {
+  const site = lineSite(siteId);
+
+  site.contentFiles = [
+    ...(site.contentFiles ?? []),
+    {
+      path: 'content/extra.md',
+      slug: 'extra',
+      frontmatter: { title: 'Extra', layout: 'page' },
+      content: 'alpha\nbeta\ngamma',
+    },
+  ];
+  site.manifest = {
+    ...site.manifest,
+    structure: [
+      ...(site.manifest.structure ?? []),
+      { type: 'page', path: 'content/extra.md', slug: 'extra', title: 'Extra' },
+    ],
+  };
+
+  return site;
+}
+
+function conflictPaths(siteId: string): string[] {
+  return useServicesSyncStore.getState().statuses[siteId]?.conflicts ?? [];
 }
 
 /** Edits a stored content file and writes the site back, which emits one local change event. */
@@ -209,10 +239,13 @@ describe('sync engine', () => {
     await resetIndexedDbForTests();
   });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     resetInMemoryBlobStore();
     useServicesSyncStore.setState({ statuses: {} });
     registerSyncEngine(null);
+    // Fresh sync states per test without resetting IndexedDB: a wake-up pass over old sites
+    // would otherwise cycle other tests' sites against this test's fake service.
+    await clearMetadataStore('servicesSyncState');
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   });
 
@@ -382,7 +415,8 @@ describe('sync engine', () => {
 
     await expect(
       engine.resolveConflicts('conflict-site', { 'content/home.md': 'keep-local' }),
-    ).rejects.toThrow(/choice/i);
+    ).resolves.toBeUndefined();
+    expect(storedStatus('conflict-site')).toBe('conflict');
 
     await engine.resolveConflicts('conflict-site', {
       'content/home.md': 'keep-local',
@@ -913,5 +947,343 @@ describe('sync engine', () => {
     expect((await gitSyncService.getSyncState('git-lock-site'))?.lastKnownCommitSHA).toBe(
       'sha-from-update',
     );
+  });
+
+  test('a kept open page is merged on the next cycle after the user saves, and the remote edit is not lost', async () => {
+    const hooks: EditorHooks = {
+      getOpenDirtyPath: vi.fn(() => 'content/home.md'),
+      reloadOpenPath: vi.fn(),
+    };
+    const fiveLineSite = lineSite('kept-open');
+    fiveLineSite.contentFiles![0].content = 'alpha\nbeta\ngamma\ndelta\nepsilon';
+    const { fake, engine, remoteSiteId } = await connectEngine(
+      'kept-open',
+      fiveLineSite,
+      { hooks },
+    );
+
+    await editLocalContent(
+      'kept-open',
+      'content/home.md',
+      'alpha\nbeta\ngamma\ndelta\nEPSILON-LOCAL',
+    );
+    await pushDevice(fake, remoteSiteId, 1, {
+      'content/home.md': 'ALPHA-REMOTE\nbeta\ngamma\ndelta\nepsilon',
+    });
+
+    await engine.syncNow('kept-open');
+
+    expect(await localContent('kept-open', 'content/home.md')).toBe(
+      'alpha\nbeta\ngamma\ndelta\nEPSILON-LOCAL',
+    );
+    expect(fake.revisionCount(remoteSiteId)).toBe(3);
+    expect(await readRemoteFile(fake, remoteSiteId, 3, 'content/home.md')).toContain(
+      'ALPHA-REMOTE',
+    );
+    // The kept path must stay unmerged so the next cycle re-pulls the remote revision.
+    expect((await storedState('kept-open'))?.lastSyncedRevision).toBe(1);
+    expect(useServicesSyncStore.getState().statuses['kept-open'].updateAvailable).toEqual([
+      'content/home.md',
+    ]);
+
+    // The user saves, so the page is no longer dirty; the next cycle must merge, not overwrite.
+    (hooks.getOpenDirtyPath as ReturnType<typeof vi.fn>).mockReturnValue(null);
+    await engine.syncNow('kept-open');
+
+    expect(await localContent('kept-open', 'content/home.md')).toBe(
+      'ALPHA-REMOTE\nbeta\ngamma\ndelta\nEPSILON-LOCAL',
+    );
+    const latestRevision = fake.revisionCount(remoteSiteId);
+    expect(latestRevision).toBe(3);
+    const latest = await readRemoteFile(fake, remoteSiteId, latestRevision, 'content/home.md');
+    expect(latest).toContain('ALPHA-REMOTE');
+    expect(latest).toContain('EPSILON-LOCAL');
+    expect((await storedState('kept-open'))?.pending).toBe(false);
+    expect(storedStatus('kept-open')).toBe('synced');
+  });
+
+  test('an edit made during the pull is not overwritten', async () => {
+    const { fake, engine, remoteSiteId } = await connectEngine(
+      'mid-pull',
+      lineSite('mid-pull'),
+    );
+    const stop = engine.start();
+    await flush(100);
+
+    try {
+      await editLocalContent('mid-pull', 'content/home.md', 'local home\nbeta\ngamma');
+      await pushDevice(fake, remoteSiteId, 1, {
+        'content/about.md': 'remote about\nbeta\ngamma',
+      });
+
+      let injected = false;
+      fake.failures.getSite = async () => {
+        if (injected) return;
+        injected = true;
+        // A real storage write through the change bus while the cycle waits on the network.
+        await editLocalContent('mid-pull', 'content/home.md', 'LATEST LOCAL\nbeta\ngamma');
+        await flush(5);
+      };
+
+      await engine.syncNow('mid-pull');
+
+      expect(injected).toBe(true);
+      expect(await localContent('mid-pull', 'content/home.md')).toBe(
+        'LATEST LOCAL\nbeta\ngamma',
+      );
+      expect(await localContent('mid-pull', 'content/about.md')).toBe(
+        'remote about\nbeta\ngamma',
+      );
+
+      const latestRevision = fake.revisionCount(remoteSiteId);
+      const latestHome = await readRemoteFile(
+        fake,
+        remoteSiteId,
+        latestRevision,
+        'content/home.md',
+      );
+      const latestAbout = await readRemoteFile(
+        fake,
+        remoteSiteId,
+        latestRevision,
+        'content/about.md',
+      );
+      expect(latestHome).toContain('LATEST LOCAL');
+      expect(latestAbout).toContain('remote about');
+      // The other device's revision still carries its own change in history.
+      expect(await readRemoteFile(fake, remoteSiteId, 2, 'content/about.md')).toContain(
+        'remote about',
+      );
+      expect(storedStatus('mid-pull')).toBe('synced');
+    } finally {
+      stop();
+    }
+  });
+
+  test('an edit made while the conflict dialog is open survives resolveConflicts', async () => {
+    const { fake, engine, remoteSiteId } = await connectEngine(
+      'dialog-edit',
+      lineSite('dialog-edit'),
+    );
+
+    await editLocalContent('dialog-edit', 'content/home.md', 'alpha\nBETA-LOCAL\ngamma');
+    await pushDevice(fake, remoteSiteId, 1, {
+      'content/home.md': 'alpha\nBETA-REMOTE\ngamma',
+    });
+    await engine.syncNow('dialog-edit');
+    expect(storedStatus('dialog-edit')).toBe('conflict');
+
+    // While the dialog is open the user keeps editing the same page.
+    await editLocalContent(
+      'dialog-edit',
+      'content/home.md',
+      'alpha\nBETA-LOCAL\ngamma\nNEW-LINE',
+    );
+
+    await engine.resolveConflicts('dialog-edit', { 'content/home.md': 'keep-local' });
+
+    expect(await localContent('dialog-edit', 'content/home.md')).toBe(
+      'alpha\nBETA-LOCAL\ngamma\nNEW-LINE',
+    );
+    expect(storedStatus('dialog-edit')).toBe('synced');
+    const latestRevision = fake.revisionCount(remoteSiteId);
+    expect(
+      await readRemoteFile(fake, remoteSiteId, latestRevision, 'content/home.md'),
+    ).toContain('BETA-LOCAL\ngamma\nNEW-LINE');
+  });
+
+  test('resolveConflicts does not leave the status stuck at syncing when a change arrived meanwhile', async () => {
+    const { fake, engine, remoteSiteId } = await connectEngine(
+      'dialog-repeat',
+      lineSite('dialog-repeat'),
+    );
+
+    await editLocalContent('dialog-repeat', 'content/home.md', 'alpha\nBETA-LOCAL\ngamma');
+    await pushDevice(fake, remoteSiteId, 1, {
+      'content/home.md': 'alpha\nBETA-REMOTE\ngamma',
+    });
+    await engine.syncNow('dialog-repeat');
+    expect(storedStatus('dialog-repeat')).toBe('conflict');
+
+    // Another file changes while the dialog is open, bumping the change generation.
+    await editLocalContent(
+      'dialog-repeat',
+      'content/about.md',
+      'changed while open\nbeta\ngamma',
+    );
+
+    await engine.resolveConflicts('dialog-repeat', { 'content/home.md': 'keep-local' });
+
+    expect(storedStatus('dialog-repeat')).toBe('synced');
+    expect((await storedState('dialog-repeat'))?.pending).toBe(false);
+    expect(await localContent('dialog-repeat', 'content/about.md')).toBe(
+      'changed while open\nbeta\ngamma',
+    );
+    const latestRevision = fake.revisionCount(remoteSiteId);
+    expect(
+      await readRemoteFile(fake, remoteSiteId, latestRevision, 'content/about.md'),
+    ).toContain('changed while open');
+  });
+
+  test('a conflict that persists for a path without a choice returns to the conflict status', async () => {
+    const { fake, engine, remoteSiteId } = await connectEngine(
+      'dialog-new-path',
+      threePageSite('dialog-new-path'),
+    );
+
+    await editLocalContent('dialog-new-path', 'content/home.md', 'alpha\nBETA-LOCAL\ngamma');
+    await editLocalContent(
+      'dialog-new-path',
+      'content/about.md',
+      'alpha\nBETA-LOCAL\ngamma',
+    );
+    await pushDevice(fake, remoteSiteId, 1, {
+      'content/home.md': 'alpha\nBETA-REMOTE\ngamma',
+      'content/about.md': 'alpha\nBETA-REMOTE\ngamma',
+      'content/extra.md': 'alpha\nBETA-REMOTE\ngamma',
+    });
+
+    await engine.syncNow('dialog-new-path');
+    expect(storedStatus('dialog-new-path')).toBe('conflict');
+    expect([...conflictPaths('dialog-new-path')].sort()).toEqual([
+      'content/about.md',
+      'content/home.md',
+    ]);
+
+    // While the dialog is open the user edits a page that had only changed remotely.
+    await editLocalContent(
+      'dialog-new-path',
+      'content/extra.md',
+      'alpha\nUSER-EXTRA\ngamma',
+    );
+
+    await engine.resolveConflicts('dialog-new-path', {
+      'content/home.md': 'keep-local',
+      'content/about.md': 'accept-remote',
+    });
+
+    expect(storedStatus('dialog-new-path')).toBe('conflict');
+    expect([...conflictPaths('dialog-new-path')].sort()).toEqual([
+      'content/about.md',
+      'content/extra.md',
+      'content/home.md',
+    ]);
+    expect(await localContent('dialog-new-path', 'content/extra.md')).toBe(
+      'alpha\nUSER-EXTRA\ngamma',
+    );
+
+    // The earlier choices are kept, so choosing only the new path is enough.
+    await engine.resolveConflicts('dialog-new-path', { 'content/extra.md': 'keep-local' });
+
+    expect(storedStatus('dialog-new-path')).toBe('synced');
+    const latestRevision = fake.revisionCount(remoteSiteId);
+    expect(
+      await readRemoteFile(fake, remoteSiteId, latestRevision, 'content/home.md'),
+    ).toContain('BETA-LOCAL');
+    expect(
+      await readRemoteFile(fake, remoteSiteId, latestRevision, 'content/about.md'),
+    ).toContain('BETA-REMOTE');
+    expect(
+      await readRemoteFile(fake, remoteSiteId, latestRevision, 'content/extra.md'),
+    ).toContain('USER-EXTRA');
+    expect(await localContent('dialog-new-path', 'content/about.md')).toBe(
+      'alpha\nBETA-REMOTE\ngamma',
+    );
+  });
+
+  test('focus pulls a newer remote revision for a synced site that has no pending edits', async () => {
+    const { fake, engine, remoteSiteId } = await connectEngine(
+      'focus-pull',
+      lineSite('focus-pull'),
+    );
+    const stop = engine.start();
+    await flush(100);
+
+    try {
+      await pushDevice(fake, remoteSiteId, 1, {
+        'content/about.md': 'remote about\nbeta\ngamma',
+      });
+      expect((await storedState('focus-pull'))?.pending).toBe(false);
+
+      window.dispatchEvent(new Event('focus'));
+      await flushUntil(
+        async () => (await storedState('focus-pull'))?.lastSyncedRevision === 2,
+        'focus pull',
+      );
+      await flush(50);
+
+      expect(await localContent('focus-pull', 'content/about.md')).toBe(
+        'remote about\nbeta\ngamma',
+      );
+      expect(fake.revisionCount(remoteSiteId)).toBe(2);
+      expect(storedStatus('focus-pull')).toBe('synced');
+    } finally {
+      stop();
+    }
+  });
+
+  test('focus is throttled to once per 15 seconds per site', async () => {
+    const { fake, engine, remoteSiteId } = await connectEngine(
+      'focus-throttle',
+      lineSite('focus-throttle'),
+    );
+    const stop = engine.start();
+    await flush(100);
+
+    try {
+      let ourGetSiteCalls = 0;
+      fake.failures.getSite = (id) => {
+        if (id === remoteSiteId) ourGetSiteCalls += 1;
+      };
+
+      await pushDevice(fake, remoteSiteId, 1, {
+        'content/about.md': 'first remote change\nbeta\ngamma',
+      });
+
+      window.dispatchEvent(new Event('focus'));
+      await flushUntil(
+        async () => (await storedState('focus-throttle'))?.lastSyncedRevision === 2,
+        'first focus pull',
+      );
+      const callsAfterFirstFocus = ourGetSiteCalls;
+      expect(callsAfterFirstFocus).toBeGreaterThan(0);
+
+      await pushDevice(fake, remoteSiteId, 2, {
+        'content/about.md': 'second remote change\nbeta\ngamma',
+      });
+
+      window.dispatchEvent(new Event('focus'));
+      await flush(50);
+      expect(ourGetSiteCalls).toBe(callsAfterFirstFocus);
+      expect((await storedState('focus-throttle'))?.lastSyncedRevision).toBe(2);
+
+      await vi.advanceTimersByTimeAsync(15_000);
+      window.dispatchEvent(new Event('focus'));
+      await flushUntil(
+        async () => (await storedState('focus-throttle'))?.lastSyncedRevision === 3,
+        'focus pull after the throttle window',
+      );
+
+      expect(await localContent('focus-throttle', 'content/about.md')).toBe(
+        'second remote change\nbeta\ngamma',
+      );
+    } finally {
+      stop();
+    }
+  });
+
+  test('connect refuses a site that is already connected', async () => {
+    const { fake, engine, remoteSiteId } = await connectEngine(
+      'already-connected',
+      lineSite('already-connected'),
+    );
+
+    await expect(engine.connect('already-connected')).rejects.toThrow(
+      'Site is already connected',
+    );
+
+    expect(fake.calls.createSite).toBe(1);
+    expect(fake.sites.size).toBe(1);
+    expect((await storedState('already-connected'))?.remoteSiteId).toBe(remoteSiteId);
   });
 });
