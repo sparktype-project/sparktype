@@ -982,10 +982,14 @@ An optional shared caption
 Each image's markdown title is its per-image caption. The optional trailing line is the gallery
 caption. A gallery with no images emits nothing.
 
+A gallery takes the same `width` tokens as a figure: `regular` (the default, omitted from the
+stored directive), `wide` or `full`. `:::gallery{width="wide"}` breaks the gallery out of the
+text column, and `full` reaches both window edges.
+
 Rendered HTML:
 
 ```html
-<div class="sparktype-gallery">
+<div class="sparktype-gallery sparktype-gallery--wide">
   <div class="sparktype-gallery-row">
     <img src="…" alt="One" title="First photo">
     <img src="…" alt="Two">
@@ -1000,6 +1004,8 @@ Classes a theme can style:
 | Class | Element | Purpose |
 |-------|---------|---------|
 | `sparktype-gallery` | `div` | The gallery block |
+| `sparktype-gallery--wide` | `div` | `width="wide"`. |
+| `sparktype-gallery--full` | `div` | `width="full"`; edge to edge of the window. |
 | `sparktype-gallery-row` | `div` | One row of images |
 | `sparktype-gallery__caption` | `p` | The shared gallery caption |
 
@@ -1084,3 +1090,118 @@ Class contract (no inline `style` is emitted):
 The CTA reads `var(--sparktype-bg, #f3f4f6)` and `var(--sparktype-fg, inherit)`, so restyling a
 palette entry also restyles the matching CTA background. An unknown name has no rule and keeps
 the default styling. With no CSS the CTA is still readable text plus a link.
+
+## Card: columns
+
+A grid of one to twelve equal columns. Stored as nested `remark-directive` containers: a
+`::::columns` block (four colons) holding one `:::column` per column.
+
+```markdown
+::::columns{count="6" tablet="3" mobile="2" gap="lg" padding="md" margin="md" bg="blue" width="wide"}
+:::column
+First column content, any blocks except another columns card.
+:::
+:::column
+Second column.
+:::
+::::
+```
+
+Every attribute is optional and defaults are omitted from the stored directive:
+
+- `count` is 1 to 12, default 3.
+- `mobile`, `tablet` are 1 to 12, clamped to `count`. Defaults are 1 on mobile and 2 on
+  tablet (also clamped); the wide count is `count`.
+- `gap`, `padding` and `margin` are spacing tokens: `none` 0, `sm` 0.5rem, `md` 1rem,
+  `lg` 2rem, `xl` 4rem. Defaults: gap `md`, padding `none`, margin `md`. Margin is the space
+  above and below the block; padding is on all sides inside it.
+- `bg` is a palette colour name (see the `sparktype-color--<name>` rule) or absent.
+- `width` is `regular` (default, omitted), `wide` or `full`, the same tokens as a figure.
+
+The `:::column` children are authoritative: the number of `:::column` directives decides how
+many columns render, whatever `count` says. Content past the twelfth column is merged into the
+twelfth. Blocks written directly inside `::::columns` (before, between or after the columns) are
+appended to the last column rather than dropped. Legacy `<column_group>` pages keep rendering
+through the old path until they are saved from the editor.
+
+Rendered HTML:
+
+```html
+<div class="sparktype-columns sparktype-columns--cols-6 sparktype-columns--tablet-3
+            sparktype-columns--mobile-2 sparktype-columns--gap-lg sparktype-columns--padding-md
+            sparktype-columns--margin-md sparktype-color--blue sparktype-columns--wide">
+  <div class="sparktype-column">…</div>
+  <div class="sparktype-column">…</div>
+  …
+</div>
+```
+
+A `width="full"` block adds one wrapper, so the coloured band spans the window while its
+content stays at the wide measure:
+
+```html
+<div class="sparktype-columns … sparktype-columns--full">
+  <div class="sparktype-columns__inner">
+    <div class="sparktype-column">…</div>
+    …
+  </div>
+</div>
+```
+
+Class contract (no inline `style` is emitted):
+
+| Class | Meaning |
+|-------|---------|
+| `.sparktype-columns` | The grid. |
+| `.sparktype-columns--cols-<n>` | Wide count, applies from 1024px. Always emitted. |
+| `.sparktype-columns--tablet-<n>` | Tablet count, applies from 768px. Always emitted. |
+| `.sparktype-columns--mobile-<n>` | Mobile count, the base. Always emitted. |
+| `.sparktype-columns--gap-<token>` | Grid gap: `none`, `sm`, `md`, `lg`, `xl`. |
+| `.sparktype-columns--padding-<token>` | Padding on all sides; sets `--pad` for the full-width gutter. |
+| `.sparktype-columns--margin-<token>` | Space above and below. |
+| `.sparktype-color--<name>` | Background palette colour. |
+| `.sparktype-columns--wide` | `width="wide"`. |
+| `.sparktype-columns--full` | `width="full"`; edge to edge of the window. |
+| `.sparktype-columns__inner` | Only for `full`: spans the band, keeps content at the wide measure. |
+| `.sparktype-column` | One column; always a direct child of the grid. |
+
+On a `width="full"` band the horizontal gutter is
+`calc(var(--pad, 0px) + max(1rem, calc(50vw - 32rem)))`, so the padding token is added to the
+band's minimum gutter and the content still stays inside the wide measure. The padding token
+classes set `--pad`, which the full-width rule reads.
+
+A theme maps the three count classes onto CSS variables and declares the grid itself:
+
+```css
+.sparktype-columns { display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: var(--gap, 1rem); }
+.sparktype-columns--mobile-1 { --cols: 1; }        /* base */
+.sparktype-columns--tablet-1 { --cols: 1; }        /* inside @media (min-width: 768px) */
+.sparktype-columns--cols-1    { --cols: 1; }        /* inside @media (min-width: 1024px) */
+```
+
+The theme emits the mobile rules, the tablet rules inside `@media (min-width: 768px)` and the
+wide rules inside `@media (min-width: 1024px)`, one per count from 1 to 12. Because the wide
+block comes last, the cascade picks mobile, then tablet, then wide.
+
+### Columns colour variables
+
+A background colour is a class only. The site's style-overrides block emits one rule per
+resolved palette colour:
+
+```css
+.sparktype-color--blue { --sparktype-bg: #e8f1fd; --sparktype-fg: #123a63; --sparktype-border: #b6d4f5; }
+```
+
+The theme's colour rule is generic and reads the two variables it needs:
+
+```css
+.sparktype-columns[class*="sparktype-color--"] {
+  background-color: var(--sparktype-bg, transparent);
+  color: var(--sparktype-fg, inherit);
+}
+```
+
+Columns use the background and text colour and ignore `--sparktype-border`; cards inside a
+column keep their own colours. An unknown colour name has no rule, so the block renders with
+default styling rather than failing. Themes do not need to list the colour names: custom
+colours work through the generic selector.

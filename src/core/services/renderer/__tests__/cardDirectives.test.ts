@@ -119,6 +119,19 @@ describe('remarkSparktypeCards', () => {
     expect(html).toContain('<div class="sparktype-callout sparktype-callout--red"><p>nested</p></div>');
   });
 
+  test('the gallery handler emits the width modifier class', async () => {
+    const html = await renderDirectives(':::gallery{width="full"}\n![One](bcc-1)\n:::');
+
+    expect(html).toContain('class="sparktype-gallery sparktype-gallery--full"');
+  });
+
+  test('a regular gallery emits no width modifier class', async () => {
+    const html = await renderDirectives(':::gallery\n![One](bcc-1)\n:::');
+
+    expect(html).toContain('class="sparktype-gallery"');
+    expect(html).not.toContain('sparktype-gallery--');
+  });
+
   test('escaping check: remark-directive rejects backslash-escaped quotes but decodes &quot;', () => {
     // Recorded on micromark-extension-directive 4 / remark-directive 4:
     // - `title="He said \"hi\""` is not a directive at all. The quoted value ends at the

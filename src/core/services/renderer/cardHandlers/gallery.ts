@@ -1,4 +1,5 @@
 import type { MdastDirectiveNode } from '../render.types';
+import { DEFAULT_FIGURE_WIDTH, normalizeFigureWidth } from '../figureContract';
 import { galleryRows } from '../galleryRows';
 
 /**
@@ -90,8 +91,16 @@ export function galleryHandler(node: MdastDirectiveNode): void {
   }
 
   tree.children = children;
+
+  const width = normalizeFigureWidth(node.attributes?.width);
+  const className = ['sparktype-gallery'];
+
+  if (width !== DEFAULT_FIGURE_WIDTH) {
+    className.push(`sparktype-gallery--${width}`);
+  }
+
   node.data = {
     hName: 'div',
-    hProperties: { className: ['sparktype-gallery'] },
+    hProperties: { className },
   };
 }
