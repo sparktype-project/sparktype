@@ -1,5 +1,59 @@
 import { Extension } from '@tiptap/core';
+import type { JSONContent } from '@tiptap/core';
+import type { Node as ProseMirrorNode, Slice } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
+import { NODE_NAMES } from './constants';
+
+/**
+ * True when the position sits inside a `:::column`, and therefore inside a
+ * top-level `::::columns` card. A pasted or dropped columns card must not be
+ * inserted there: the schema has no nested columns, so ProseMirror would split
+ * the enclosing card instead.
+ */
+function isInsideColumn(doc: ProseMirrorNode, pos: number): boolean {
+  const $pos = doc.resolve(pos);
+
+  for (let depth = $pos.depth; depth > 0; depth -= 1) {
+    if ($pos.node(depth).type.name === NODE_NAMES.column) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Where card content should land when the caret is inside a column: after the
+ * enclosing top-level block, matching the slash-menu insert in
+ * `cardRegistry.ts`. Returns null when the caret is not inside a column.
+ */
+export function columnSafeInsertPos(doc: ProseMirrorNode, pos: number): number | null {
+  if (!isInsideColumn(doc, pos)) {
+    return null;
+  }
+
+  return doc.resolve(pos).after(1);
+}
+
+function jsonHasColumns(content: JSONContent[] | undefined): boolean {
+  return (content ?? []).some((node) => node.type === NODE_NAMES.columns);
+}
+
+/** True when a dropped slice contains a columns card anywhere. */
+export function sliceHasColumns(slice: Slice): boolean {
+  let found = false;
+
+  slice.content.descendants((node) => {
+    if (node.type.name === NODE_NAMES.columns) {
+      found = true;
+      return false;
+    }
+
+    return true;
+  });
+
+  return found;
+}
 
 function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
@@ -208,7 +262,34 @@ export const PasteMarkdown = Extension.create({
             }
 
             const json = editor.markdown.parse(markdown);
-            editor.chain().focus().insertContent(json).run();
+            const insertPos = jsonHasColumns(json.content)
+              ? columnSafeInsertPos(editor.state.doc, editor.state.selection.from)
+              : null;
+
+            if (insertPos !== null) {
+              editor.chain().focus().insertContentAt(insertPos, json).run();
+            } else {
+              editor.chain().focus().insertContent(json).run();
+            }
+
+            return true;
+          },
+          handleDrop(view, event, slice, moved) {
+            if (moved || !sliceHasColumns(slice)) {
+              return false;
+            }
+
+            const eventPos = view.posAtCoords({ left: event.clientX, top: event.clientY });
+            const insertPos = eventPos
+              ? columnSafeInsertPos(view.state.doc, eventPos.pos)
+              : null;
+
+            if (insertPos === null) {
+              return false;
+            }
+
+            view.dispatch(view.state.tr.replace(insertPos, insertPos, slice));
+            event.preventDefault();
             return true;
           },
         },
