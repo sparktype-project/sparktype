@@ -1,5 +1,5 @@
 import { forwardRef, useImperativeHandle, type ReactNode } from 'react';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import EditContentPage from '../EditContentPage';
@@ -9,6 +9,7 @@ import { usePageIdentifier } from '@/features/editor/hooks/usePageIdentifier';
 import { useFileContent } from '@/features/editor/hooks/useFileContent';
 import { useFilePersistence } from '@/features/editor/hooks/useFilePersistence';
 import { useEditor } from '@/features/editor/contexts/useEditor';
+import { useServicesSyncStore } from '@/core/services/sync/servicesSyncStore';
 import type { Collection } from '@/core/types';
 
 vi.mock('@/core/state/useAppStore', () => ({
@@ -95,6 +96,9 @@ vi.mock('@/components/editor/tiptap/TipTapEditor', () => ({
   }),
 }));
 
+const UPDATE_BANNER_COPY =
+  'This page changed on another device. Saving merges your edits with it.';
+
 const mockUseAppStore = vi.mocked(useAppStore);
 const mockUseUIStore = vi.mocked(useUIStore);
 const mockUsePageIdentifier = vi.mocked(usePageIdentifier);
@@ -151,6 +155,7 @@ function renderPage() {
 
 describe('EditContentPage', () => {
   beforeEach(() => {
+    useServicesSyncStore.setState({ statuses: {} });
     mockUseAppStore.mockImplementation((selector: unknown) => {
       const state = {
         getSiteById: () => currentSite,
@@ -347,6 +352,55 @@ describe('EditContentPage', () => {
     renderPage();
     expect(await screen.findByTestId('tiptap-editor')).toBeInTheDocument();
     expect(screen.queryByTestId('collection-config-form')).not.toBeInTheDocument();
+  });
+
+  test('shows the update banner only for the open page and clears it when it is no longer waiting', async () => {
+    mockUseFileContent.mockReturnValue({
+      status: 'ready',
+      frontmatter: {
+        title: 'Posts',
+        description: 'Standalone page',
+        layout: 'page',
+        displayCollection: false,
+      },
+      slug: 'posts',
+      setSlug: vi.fn(),
+      handleFrontmatterChange: vi.fn(),
+      onContentModified: vi.fn(),
+      applyPendingSlugChange: vi.fn(),
+      hasPendingSlugChange: false,
+    });
+    useServicesSyncStore.setState({
+      statuses: {
+        'site-1': { status: 'synced', updateAvailable: ['content/other.md'] },
+      },
+    });
+
+    renderPage();
+
+    expect(await screen.findByTestId('tiptap-editor')).toBeInTheDocument();
+    expect(screen.queryByText(UPDATE_BANNER_COPY)).not.toBeInTheDocument();
+
+    act(() => {
+      useServicesSyncStore.setState({
+        statuses: {
+          'site-1': {
+            status: 'synced',
+            updateAvailable: ['content/other.md', 'content/posts.md'],
+          },
+        },
+      });
+    });
+
+    expect(screen.getByText(UPDATE_BANNER_COPY)).toBeInTheDocument();
+
+    act(() => {
+      useServicesSyncStore.setState({
+        statuses: { 'site-1': { status: 'synced', updateAvailable: ['content/other.md'] } },
+      });
+    });
+
+    expect(screen.queryByText(UPDATE_BANNER_COPY)).not.toBeInTheDocument();
   });
 
   test('registers the open page with the sync bridge on mount and clears it on unmount', () => {

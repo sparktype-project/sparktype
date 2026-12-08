@@ -41,6 +41,7 @@ import { getContentFileRaw } from '@/core/services/localFileSystem.service';
 import { parseMarkdownString } from '@/core/libraries/markdownParser';
 import { generateContentHash } from '@/core/libraries/utils';
 import { registerEditorBridge, type EditorBridge } from '@/features/sync/editorSyncBridge';
+import { useServicesSyncStore } from '@/core/services/sync/servicesSyncStore';
 
 /**
  * A loading skeleton specifically for the main editor content area.
@@ -68,6 +69,9 @@ function EditContentPageInternal() {
   const siteStructure = useMemo(() => site?.manifest.structure || [], [site?.manifest.structure]);
   const allContentFiles = useMemo(() => site?.contentFiles || [], [site?.contentFiles]);
   const siteCollections = useMemo(() => site?.manifest.collections || [], [site?.manifest.collections]);
+  const updateAvailablePaths = useServicesSyncStore(
+    useCallback((state) => state.statuses[siteId]?.updateAvailable, [siteId]),
+  );
 
   const { isNewFileMode, filePath, collectionContext } = usePageIdentifier({ siteStructure, allContentFiles, siteData: site || null });
   const { status, frontmatter, slug, setSlug, handleFrontmatterChange, onContentModified, applyPendingSlugChange } = useFileContent(siteId, filePath, isNewFileMode, collectionContext);
@@ -322,6 +326,8 @@ function EditContentPageInternal() {
 
   // --- 3. Determine Page State for Rendering ---
   const isSiteEmpty = siteId && siteStructure.length === 0 && (site?.manifest.collections ?? []).length === 0 && !isNewFileMode;
+  const hasUpdateForOpenPage =
+    !isNewFileMode && Boolean(filePath) && (updateAvailablePaths?.includes(filePath) ?? false);
 
   const pageTitle = status === 'ready' && frontmatter?.title
     ? `Editing: ${frontmatter.title} | ${site?.manifest.title || 'Sparktype'}`
@@ -361,6 +367,14 @@ function EditContentPageInternal() {
             }
             return (
               <div className='container mx-auto flex flex-col max-w-[900px] p-4 md:p-6'>
+                {hasUpdateForOpenPage && (
+                  <div
+                    role="status"
+                    className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+                  >
+                    This page changed on another device. Saving merges your edits with it.
+                  </div>
+                )}
                 <div className="">
                   {/* Context Indicator */}
                   <div className="mb-4">
