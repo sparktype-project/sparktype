@@ -257,7 +257,7 @@ function renderCtaNode(attrs: Record<string, unknown>, selected = true) {
 }
 
 describe('CTA node view', () => {
-  test('renders the layout, alignment and colour as classes with no inline style', () => {
+  test('renders the layout, alignment and colour with editor palette values', () => {
     const { container } = renderCtaNode({
       layout: 'minimal',
       align: 'center',
@@ -265,14 +265,15 @@ describe('CTA node view', () => {
       button: 'Go',
       href: '/go',
     });
-    const card = container.querySelector('.sparktype-cta');
+    const card = container.querySelector('.sparktype-cta') as HTMLElement;
 
-    expect(card?.className).toContain('sparktype-cta--minimal');
-    expect(card?.className).toContain('sparktype-cta--align-center');
+    expect(card.className).toContain('sparktype-cta--minimal');
+    expect(card.className).toContain('sparktype-cta--align-center');
     // Editor chrome mirrors the alignment too, so the canvas matches the site.
-    expect(card?.className).toContain('cta-card--align-center');
-    expect(card?.className).toContain('sparktype-cta--blue');
-    expect(card).not.toHaveAttribute('style');
+    expect(card.className).toContain('cta-card--align-center');
+    expect(card.className).toContain('sparktype-color--blue');
+    expect(card.style.getPropertyValue('--callout-editor-bg')).toBe('#e8f1fd');
+    expect(card.style.backgroundColor).toBe('');
     expect(screen.getByText('Go')).toBeInTheDocument();
   });
 

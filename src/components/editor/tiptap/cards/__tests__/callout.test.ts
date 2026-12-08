@@ -271,6 +271,7 @@ function renderCalloutNode(attrs: Record<string, unknown>, selected = true) {
     node: { attrs },
     updateAttributes,
     selected,
+    extension: { options: { siteId: 'site-1' } },
   } as unknown as ReactNodeViewProps<HTMLDivElement>;
 
   const view = render(createElement(CalloutNodeView, props));
@@ -279,12 +280,14 @@ function renderCalloutNode(attrs: Record<string, unknown>, selected = true) {
 }
 
 describe('callout node view', () => {
-  test('colours are classes, never inline style', () => {
+  test('colours are classes in content and palette values in the editor', () => {
     const { container, updateAttributes } = renderCalloutNode({ color: 'blue', emoji: '💡' });
-    const card = container.querySelector('.sparktype-callout');
+    const card = container.querySelector('.sparktype-callout') as HTMLElement;
 
-    expect(card?.className).toContain('sparktype-callout--blue');
-    expect(card).not.toHaveAttribute('style');
+    expect(card.className).toContain('sparktype-color--blue');
+    expect(card.style.getPropertyValue('--callout-editor-bg')).toBe('#e8f1fd');
+    expect(card.style.getPropertyValue('--callout-editor-fg')).toBe('#123a63');
+    expect(card.style.backgroundColor).toBe('');
     expect(container.querySelector('.sparktype-callout__emoji')?.textContent).toBe('💡');
     expect(updateAttributes).not.toHaveBeenCalled();
   });
@@ -293,8 +296,9 @@ describe('callout node view', () => {
     const { container } = renderCalloutNode({ color: 'chartreuse', emoji: '💡' });
     const card = container.querySelector('.sparktype-callout');
 
-    expect(card?.className).toContain('sparktype-callout--chartreuse');
-    expect(card?.className).not.toContain('sparktype-callout--green');
+    expect(card?.className).toContain('sparktype-color--chartreuse');
+    expect(card?.className).not.toContain('sparktype-color--green');
+    expect(card).not.toHaveAttribute('style');
   });
 
   test('a colour swatch updates the node attributes', async () => {

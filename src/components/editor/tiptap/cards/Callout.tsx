@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { Node } from '@tiptap/core';
 import {
   NodeViewContent,
@@ -10,13 +10,13 @@ import { CardView } from './CardView';
 import { CardToolbar, CardToolbarButton, CardToolbarSeparator } from './CardToolbar';
 import { ColorSetting, SettingsPanel, ToggleSetting } from './SettingsPanel';
 import {
-  CALLOUT_COLORS,
   DEFAULT_CALLOUT_COLOR,
   DEFAULT_CALLOUT_EMOJI,
   NO_CALLOUT_EMOJI,
   resolveCalloutColor,
 } from './constants';
 import { createContainerDirective, renderContainerDirective } from './directives';
+import { usePalette } from './usePalette';
 
 const NODE_NAME = 'callout';
 
@@ -47,24 +47,6 @@ const CALLOUT_EMOJI = [
   '🎯',
   '🌱',
 ] as const;
-
-const COLOR_LABEL: Record<string, string> = {
-  white: 'White',
-  grey: 'Grey',
-  blue: 'Blue',
-  green: 'Green',
-  yellow: 'Yellow',
-  red: 'Red',
-  pink: 'Pink',
-  purple: 'Purple',
-  accent: 'Accent',
-};
-
-const COLOR_OPTIONS = CALLOUT_COLORS.map((name) => ({
-  name,
-  label: COLOR_LABEL[name] ?? name,
-  className: `callout-swatch--${name}`,
-}));
 
 const directive = createContainerDirective(NODE_NAME);
 
@@ -98,8 +80,22 @@ function calloutColorOf(attrs: Record<string, unknown> | undefined): string {
 }
 
 export function CalloutNodeView(props: ReactNodeViewProps<HTMLDivElement>) {
-  const { node, updateAttributes, selected } = props;
+  const { node, updateAttributes, selected, extension } = props;
+  const siteId = (extension.options.siteId as string | undefined) ?? '';
+  const palette = usePalette(siteId);
   const color = calloutColorOf(node.attrs);
+  const paletteEntry = palette.find((entry) => entry.name === color);
+  const colorOptions = palette.map((entry) => ({
+    name: entry.name,
+    label: entry.label,
+    swatch: { bg: entry.bg, border: entry.border },
+  }));
+  const cardStyle = paletteEntry
+    ? ({
+        '--callout-editor-bg': paletteEntry.bg,
+        '--callout-editor-fg': paletteEntry.fg,
+      } as CSSProperties)
+    : undefined;
   const emoji = readEmoji(node.attrs.emoji);
   const [pickerOpen, setPickerOpen] = useState(false);
 
@@ -172,7 +168,7 @@ export function CalloutNodeView(props: ReactNodeViewProps<HTMLDivElement>) {
           />
           <ColorSetting
             label="Background"
-            options={COLOR_OPTIONS}
+            options={colorOptions}
             value={color}
             onChange={(name) => updateAttributes({ color: name })}
           />
@@ -180,7 +176,8 @@ export function CalloutNodeView(props: ReactNodeViewProps<HTMLDivElement>) {
       }
     >
       <div
-        className={`sparktype-callout sparktype-callout--${color} callout-card callout-card--${color}`}
+        className={`sparktype-callout sparktype-color--${color} callout-card callout-card--${color}`}
+        style={cardStyle}
       >
         {emoji ? (
           <span className="sparktype-callout__emoji" contentEditable={false} aria-hidden="true">
@@ -200,6 +197,10 @@ export const Callout = Node.create({
   defining: true,
   isolating: true,
   draggable: true,
+
+  addOptions() {
+    return { siteId: '' };
+  },
 
   addAttributes() {
     return {

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type CSSProperties } from 'react';
 import { Node } from '@tiptap/core';
 import {
   NodeViewContent,
@@ -9,33 +9,36 @@ import { Input } from '@/core/components/ui/input';
 import { getActiveImageService } from '@/core/services/images/images.service';
 import { useAppStore } from '@/core/state/useAppStore';
 import { isValidCtaHref, sanitizeCtaHref } from '@/core/services/renderer/cardHandlers/cta';
-import type { ImageRef } from '@/core/types';
+import type { ImageRef, PaletteColor } from '@/core/types';
 import { inferImageRefFromSource } from '../helpers';
 import { CardView } from './CardView';
 import { CardToolbar } from './CardToolbar';
 import { ColorSetting, SegmentedSetting, SettingsPanel, ToggleSetting } from './SettingsPanel';
-import { CALLOUT_COLORS, DEFAULT_CTA_COLOR, resolveCalloutColor } from './constants';
+import { DEFAULT_CTA_COLOR, resolveCalloutColor } from './constants';
 import { createContainerDirective, renderContainerDirective } from './directives';
+import { usePalette } from './usePalette';
 
 const NODE_NAME = 'cta';
 
-const COLOR_LABEL: Record<string, string> = {
-  white: 'White',
-  grey: 'Grey',
-  blue: 'Blue',
-  green: 'Green',
-  yellow: 'Yellow',
-  red: 'Red',
-  pink: 'Pink',
-  purple: 'Purple',
-  accent: 'Accent',
-};
+function paletteColorOptions(palette: PaletteColor[]) {
+  return palette.map((entry) => ({
+    name: entry.name,
+    label: entry.label,
+    swatch: { bg: entry.bg, border: entry.border },
+  }));
+}
 
-const COLOR_OPTIONS = CALLOUT_COLORS.map((name) => ({
-  name,
-  label: COLOR_LABEL[name] ?? name,
-  className: `callout-swatch--${name}`,
-}));
+/** Paint the editor card from the real palette values; content stores the name. */
+function paletteCardStyle(entry: PaletteColor | undefined): CSSProperties | undefined {
+  if (!entry) {
+    return undefined;
+  }
+
+  return {
+    '--callout-editor-bg': entry.bg,
+    '--callout-editor-fg': entry.fg,
+  } as CSSProperties;
+}
 
 const LAYOUT_OPTIONS = [
   { value: 'minimal', label: 'Minimal' },
@@ -141,13 +144,16 @@ function useCtaImageUrl(src: string, imageRef: ImageRef | null, siteId?: string)
 export interface CallToActionSettingsProps {
   attrs: CtaAttrs;
   onChange: (patch: CtaAttrs) => void;
+  siteId?: string;
 }
 
 /**
  * Settings for a selected CTA. The URL field commits only safe values, so
  * `javascript:` and `data:` never reach the node attributes.
  */
-export function CallToActionSettings({ attrs, onChange }: CallToActionSettingsProps) {
+export function CallToActionSettings({ attrs, onChange, siteId = '' }: CallToActionSettingsProps) {
+  const palette = usePalette(siteId);
+  const colorOptions = paletteColorOptions(palette);
   const urlId = useId();
   const urlHintId = useId();
   const imageId = useId();
@@ -174,7 +180,7 @@ export function CallToActionSettings({ attrs, onChange }: CallToActionSettingsPr
       />
       <ColorSetting
         label="Background"
-        options={COLOR_OPTIONS}
+        options={colorOptions}
         value={resolveCalloutColor(attrs.color, DEFAULT_CTA_COLOR)}
         onChange={(color) => onChange({ color })}
       />
@@ -246,9 +252,11 @@ export function CallToActionNodeView(props: ReactNodeViewProps<HTMLDivElement>) 
   const { node, updateAttributes, selected, extension } = props;
   const attrs = (node.attrs ?? {}) as CtaAttrs;
   const siteId = extension.options.siteId as string | undefined;
+  const palette = usePalette(siteId ?? '');
   const layout = readLayout(attrs);
   const align = readAlign(attrs);
   const color = resolveCalloutColor(attrs.color, DEFAULT_CTA_COLOR);
+  const paletteEntry = palette.find((entry) => entry.name === color);
   const buttonColor = readButtonColor(attrs);
   const button = readString(attrs, 'button');
   const href = sanitizeCtaHref(readString(attrs, 'href'));
@@ -273,10 +281,17 @@ export function CallToActionNodeView(props: ReactNodeViewProps<HTMLDivElement>) 
           />
         </CardToolbar>
       }
-      settings={<CallToActionSettings attrs={attrs} onChange={(patch) => updateAttributes(patch)} />}
+      settings={
+        <CallToActionSettings
+          attrs={attrs}
+          onChange={(patch) => updateAttributes(patch)}
+          siteId={siteId}
+        />
+      }
     >
       <div
-        className={`sparktype-cta sparktype-cta--${layout} sparktype-cta--align-${align} sparktype-cta--${color} cta-card cta-card--${layout} cta-card--align-${align} callout-card--${color}`}
+        className={`sparktype-cta sparktype-cta--${layout} sparktype-cta--align-${align} sparktype-color--${color} cta-card cta-card--${layout} cta-card--align-${align} callout-card--${color}`}
+        style={paletteCardStyle(paletteEntry)}
       >
         {displayUrl ? (
           <img className="sparktype-cta__image" src={displayUrl} alt="" contentEditable={false} />
@@ -312,6 +327,10 @@ export const CallToAction = Node.create({
   defining: true,
   isolating: true,
   draggable: true,
+
+  addOptions() {
+    return { siteId: '' };
+  },
 
   addAttributes() {
     return {

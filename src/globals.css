@@ -571,41 +571,8 @@
     @apply col-span-6 w-full text-xs;
   }
 
-  .callout-swatch--white {
-    background-color: #ffffff;
-  }
-
-  .callout-swatch--grey {
-    background-color: #d1d5db;
-  }
-
-  .callout-swatch--blue {
-    background-color: #b6d4f5;
-  }
-
-  .callout-swatch--green {
-    background-color: #b7e4c7;
-  }
-
-  .callout-swatch--yellow {
-    background-color: #f7e08a;
-  }
-
-  .callout-swatch--red {
-    background-color: #f5b5b5;
-  }
-
-  .callout-swatch--pink {
-    background-color: #f6bcd6;
-  }
-
-  .callout-swatch--purple {
-    background-color: #d6c6f5;
-  }
-
-  .callout-swatch--accent {
-    background-color: color-mix(in srgb, var(--primary) 45%, #ffffff);
-  }
+  /* sparktype-palette: swatches paint the resolved palette inline, so the
+     fixed callout-swatch--* classes are no longer needed. */
 }
 
 /* cta card */

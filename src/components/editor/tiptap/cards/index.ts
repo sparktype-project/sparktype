@@ -26,5 +26,9 @@ export type {
 export function getCardExtensions(
   opts: { siteId?: string; collections?: Array<{ id: string; name: string }> } = {},
 ): Extensions {
-  return [Gallery.configure({ siteId: opts.siteId }), Callout, CallToAction];
+  return [
+    Gallery.configure({ siteId: opts.siteId }),
+    Callout.configure({ siteId: opts.siteId ?? '' }),
+    CallToAction.configure({ siteId: opts.siteId ?? '' }),
+  ];
 }
