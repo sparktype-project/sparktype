@@ -9,6 +9,7 @@ import {
   remarkSparktypeCards,
   type CardHandler,
 } from '../cardDirectives';
+import { CARD_RENDER_HANDLERS } from '../cardHandlers';
 import { renderMarkdownToHtml } from '../markdownPipeline';
 
 /** Same chain the render pipeline uses for directives, minus the site-specific stages. */
@@ -158,6 +159,24 @@ describe('remarkSparktypeCards', () => {
     await renderDirectives(':::capture{title="He said &quot;hi&quot;"}\ntext\n:::');
 
     expect(seen).toEqual([{ title: 'He said "hi"' }]);
+  });
+
+  test('the real callout handler emits the generic palette class for any slug', async () => {
+    registerCardHandler('callout', CARD_RENDER_HANDLERS.callout);
+
+    const html = await renderDirectives(':::callout{color="brand"}\nhi\n:::');
+
+    expect(html).toContain('sparktype-color--brand');
+    expect(html).not.toContain('sparktype-callout--brand');
+  });
+
+  test('the real callout handler still emits blue and the default colour class', async () => {
+    registerCardHandler('callout', CARD_RENDER_HANDLERS.callout);
+
+    expect(await renderDirectives(':::callout{color="blue"}\nhi\n:::')).toContain(
+      'sparktype-color--blue',
+    );
+    expect(await renderDirectives(':::callout\nhi\n:::')).toContain('sparktype-color--green');
   });
 });
 

@@ -74,7 +74,7 @@ function element(hName: string, className: string[], children: DirectiveChild[] 
  * Renders a `:::cta` directive as:
  *
  * ```html
- * <div class="sparktype-cta sparktype-cta--immersive sparktype-cta--align-left sparktype-cta--grey">
+ * <div class="sparktype-cta sparktype-cta--immersive sparktype-cta--align-left sparktype-color--grey">
  *   <img class="sparktype-cta__image" ...>
  *   <div class="sparktype-cta__body"><p>...</p></div>
  *   <a class="sparktype-cta__button sparktype-cta__button--accent" href="/signup">Get started</a>
@@ -83,6 +83,8 @@ function element(hName: string, className: string[], children: DirectiveChild[] 
  *
  * The button is a link only when the href is safe; otherwise it degrades to a
  * non-link span. An external target always carries `rel="noopener noreferrer"`.
+ * The background is a generic palette class, so themes and site palettes own
+ * the actual colour values.
  */
 const ctaHandler: CardHandler = (node) => {
   const layout = readAttr(node, 'layout') === 'minimal' ? 'minimal' : 'immersive';
@@ -139,7 +141,7 @@ const ctaHandler: CardHandler = (node) => {
         'sparktype-cta',
         `sparktype-cta--${layout}`,
         `sparktype-cta--align-${align}`,
-        `sparktype-cta--${color}`,
+        `sparktype-color--${color}`,
       ],
     },
   };

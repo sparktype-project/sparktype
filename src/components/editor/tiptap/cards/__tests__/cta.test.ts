@@ -197,8 +197,21 @@ describe('CTA card', () => {
 
     expect(html).toContain('sparktype-cta--minimal');
     expect(html).toContain('sparktype-cta--align-center');
-    expect(html).toContain('sparktype-cta--yellow');
+    expect(html).toContain('sparktype-color--yellow');
     expect(html).not.toContain('style=');
+  });
+
+  test('a custom palette colour renders its own generic class', async () => {
+    const html = await renderDirectives(':::cta{color="brand" button="Go" href="/go"}\nBody\n:::');
+
+    expect(html).toContain('sparktype-color--brand');
+    expect(html).not.toContain('sparktype-cta--brand');
+  });
+
+  test('a CTA with no colour renders the default palette class', async () => {
+    const html = await renderDirectives(':::cta{button="Go" href="/go"}\nBody\n:::');
+
+    expect(html).toContain('sparktype-color--grey');
   });
 
   test('the sanitised pipeline output keeps CTA classes and the button', async () => {
@@ -207,7 +220,7 @@ describe('CTA card', () => {
     );
     const safe = sanitizeHtml(html);
 
-    expect(safe).toContain('sparktype-cta--pink');
+    expect(safe).toContain('sparktype-color--pink');
     expect(safe).toContain('sparktype-cta__button');
     expect(safe).toContain('href="/go"');
     expect(safe).toContain('<strong>this</strong>');
