@@ -5,13 +5,20 @@ import { useParams } from 'react-router-dom';
 
 // State Management and Services
 import { useAppStore } from '@/core/state/useAppStore';
-import { getAvailableThemes } from '@/core/services/config/configHelpers.service';
+import { getAvailableThemes, getJsonAsset } from '@/core/services/config/configHelpers.service';
 import { getMergedThemeDataForForm } from '@/core/services/config/theme.service';
+import { mergePalette } from '@/core/services/palette.service';
 import { importThemeFromZip } from '@/core/services/themeImport.service';
 
 // Types
 import { type AppStore } from '@/core/state/useAppStore';
-import { type Manifest, type ThemeConfig, type ThemeInfo } from '@/core/types';
+import {
+  type Manifest,
+  type PaletteColor,
+  type ThemeConfig,
+  type ThemeInfo,
+  type ThemeManifest,
+} from '@/core/types';
 import { type RJSFSchema } from '@rjsf/utils';
 
 // UI Components
@@ -19,6 +26,7 @@ import { Button } from '@/core/components/ui/button';
 import { Label } from '@/core/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/core/components/ui/select';
 import SchemaDrivenForm from '@/core/components/SchemaDrivenForm';
+import { PaletteEditor } from '@/features/site-settings/components/PaletteEditor';
 import ThemeImportReportDialog, { type ThemeImportReport } from '@/features/site-settings/components/ThemeImportReportDialog';
 import { toast } from 'sonner';
 
@@ -41,6 +49,8 @@ export default function ThemeSettingsPage() {
   const [formData, setFormData] = useState<Record<string, unknown>>({});
   const [schema, setSchema] = useState<RJSFSchema | null>(null);
   const [availableThemes, setAvailableThemes] = useState<ThemeInfo[]>([]);
+  const [themePalette, setThemePalette] = useState<PaletteColor[]>([]);
+  const [sitePalette, setSitePalette] = useState<PaletteColor[]>([]);
 
   // Effect to initialize the form state from the store
   useEffect(() => {
@@ -61,9 +71,18 @@ export default function ThemeSettingsPage() {
           siteId
         );
 
+        const themeManifest = await getJsonAsset<ThemeManifest>(
+          { siteId },
+          'theme',
+          currentThemeName,
+          'theme.json'
+        );
+
         setSchema(themeSchema);
         setFormData(initialConfig);
         setSelectedTheme(currentThemeName);
+        setThemePalette(themeManifest?.palette ?? []);
+        setSitePalette(site.manifest.theme.palette ?? []);
       } catch (error) {
         console.error('Failed to initialize appearance settings:', error);
         toast.error('Failed to load appearance settings');
@@ -81,6 +100,11 @@ export default function ThemeSettingsPage() {
     setHasChanges(true);
   }, []);
 
+  const handlePaletteChange = useCallback((next: PaletteColor[]) => {
+    setSitePalette(next);
+    setHasChanges(true);
+  }, []);
+
   // Handle the user selecting a new theme from the dropdown
   const handleThemeChange = useCallback(async (newThemeName: string) => {
     if (newThemeName === selectedTheme || !site) return;
@@ -93,9 +117,17 @@ export default function ThemeSettingsPage() {
         siteId
       );
 
+      const themeManifest = await getJsonAsset<ThemeManifest>(
+        { siteId },
+        'theme',
+        newThemeName,
+        'theme.json'
+      );
+
       setSchema(newSchema);
       setFormData(newMergedConfig);
       setSelectedTheme(newThemeName);
+      setThemePalette(themeManifest?.palette ?? []);
       setHasChanges(true);
     } catch (error) {
       console.error('Failed to load new theme:', error);
@@ -151,6 +183,14 @@ export default function ThemeSettingsPage() {
         );
         setSchema(refreshedSchema);
         setFormData(refreshedConfig);
+
+        const themeManifest = await getJsonAsset<ThemeManifest>(
+          { siteId },
+          'theme',
+          selectedTheme,
+          'theme.json'
+        );
+        setThemePalette(themeManifest?.palette ?? []);
       }
 
       if (result.warnings?.length) {
@@ -185,6 +225,7 @@ export default function ThemeSettingsPage() {
           ...site.manifest.theme,
           name: selectedTheme,
           config: formData as ThemeConfig['config'],
+          palette: sitePalette.length > 0 ? sitePalette : undefined,
         },
       };
       await updateManifestAction(siteId, newManifest);
@@ -276,6 +317,21 @@ export default function ThemeSettingsPage() {
               </p>
             </div>
           )}
+
+          <div className="border-t pt-6 space-y-4">
+            <div>
+              <h3 className="text-lg font-medium">Colours</h3>
+              <p className="text-sm text-muted-foreground">
+                Colours for callouts, calls to action and columns. Restyle a theme colour or add
+                your own.
+              </p>
+            </div>
+            <PaletteEditor
+              palette={mergePalette(themePalette, sitePalette)}
+              themePalette={themePalette}
+              onChange={handlePaletteChange}
+            />
+          </div>
         </div>
 
         <div className="flex justify-end pt-4 border-t">
