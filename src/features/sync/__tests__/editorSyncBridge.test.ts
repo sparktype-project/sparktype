@@ -32,6 +32,23 @@ describe('editorSyncBridge', () => {
     expect(reload).toHaveBeenCalledWith('site-a', 'content/a.md');
   });
 
+  test('passes the editor refusal back so the engine knows the text was kept', () => {
+    registerEditorBridge({
+      getOpenDirtyPath: () => 'content/a.md',
+      reloadOpenPath: () => false,
+    });
+
+    expect(reloadOpenPath('site-a', 'content/a.md')).toBe(false);
+    expect(editorSyncHooks.reloadOpenPath('site-a', 'content/a.md')).toBe(false);
+
+    registerEditorBridge({
+      getOpenDirtyPath: () => null,
+      reloadOpenPath: () => true,
+    });
+
+    expect(reloadOpenPath('site-a', 'content/a.md')).toBe(true);
+  });
+
   test('swallows a bridge that throws so a sync cycle keeps going', () => {
     registerEditorBridge({
       getOpenDirtyPath: () => {

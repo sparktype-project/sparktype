@@ -1,5 +1,5 @@
 import { forwardRef, useImperativeHandle, type ReactNode } from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import EditContentPage from '../EditContentPage';
@@ -10,6 +10,8 @@ import { useFileContent } from '@/features/editor/hooks/useFileContent';
 import { useFilePersistence } from '@/features/editor/hooks/useFilePersistence';
 import { useEditor } from '@/features/editor/contexts/useEditor';
 import { useServicesSyncStore } from '@/core/services/sync/servicesSyncStore';
+import { getContentFileRaw } from '@/core/services/localFileSystem.service';
+import { generateContentHash } from '@/core/libraries/utils';
 import type { Collection } from '@/core/types';
 
 vi.mock('@/core/state/useAppStore', () => ({
@@ -36,8 +38,13 @@ vi.mock('@/features/editor/contexts/useEditor', () => ({
   useEditor: vi.fn(),
 }));
 
-const { registerEditorBridgeMock } = vi.hoisted(() => ({
+vi.mock('@/core/services/localFileSystem.service', () => ({
+  getContentFileRaw: vi.fn(),
+}));
+
+const { registerEditorBridgeMock, editorState } = vi.hoisted(() => ({
   registerEditorBridgeMock: vi.fn(),
+  editorState: { content: 'Body copy', initializedWith: [] as string[] },
 }));
 
 vi.mock('@/features/sync/editorSyncBridge', () => ({
@@ -84,8 +91,11 @@ vi.mock('@/components/editor/tiptap/TipTapEditor', () => ({
     ref,
   ) {
     useImperativeHandle(ref, () => ({
-      getMarkdown: () => 'Body copy',
-      initializeWithContent: () => undefined,
+      getMarkdown: () => editorState.content,
+      initializeWithContent: (markdown: string) => {
+        editorState.content = markdown;
+        editorState.initializedWith.push(markdown);
+      },
     }));
 
     return (
@@ -105,6 +115,22 @@ const mockUsePageIdentifier = vi.mocked(usePageIdentifier);
 const mockUseFileContent = vi.mocked(useFileContent);
 const mockUseFilePersistence = vi.mocked(useFilePersistence);
 const mockUseEditor = vi.mocked(useEditor);
+const mockGetContentFileRaw = vi.mocked(getContentFileRaw);
+
+const editor = {
+  hasUnsavedChanges: false,
+  setHasUnsavedChanges: vi.fn(),
+  setHasUnsavedChangesSinceManualSave: vi.fn(),
+  setSaveState: vi.fn(),
+  setContentHash: vi.fn(),
+  setLastSavedHash: vi.fn(),
+};
+
+const fileContent = {
+  handleFrontmatterChange: vi.fn(),
+  replaceFrontmatter: vi.fn(),
+  onContentModified: vi.fn(),
+};
 
 let currentSite: {
   manifest: { title: string; structure: unknown[]; collections: Collection[]; theme: { name: string; config: Record<string, unknown> } };
@@ -143,19 +169,63 @@ let currentSite: {
   themeFiles: [],
 };
 
-function renderPage() {
-  return render(
+function pageTree() {
+  return (
     <MemoryRouter initialEntries={['/sites/site-1/edit/content/posts']}>
       <Routes>
         <Route path="/sites/:siteId/edit/content/:slug" element={<EditContentPage />} />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+}
+
+function renderPage() {
+  return render(pageTree());
+}
+
+interface TestEditorBridge {
+  getOpenDirtyPath(siteId: string): string | null;
+  reloadOpenPath(siteId: string, path: string): boolean | void;
+}
+
+function registeredBridge(): TestEditorBridge | null {
+  const calls = registerEditorBridgeMock.mock.calls;
+
+  for (let index = calls.length - 1; index >= 0; index -= 1) {
+    if (calls[index][0]) return calls[index][0] as TestEditorBridge;
+  }
+
+  return null;
+}
+
+function useBodyPage() {
+  mockUseFileContent.mockReturnValue({
+    status: 'ready',
+    frontmatter: {
+      title: 'Posts',
+      description: 'Standalone page',
+      layout: 'listing',
+      displayCollection: false,
+    },
+    slug: 'posts',
+    setSlug: vi.fn(),
+    handleFrontmatterChange: fileContent.handleFrontmatterChange,
+    replaceFrontmatter: fileContent.replaceFrontmatter,
+    onContentModified: fileContent.onContentModified,
+    applyPendingSlugChange: vi.fn(),
+    hasPendingSlugChange: false,
+  });
 }
 
 describe('EditContentPage', () => {
   beforeEach(() => {
     useServicesSyncStore.setState({ statuses: {} });
+    editor.hasUnsavedChanges = false;
+    editorState.content = 'Body copy';
+    editorState.initializedWith = [];
+    mockGetContentFileRaw.mockReset();
+    mockGetContentFileRaw.mockResolvedValue(null);
+    (mockUseAppStore as unknown as { setState: ReturnType<typeof vi.fn> }).setState = vi.fn();
     mockUseAppStore.mockImplementation((selector: unknown) => {
       const state = {
         getSiteById: () => currentSite,
@@ -213,8 +283,9 @@ describe('EditContentPage', () => {
       },
       slug: 'posts',
       setSlug: vi.fn(),
-      handleFrontmatterChange: vi.fn(),
-      onContentModified: vi.fn(),
+      handleFrontmatterChange: fileContent.handleFrontmatterChange,
+      replaceFrontmatter: fileContent.replaceFrontmatter,
+      onContentModified: fileContent.onContentModified,
       applyPendingSlugChange: vi.fn(),
       hasPendingSlugChange: false,
     });
@@ -223,9 +294,15 @@ describe('EditContentPage', () => {
       handleDelete: vi.fn(),
     });
 
-    mockUseEditor.mockReturnValue({
+    mockUseEditor.mockImplementation(() => ({
       activeProviderUploadCount: 0,
-    } as ReturnType<typeof useEditor>);
+      hasUnsavedChanges: editor.hasUnsavedChanges,
+      setHasUnsavedChanges: editor.setHasUnsavedChanges,
+      setHasUnsavedChangesSinceManualSave: editor.setHasUnsavedChangesSinceManualSave,
+      setSaveState: editor.setSaveState,
+      setContentHash: editor.setContentHash,
+      setLastSavedHash: editor.setLastSavedHash,
+    }) as unknown as ReturnType<typeof useEditor>);
 
     currentSite = {
       manifest: {
@@ -299,6 +376,7 @@ describe('EditContentPage', () => {
       slug: 'posts/first-post',
       setSlug: vi.fn(),
       handleFrontmatterChange: vi.fn(),
+      replaceFrontmatter: vi.fn(),
       onContentModified: vi.fn(),
       applyPendingSlugChange: vi.fn(),
       hasPendingSlugChange: false,
@@ -322,6 +400,7 @@ describe('EditContentPage', () => {
       slug: 'about',
       setSlug: vi.fn(),
       handleFrontmatterChange: vi.fn(),
+      replaceFrontmatter: vi.fn(),
       onContentModified: vi.fn(),
       applyPendingSlugChange: vi.fn(),
       hasPendingSlugChange: false,
@@ -344,6 +423,7 @@ describe('EditContentPage', () => {
       slug: 'legacy-page',
       setSlug: vi.fn(),
       handleFrontmatterChange: vi.fn(),
+      replaceFrontmatter: vi.fn(),
       onContentModified: vi.fn(),
       applyPendingSlugChange: vi.fn(),
       hasPendingSlugChange: false,
@@ -366,6 +446,7 @@ describe('EditContentPage', () => {
       slug: 'posts',
       setSlug: vi.fn(),
       handleFrontmatterChange: vi.fn(),
+      replaceFrontmatter: vi.fn(),
       onContentModified: vi.fn(),
       applyPendingSlugChange: vi.fn(),
       hasPendingSlugChange: false,
@@ -401,6 +482,77 @@ describe('EditContentPage', () => {
     });
 
     expect(screen.queryByText(UPDATE_BANNER_COPY)).not.toBeInTheDocument();
+  });
+
+  test('does not reload a dirty page and reports that the reload was refused', async () => {
+    useBodyPage();
+    editor.hasUnsavedChanges = true;
+
+    renderPage();
+    await screen.findByTestId('tiptap-editor');
+
+    const reloaded = registeredBridge()?.reloadOpenPath('site-1', 'content/posts.md');
+
+    expect(reloaded).toBe(false);
+    expect(mockGetContentFileRaw).not.toHaveBeenCalled();
+    expect(editorState.initializedWith).not.toContain('Remote copy');
+  });
+
+  test('replaces a clean page and keeps it saved instead of dirty', async () => {
+    useBodyPage();
+    mockGetContentFileRaw.mockResolvedValue(
+      '---\ntitle: Posts\nlayout: listing\n---\n\nRemote copy',
+    );
+
+    renderPage();
+    await screen.findByTestId('tiptap-editor');
+
+    const reloaded = registeredBridge()?.reloadOpenPath('site-1', 'content/posts.md');
+
+    expect(reloaded).toBe(true);
+    await waitFor(() => expect(editorState.content).toBe('Remote copy'));
+
+    const parsedFrontmatter = { title: 'Posts', layout: 'listing' };
+    const savedHash = generateContentHash(parsedFrontmatter, 'Remote copy');
+
+    expect(fileContent.replaceFrontmatter).toHaveBeenCalledWith(parsedFrontmatter);
+    expect(fileContent.handleFrontmatterChange).not.toHaveBeenCalled();
+    expect(editor.setContentHash).toHaveBeenLastCalledWith(savedHash);
+    expect(editor.setLastSavedHash).toHaveBeenLastCalledWith(savedHash);
+    expect(editor.setHasUnsavedChanges).toHaveBeenLastCalledWith(false);
+    expect(editor.setSaveState).toHaveBeenLastCalledWith('saved');
+    // No content-modified signal, so the pending-autosave path is never entered.
+    expect(fileContent.onContentModified).not.toHaveBeenCalled();
+  });
+
+  test('abandons a reload when the page becomes dirty while storage is being read', async () => {
+    useBodyPage();
+    let finishRead: (raw: string) => void = () => {};
+    mockGetContentFileRaw.mockImplementation(
+      () =>
+        new Promise<string | null>((resolve) => {
+          finishRead = resolve;
+        }),
+    );
+
+    const view = renderPage();
+    await screen.findByTestId('tiptap-editor');
+    const initialisedBeforeReload = editorState.initializedWith.length;
+
+    const reloaded = registeredBridge()?.reloadOpenPath('site-1', 'content/posts.md');
+    expect(reloaded).toBe(true);
+
+    editor.hasUnsavedChanges = true;
+    view.rerender(pageTree());
+
+    await act(async () => {
+      finishRead('---\ntitle: Posts\nlayout: listing\n---\n\nRemote copy');
+      await Promise.resolve();
+    });
+
+    expect(editorState.initializedWith.length).toBe(initialisedBeforeReload);
+    expect(fileContent.replaceFrontmatter).not.toHaveBeenCalled();
+    expect(editor.setContentHash).not.toHaveBeenCalled();
   });
 
   test('registers the open page with the sync bridge on mount and clears it on unmount', () => {

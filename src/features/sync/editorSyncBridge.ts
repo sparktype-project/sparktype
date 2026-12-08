@@ -10,8 +10,11 @@ import type { EditorHooks } from '@/core/services/sync/syncEngine';
 export interface EditorBridge {
   /** The content path open with unsaved edits, if any. */
   getOpenDirtyPath(siteId: string): string | null;
-  /** Re-read a page from storage into the open editor, if it is the one on screen. */
-  reloadOpenPath(siteId: string, path: string): void;
+  /**
+   * Re-read a page from storage into the open editor, if it is the one on screen.
+   * Returns `false` when the editor refused because the page is dirty; nothing is replaced then.
+   */
+  reloadOpenPath(siteId: string, path: string): boolean | void;
 }
 
 let registered: EditorBridge | null = null;
@@ -30,13 +33,14 @@ export function getOpenDirtyPath(siteId: string): string | null {
   }
 }
 
-export function reloadOpenPath(siteId: string, path: string): void {
+export function reloadOpenPath(siteId: string, path: string): boolean | void {
   if (!registered) return;
 
   try {
-    registered.reloadOpenPath(siteId, path);
+    return registered.reloadOpenPath(siteId, path);
   } catch {
     // A reload is a courtesy to the editor; a failure must not stop the sync cycle.
+    return undefined;
   }
 }
 
