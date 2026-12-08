@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -123,6 +124,16 @@ const THREE_COLUMNS = [
   ':::',
   '::::',
 ].join('\n');
+
+describe('columns editor layout', () => {
+  test('the React content wrapper is transparent to the grid so columns sit side by side', () => {
+    const css = readFileSync(`${process.cwd()}/src/globals.css`, 'utf8');
+
+    expect(css).toMatch(
+      /\.card-columns__grid\s*>\s*\[data-node-view-content-react\]\s*\{[^}]*display:\s*contents/,
+    );
+  });
+});
 
 describe('columns card markdown', () => {
   test('round-trips the spec example byte for byte', () => {

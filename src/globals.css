@@ -527,6 +527,13 @@
     margin-block: var(--columns-editor-margin, 1rem);
   }
 
+  /* TipTap's React node view inserts `[data-node-view-content-react]` between
+     the grid and the columns; make it transparent so the columns are the grid
+     items instead of one stacked block. */
+  .card-columns__grid > [data-node-view-content-react] {
+    display: contents;
+  }
+
   /* The editor-only guide: authors can see where each column starts and ends. */
   .tiptap .card-columns .card-column {
     @apply min-w-0 rounded-md border border-dotted border-border/40 p-2;
