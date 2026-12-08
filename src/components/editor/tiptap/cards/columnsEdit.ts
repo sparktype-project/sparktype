@@ -55,6 +55,39 @@ function appendBlocks(into: ProseMirrorNode, extra: ProseMirrorNode): ProseMirro
 }
 
 /**
+ * The caret position after a count change: inside the first new column when
+ * raising, at the end of the merged content in the last kept column when
+ * lowering, and null when the count did not change.
+ */
+export function countChangeCaretPos(
+  doc: ProseMirrorNode,
+  pos: number,
+  previousCount: number,
+): number | null {
+  const node = doc.nodeAt(pos);
+
+  if (!node || node.type.name !== 'columns' || node.childCount === previousCount) {
+    return null;
+  }
+
+  let lastColumnPos = pos + 1;
+
+  for (let index = 0; index < node.childCount - 1; index += 1) {
+    lastColumnPos += node.child(index).nodeSize;
+  }
+
+  if (node.childCount > previousCount) {
+    const newColumn = node.child(node.childCount - 1);
+
+    return newColumn.childCount > 0 ? lastColumnPos + 2 : lastColumnPos + 1;
+  }
+
+  const lastColumn = node.child(node.childCount - 1);
+
+  return lastColumnPos + lastColumn.nodeSize - 1;
+}
+
+/**
  * Set the number of `:::column` children on the columns node at `pos`.
  *
  * Raising the count appends empty columns. Lowering it appends the content of

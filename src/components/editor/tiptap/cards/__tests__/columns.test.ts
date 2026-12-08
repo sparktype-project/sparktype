@@ -136,7 +136,7 @@ describe('columns editor layout', () => {
 });
 
 describe('columns card markdown', () => {
-  test('round-trips the spec example byte for byte', () => {
+  test('round-trips the spec example in canonical form (default margin omitted)', () => {
     const editor = createEditor(SPEC_EXAMPLE);
     const node = blocks(editor)[0];
 
@@ -310,6 +310,25 @@ describe('columns card markdown', () => {
     );
   });
 
+  test('legacy column group markup over twelve columns merges extras into the twelfth', () => {
+    const source = [
+      '<column_group>',
+      ...Array.from(
+        { length: 13 },
+        (_value, index) => `<column>\nColumn ${index + 1}\n</column>`,
+      ),
+      '</column_group>',
+    ].join('\n');
+    const editor = createEditor(source);
+    const columns = blocks(editor)[0];
+
+    expect(columns?.type).toBe(NODE_NAMES.columns);
+    expect(columns?.attrs?.count).toBe(12);
+    expect(columns?.content).toHaveLength(12);
+    expect(texts(columns?.content?.[11] ?? {})).toEqual(['Column 12', 'Column 13']);
+    expect(editor.getMarkdown()).toContain('::::columns{count="12"}');
+  });
+
   test('a columns card never nests inside a column', () => {
     const editor = createEditor(THREE_COLUMNS);
     const pos = columnsPos(editor);
@@ -402,10 +421,7 @@ describe('columns node view', () => {
     );
   });
 
-  test('raising the count appends an empty column to the document', async () => {
-    const user = userEvent.setup();
-    const editor = createEditor(THREE_COLUMNS);
-    const pos = columnsPos(editor);
+  function renderEditorNode(editor: Editor, pos: number) {
     const props = {
       node: editor.state.doc.nodeAt(pos),
       updateAttributes: vi.fn(),
@@ -415,7 +431,15 @@ describe('columns node view', () => {
       getPos: () => pos,
     } as unknown as ReactNodeViewProps<HTMLDivElement>;
 
-    render(createElement(ColumnsNodeView, props));
+    return render(createElement(ColumnsNodeView, props));
+  }
+
+  test('raising the count appends an empty column and puts the caret in it', async () => {
+    const user = userEvent.setup();
+    const editor = createEditor(THREE_COLUMNS);
+    const pos = columnsPos(editor);
+
+    renderEditorNode(editor, pos);
 
     await user.click(screen.getByRole('button', { name: 'Increase columns' }));
 
@@ -423,7 +447,38 @@ describe('columns node view', () => {
     expect(node?.childCount).toBe(4);
     expect(node?.attrs.count).toBe(4);
     expect(node?.child(3).textContent).toBe('');
-    expect(editor.state.selection.from).toBeGreaterThan(pos);
-    expect(editor.state.selection.from).toBeLessThan(pos + (node?.nodeSize ?? 0));
+
+    let fourthColumnStart = pos + 1;
+
+    for (let index = 0; index < 3; index += 1) {
+      fourthColumnStart += node?.child(index).nodeSize ?? 0;
+    }
+
+    const fourthColumnEnd = fourthColumnStart + (node?.child(3).nodeSize ?? 0);
+    expect(editor.state.selection.from).toBeGreaterThan(fourthColumnStart);
+    expect(editor.state.selection.from).toBeLessThan(fourthColumnEnd);
+  });
+
+  test('lowering the count puts the caret at the end of the merged content', async () => {
+    const user = userEvent.setup();
+    const editor = createEditor(THREE_COLUMNS);
+    const pos = columnsPos(editor);
+
+    renderEditorNode(editor, pos);
+
+    await user.click(screen.getByRole('button', { name: 'Decrease columns' }));
+
+    const node = editor.state.doc.nodeAt(pos);
+    expect(node?.childCount).toBe(2);
+
+    const lastColumnStart = pos + 1 + (node?.child(0).nodeSize ?? 0);
+    const lastColumnEnd = lastColumnStart + (node?.child(1).nodeSize ?? 0);
+
+    expect(editor.state.selection.from).toBeGreaterThan(lastColumnStart);
+    expect(editor.state.selection.from).toBeLessThan(lastColumnEnd);
+    expect(
+      editor.state.doc.textBetween(lastColumnStart, editor.state.selection.from),
+    ).toContain('Third');
+    expect(editor.state.doc.textBetween(editor.state.selection.from, lastColumnEnd)).toBe('');
   });
 });

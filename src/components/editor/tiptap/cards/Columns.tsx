@@ -24,7 +24,7 @@ import {
 import type { PaletteColor } from '@/core/types';
 import { NODE_NAMES } from '../constants';
 import { CardView } from './CardView';
-import { setColumnCount } from './columnsEdit';
+import { countChangeCaretPos, setColumnCount } from './columnsEdit';
 import { createContainerDirective, renderContainerDirective } from './directives';
 import { FIGURE_WIDTH_OPTIONS } from './Figure';
 import { ColorSetting, SegmentedSetting, SettingsPanel } from './SettingsPanel';
@@ -238,12 +238,20 @@ export function ColumnsNodeView(props: ReactNodeViewProps<HTMLDivElement>) {
       return;
     }
 
+    const previousCount = node.childCount;
     const tr = setColumnCount(editor.state.tr, pos, next);
 
     if (tr.docChanged) {
-      // Keep the card active so its settings stay visible while the author
-      // adjusts several settings in a row. A selection change adds no step.
-      tr.setSelection(Selection.near(tr.doc.resolve(Math.min(pos + 2, tr.doc.content.size))));
+      // Keep the card active and land the caret where the change happened:
+      // in the new column when raising, at the end of the merged content when
+      // lowering. A selection change adds no step.
+      const caret = countChangeCaretPos(tr.doc, pos, previousCount);
+
+      if (caret !== null) {
+        const raising = (tr.doc.nodeAt(pos)?.childCount ?? previousCount) > previousCount;
+        tr.setSelection(Selection.near(tr.doc.resolve(caret), raising ? 1 : -1));
+      }
+
       editor.view.dispatch(tr);
     }
   };
@@ -376,12 +384,29 @@ export const Columns = Node.create<ColumnsOptions>({
 
   parseHTML() {
     const legacyAttrs = (element: HTMLElement) => {
-      const count = Array.from(element.children).filter(
+      const columnElements = Array.from(element.children).filter(
         (child) =>
           child.tagName.toLowerCase() === 'column' || child.hasAttribute('data-column'),
-      ).length;
+      );
+      // Legacy CSS only ever drew up to four columns; fold anything past twelve
+      // into the twelfth like the directive path does before the parser reads
+      // the children.
+      const merged = mergeOverflowColumns(columnElements, (into, extra) => {
+        // The legacy columns hold markdown text directly, so keep each dropped
+        // column as its own paragraph instead of gluing its text to the end of
+        // the previous one.
+        const paragraph = element.ownerDocument.createElement('p');
 
-      return normalizeColumns({ count: count || undefined });
+        while (extra.firstChild) {
+          paragraph.appendChild(extra.firstChild);
+        }
+
+        into.appendChild(paragraph);
+        extra.remove();
+        return into;
+      });
+
+      return normalizeColumns({ count: merged.length || undefined });
     };
 
     return [
