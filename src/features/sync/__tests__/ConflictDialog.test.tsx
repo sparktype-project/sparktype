@@ -1,8 +1,10 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { useServicesSyncStore } from '@/core/services/sync/servicesSyncStore';
 import { ConflictDialog } from '../ConflictDialog';
+import { ServicesSyncIndicator } from '../ServicesSyncIndicator';
 
 const { resolveConflictsMock } = vi.hoisted(() => ({
   resolveConflictsMock: vi.fn(),
@@ -10,6 +12,7 @@ const { resolveConflictsMock } = vi.hoisted(() => ({
 
 vi.mock('../engineInstance', () => ({
   getSyncEngine: () => ({ resolveConflicts: resolveConflictsMock }),
+  getServiceBaseUrl: () => 'http://service.test',
 }));
 
 describe('ConflictDialog', () => {
@@ -46,5 +49,48 @@ describe('ConflictDialog', () => {
     });
     expect(aRemote).not.toBeChecked();
     expect(bLocal).not.toBeChecked();
+  });
+
+  test('keeps its choices across a status flip and prunes paths that stop conflicting', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <MemoryRouter>
+        <ServicesSyncIndicator siteId="site-a" />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole('button', { name: /Conflict/ }));
+    expect(screen.getByText('Resolve sync conflicts')).toBeInTheDocument();
+    expect(screen.getByText('a')).toBeInTheDocument();
+    expect(screen.getByText('b')).toBeInTheDocument();
+
+    const [aLocal] = screen.getAllByRole('radio');
+    await user.click(aLocal);
+    expect(aLocal).toBeChecked();
+
+    act(() => {
+      useServicesSyncStore.getState().setStatus('site-a', { status: 'syncing' });
+    });
+
+    expect(screen.getByText('Resolve sync conflicts')).toBeInTheDocument();
+    expect(screen.getByText('a')).toBeInTheDocument();
+    expect(aLocal).toBeChecked();
+
+    act(() => {
+      useServicesSyncStore.getState().setStatus('site-a', { status: 'conflict' });
+    });
+
+    expect(screen.getByText('b')).toBeInTheDocument();
+    expect(screen.getAllByRole('radio')[0]).toBeChecked();
+
+    act(() => {
+      useServicesSyncStore.getState().setStatus('site-a', { conflicts: ['content/a.md'] });
+    });
+
+    expect(screen.getByText('a')).toBeInTheDocument();
+    expect(screen.queryByText('b')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('radio')).toHaveLength(2);
+    expect(screen.getAllByRole('radio')[0]).toBeChecked();
   });
 });

@@ -19,6 +19,8 @@ import { getSyncEngine } from './engineInstance';
 
 type ConflictChoice = 'keep-local' | 'accept-remote';
 
+const NO_CONFLICTS: string[] = [];
+
 interface ConflictDialogProps {
   siteId: string;
   open: boolean;
@@ -30,7 +32,9 @@ function displayPath(path: string): string {
 }
 
 export function ConflictDialog({ siteId, open, onOpenChange }: ConflictDialogProps) {
-  const conflicts = useServicesSyncStore((state) => state.statuses[siteId]?.conflicts ?? []);
+  const conflicts = useServicesSyncStore(
+    (state) => state.statuses[siteId]?.conflicts ?? NO_CONFLICTS,
+  );
   const [choices, setChoices] = useState<Record<string, ConflictChoice>>({});
   const [isResolving, setIsResolving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +46,18 @@ export function ConflictDialog({ siteId, open, onOpenChange }: ConflictDialogPro
       setIsResolving(false);
     }
   }, [open]);
+
+  // A path that is no longer conflicting cannot be resolved; drop only its stale choice so the
+  // choices for the paths that still conflict survive a status change or a refreshed list.
+  useEffect(() => {
+    setChoices((current) => {
+      const paths = new Set(conflicts);
+      const kept = Object.entries(current).filter(([path]) => paths.has(path));
+      return kept.length === Object.keys(current).length
+        ? current
+        : Object.fromEntries(kept);
+    });
+  }, [conflicts]);
 
   const allChosen =
     conflicts.length > 0 && conflicts.every((path) => Boolean(choices[path]));

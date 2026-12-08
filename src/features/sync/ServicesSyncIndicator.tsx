@@ -6,7 +6,7 @@
  * problem. The other statuses link to the site's sync settings. Status is always carried by
  * the text, never by colour alone.
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
@@ -66,47 +66,51 @@ export function ServicesSyncIndicator({ siteId }: ServicesSyncIndicatorProps) {
     </>
   );
 
-  if (entry.status === 'conflict') {
-    return (
-      <>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-7 gap-1 px-2 text-xs"
-          onClick={() => setIsConflictOpen(true)}
-        >
-          {content}
-        </Button>
-        <ConflictDialog siteId={siteId} open={isConflictOpen} onOpenChange={setIsConflictOpen} />
-      </>
-    );
-  }
+  let indicator: ReactNode;
 
-  if (entry.status === 'signed-out') {
-    return (
-      <>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-7 gap-1 px-2 text-xs"
-          onClick={() => setIsSignInOpen(true)}
-        >
-          {content}
-        </Button>
-        <SignInDialog open={isSignInOpen} onOpenChange={setIsSignInOpen} />
-      </>
+  if (entry.status === 'conflict') {
+    indicator = (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-7 gap-1 px-2 text-xs"
+        onClick={() => setIsConflictOpen(true)}
+      >
+        {content}
+      </Button>
+    );
+  } else if (entry.status === 'signed-out') {
+    indicator = (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-7 gap-1 px-2 text-xs"
+        onClick={() => setIsSignInOpen(true)}
+      >
+        {content}
+      </Button>
+    );
+  } else {
+    indicator = (
+      <Link
+        to={`/sites/${siteId}/settings/sync`}
+        className="flex items-center gap-1 rounded px-1 text-xs text-muted-foreground hover:text-foreground"
+        title={`Sparktype Services sync: ${label}`}
+      >
+        {content}
+      </Link>
     );
   }
 
   return (
-    <Link
-      to={`/sites/${siteId}/settings/sync`}
-      className="flex items-center gap-1 rounded px-1 text-xs text-muted-foreground hover:text-foreground"
-      title={`Sparktype Services sync: ${label}`}
-    >
-      {content}
-    </Link>
+    <>
+      {indicator}
+      {/* The dialog stays mounted once opened: a sync cycle publishes `syncing` while it is
+          open, which would otherwise unmount it and throw away the person's choices. */}
+      <ConflictDialog siteId={siteId} open={isConflictOpen} onOpenChange={setIsConflictOpen} />
+      <SignInDialog open={isSignInOpen} onOpenChange={setIsSignInOpen} />
+    </>
   );
 }
