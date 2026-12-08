@@ -166,7 +166,7 @@ describe('columns render handler', () => {
     const html = await renderDirectives(markdown);
 
     expect(columnDivs(html)).toHaveLength(2);
-    expect(html).toContain('class="sparktype-callout sparktype-callout--blue"');
+    expect(html).toContain('class="sparktype-callout sparktype-color--blue"');
     expect(html).toContain('Nested note');
   });
 
@@ -208,11 +208,11 @@ describe('columns render handler', () => {
     const html = await renderDirectives(markdown);
 
     expect(columnDivs(html)).toHaveLength(2);
-    expect(html).toContain('class="sparktype-callout sparktype-callout--red"');
+    expect(html).toContain('class="sparktype-callout sparktype-color--red"');
     expect(html).toContain('Loose callout');
 
     const lastColumnIndex = html.lastIndexOf('<div class="sparktype-column">');
-    expect(html.indexOf('sparktype-callout sparktype-callout--red')).toBeGreaterThan(lastColumnIndex);
+    expect(html.indexOf('sparktype-callout sparktype-color--red')).toBeGreaterThan(lastColumnIndex);
   });
 
   test('a columns block with no column children keeps its nested content', async () => {
@@ -220,7 +220,7 @@ describe('columns render handler', () => {
       '::::columns\n:::callout{color="red"}\nNested note\n:::\n::::',
     );
 
-    expect(html).toContain('class="sparktype-callout sparktype-callout--red"');
+    expect(html).toContain('class="sparktype-callout sparktype-color--red"');
     expect(html).toContain('Nested note');
   });
 
