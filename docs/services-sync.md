@@ -61,7 +61,9 @@ Merging is three-way, per file, against the last synced revision:
 - Deleted on one side and unchanged on the other deletes the file.
 - Changed versus deleted is a conflict.
 - Markdown changed on both sides is merged line by line.
-- `manifest.json` is merged by key; arrays and scalars are whole values.
+- `manifest.json` is merged by key. Arrays of objects with a stable key (`structure` and its
+  `children` by `path`, `collectionItems` by `path`, `collections`, `tags`, `tagGroups`, `layouts`
+  and `themes` by `id`) merge element by element; other arrays and scalars are whole values.
 
 A content conflict opens the conflict dialog with keep-local or accept-remote per file. Nothing is
 pushed until every file has a choice. A page open with unsaved edits that also changed remotely
