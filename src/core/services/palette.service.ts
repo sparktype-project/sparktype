@@ -159,6 +159,11 @@ function isCssColor(value: unknown): boolean {
  * Emit one generic colour rule per palette entry. Entries whose name is not a
  * slug or whose values are not a safe colour value are skipped, so a value
  * from the site can never break out of the style block.
+ *
+ * Each rule also sets the legacy `--sparktype-callout-*` properties. Older
+ * custom themes still read those on the element, so their callout colours keep
+ * working when the theme predates the palette; current theme CSS reads the
+ * generic properties and ignores the legacy ones.
  */
 export function paletteCss(palette: PaletteColor[]): string {
   return palette
@@ -169,9 +174,17 @@ export function paletteCss(palette: PaletteColor[]): string {
         isCssColor(color.fg) &&
         isCssColor(color.border),
     )
-    .map(
-      (color) =>
-        `.sparktype-color--${color.name}{--sparktype-bg:${color.bg};--sparktype-fg:${color.fg};--sparktype-border:${color.border}}`,
-    )
+    .map((color) => {
+      const values = [
+        `--sparktype-bg:${color.bg}`,
+        `--sparktype-fg:${color.fg}`,
+        `--sparktype-border:${color.border}`,
+        `--sparktype-callout-bg:${color.bg}`,
+        `--sparktype-callout-fg:${color.fg}`,
+        `--sparktype-callout-border:${color.border}`,
+      ].join(';');
+
+      return `.sparktype-color--${color.name}{${values}}`;
+    })
     .join('\n');
 }

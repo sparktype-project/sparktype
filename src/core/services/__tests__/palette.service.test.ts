@@ -176,6 +176,20 @@ describe('paletteCss', () => {
     expect(css).toContain('--sparktype-border:#b6d4f5');
   });
 
+  it('also sets the legacy callout variables for older custom themes', () => {
+    const css = paletteCss([
+      { name: 'blue', label: 'Blue', bg: '#e8f1fd', fg: '#123a63', border: '#b6d4f5' },
+    ]);
+
+    expect(css).toContain('.sparktype-color--blue{');
+    expect(css).toContain('--sparktype-bg:#e8f1fd');
+    expect(css).toContain('--sparktype-fg:#123a63');
+    expect(css).toContain('--sparktype-border:#b6d4f5');
+    expect(css).toContain('--sparktype-callout-bg:#e8f1fd');
+    expect(css).toContain('--sparktype-callout-fg:#123a63');
+    expect(css).toContain('--sparktype-callout-border:#b6d4f5');
+  });
+
   it('accepts a var() value', () => {
     const css = paletteCss([
       { name: 'brand', label: 'Brand', bg: 'var(--color-primary)', fg: '#ffffff', border: 'var(--color-border)' },
