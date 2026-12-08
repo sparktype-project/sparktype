@@ -366,7 +366,7 @@
   }
 
   .card-figure--wide {
-    @apply -mx-4 md:-mx-10;
+    @apply -mx-2 md:-mx-8;
   }
 
   .card-figure--full {
@@ -502,7 +502,7 @@
 
   /* sparktype-gallery-width: begin */
   .card-gallery--wide {
-    @apply -mx-4 md:-mx-10;
+    @apply -mx-2 md:-mx-8;
   }
 
   .card-gallery--full {
@@ -540,7 +540,7 @@
   }
 
   .card-columns--wide {
-    @apply -mx-4 md:-mx-10;
+    @apply -mx-2 md:-mx-8;
   }
 
   .card-columns--full {
