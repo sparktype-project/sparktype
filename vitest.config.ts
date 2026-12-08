@@ -1,5 +1,5 @@
 import path from 'path';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
   resolve: {
@@ -16,6 +16,8 @@ export default defineConfig({
       'src/**/__tests__/**/*.{ts,tsx}',
       'scripts/**/*.test.mjs',
     ],
+    // Shared test fixtures live beside the tests but are not test files themselves.
+    exclude: [...configDefaults.exclude, 'src/**/__tests__/fakeServiceClient.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html'],
