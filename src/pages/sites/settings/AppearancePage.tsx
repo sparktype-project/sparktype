@@ -29,6 +29,7 @@ import SchemaDrivenForm from '@/core/components/SchemaDrivenForm';
 import { PaletteEditor } from '@/features/site-settings/components/PaletteEditor';
 import ThemeImportReportDialog, { type ThemeImportReport } from '@/features/site-settings/components/ThemeImportReportDialog';
 import { toast } from 'sonner';
+import { buildSavedTheme } from './appearanceSave';
 
 export default function ThemeSettingsPage() {
   const { siteId = '' } = useParams<{ siteId: string }>();
@@ -221,12 +222,12 @@ export default function ThemeSettingsPage() {
     try {
       const newManifest: Manifest = {
         ...site.manifest,
-        theme: {
-          ...site.manifest.theme,
-          name: selectedTheme,
-          config: formData as ThemeConfig['config'],
-          palette: sitePalette.length > 0 ? sitePalette : undefined,
-        },
+        theme: buildSavedTheme(
+          site.manifest.theme,
+          selectedTheme,
+          formData as ThemeConfig['config'],
+          sitePalette,
+        ),
       };
       await updateManifestAction(siteId, newManifest);
       setHasChanges(false);
