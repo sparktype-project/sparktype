@@ -8,6 +8,7 @@ import { loadSiteSecretsFromDb } from '@/core/services/siteSecrets.service';
 import { ensureStoragePersistence } from '@/core/services/storage/storagePersistence.service';
 import { getStorageHealth } from '@/core/services/storage/siteStorage.service';
 import { requiresAuthentication } from '@/core/services/authPolicy.service';
+import { notifySiteOpened } from '@/core/services/sync/engineRegistry';
 import type { AuthSlice } from './authSlice';
 import { toast } from 'sonner';
 
@@ -128,6 +129,9 @@ export const createSiteSlice: StateCreator<SiteSlice, [], [], SiteSlice> = (set,
           draft.sites.push({ siteId, ...loadedData });
         }
       }));
+
+      // A no-op unless a sync engine is registered; lets sync pull a newer revision on open.
+      notifySiteOpened(siteId);
 
 
       // Migration system available if needed in the future
