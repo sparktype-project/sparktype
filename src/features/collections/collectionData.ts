@@ -1,7 +1,7 @@
 import type { Manifest, MarkdownFrontmatter, ParsedMarkdownFile, LocalSiteData } from '@/core/types';
 import { getCollectionContent, getCollections } from '@/core/services/collections.service';
 import { getScheduledLabel } from '@/core/services/scheduleFormat';
-import { getTagsByIds } from '@/core/services/tags.service';
+import { getTagsByIds, getTag } from '@/core/services/tags.service';
 
 export type ItemStatus = 'draft' | 'scheduled' | 'published';
 export type ItemStatusFilter = 'all' | ItemStatus;
@@ -31,6 +31,26 @@ export function filterItemsByStatus(items: ParsedMarkdownFile[], filter: ItemSta
 export function getItemTagNames(manifest: Manifest, frontmatter: Pick<MarkdownFrontmatter, 'tags'>): string[] {
   const ids = Object.values(frontmatter.tags ?? {}).flat();
   return getTagsByIds(manifest, ids).map((tag) => tag.name);
+}
+
+function itemTagIds(frontmatter: Pick<MarkdownFrontmatter, 'tags'>): string[] {
+  return Object.values(frontmatter.tags ?? {}).flat();
+}
+
+/** Keeps the items that carry the tag. A null tag keeps everything. */
+export function filterItemsByTag(items: ParsedMarkdownFile[], tagId: string | null): ParsedMarkdownFile[] {
+  if (!tagId) return items;
+  return items.filter((item) => itemTagIds(item.frontmatter).includes(tagId));
+}
+
+/** The tags that at least one item carries, sorted by name, for the tag filter. Unknown ids are skipped. */
+export function getTagsInUse(manifest: Manifest, items: ParsedMarkdownFile[]): Array<{ id: string; name: string }> {
+  const ids = new Set(items.flatMap((item) => itemTagIds(item.frontmatter)));
+  return [...ids]
+    .map((id) => getTag(manifest, id))
+    .filter((tag): tag is NonNullable<typeof tag> => tag !== null)
+    .map((tag) => ({ id: tag.id, name: tag.name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 function dateValue(value: unknown): number | null {

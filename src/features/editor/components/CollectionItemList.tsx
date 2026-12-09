@@ -24,10 +24,13 @@ import type { ParsedMarkdownFile } from '@/core/types';
 import { getScheduledLabel } from '@/core/services/scheduleFormat';
 import {
   filterItemsByStatus,
+  filterItemsByTag,
+  getTagsInUse,
   getItemStatus,
   getItemTagNames,
   type ItemStatusFilter,
 } from '@/features/collections/collectionData';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/core/components/ui/select';
 import { cn } from '@/core/libraries/utils';
 
 const FILTERS: Array<{ value: ItemStatusFilter; label: string; empty: string }> = [
@@ -54,6 +57,7 @@ export default function CollectionItemList({ siteId, collectionId }: CollectionI
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<ParsedMarkdownFile | null>(null);
   const [filter, setFilter] = useState<ItemStatusFilter>('all');
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
 
   const collection = useMemo(() => {
     if (!site || !collectionId) return null;
@@ -72,10 +76,21 @@ export default function CollectionItemList({ siteId, collectionId }: CollectionI
     });
   }, [site, collection]);
 
-  const visibleItems = useMemo(
-    () => filterItemsByStatus(collectionItems, filter, Date.now()),
-    [collectionItems, filter],
+  const tagsInUse = useMemo(
+    () => (site ? getTagsInUse(site.manifest, collectionItems) : []),
+    [site, collectionItems],
   );
+  // A tag that no longer appears on any item must not leave the list filtered to nothing.
+  const activeTag = tagFilter && tagsInUse.some((tag) => tag.id === tagFilter) ? tagFilter : null;
+
+  const visibleItems = useMemo(
+    () => filterItemsByTag(filterItemsByStatus(collectionItems, filter, Date.now()), activeTag),
+    [collectionItems, filter, activeTag],
+  );
+
+  const emptyText = activeTag
+    ? filter === 'all' ? 'Nothing has this tag' : 'Nothing matches these filters'
+    : FILTERS.find((entry) => entry.value === filter)?.empty;
 
   const newItemPath = useMemo(() => {
     if (!collection) return '#';
@@ -134,6 +149,19 @@ export default function CollectionItemList({ siteId, collectionId }: CollectionI
               {label}
             </Button>
           ))}
+          {tagsInUse.length > 0 && (
+            <Select value={activeTag ?? 'all'} onValueChange={(value) => setTagFilter(value === 'all' ? null : value)}>
+              <SelectTrigger size="sm" className="w-auto min-w-32 rounded-full" aria-label="Filter by tag">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All tags</SelectItem>
+                {tagsInUse.map((tag) => (
+                  <SelectItem key={tag.id} value={tag.id}>{tag.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </div>
         <Button asChild className="rounded-full">
           <Link to={newItemPath}>
@@ -232,8 +260,8 @@ export default function CollectionItemList({ siteId, collectionId }: CollectionI
               </>
             ) : (
               <>
-                <p>{FILTERS.find((entry) => entry.value === filter)?.empty}</p>
-                <Button variant="outline" className="mt-4" onClick={() => setFilter('all')}>
+                <p>{emptyText}</p>
+                <Button variant="outline" className="mt-4" onClick={() => { setFilter('all'); setTagFilter(null); }}>
                   Show all items
                 </Button>
               </>

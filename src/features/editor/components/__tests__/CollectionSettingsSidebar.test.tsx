@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
+import type { Mock } from 'vitest';
 import type { LocalSiteData } from '@/core/types';
 
 const { storeState } = vi.hoisted(() => ({ storeState: {} as Record<string, unknown> }));
@@ -30,6 +31,7 @@ function site(itemCount: number): LocalSiteData {
 async function openDelete(itemCount: number) {
   storeState.getSiteById = () => site(itemCount);
   storeState.updateManifest = vi.fn();
+  storeState.deleteContentFileAndState = vi.fn();
   render(
     <MemoryRouter>
       <CollectionSettingsSidebar siteId="s1" collectionId="news" />
@@ -51,11 +53,35 @@ describe('CollectionSettingsSidebar', () => {
 
   test.each([
     [0, "It has no items. This can't be undone."],
-    [1, "Its item stays as a page but is no longer part of a collection. This can't be undone."],
-    [3, "Its 3 items stay as pages but are no longer part of a collection. This can't be undone."],
+    [1, "Keep its item as a page, or delete it too. This can't be undone."],
+    [3, "Keep its 3 items as pages, or delete them too. This can't be undone."],
   ])('the delete confirmation for %i items says what happens to them', async (count, text) => {
     await openDelete(count);
     expect(screen.getByText('Delete News?')).toBeInTheDocument();
     expect(screen.getByText(text)).toBeInTheDocument();
+  });
+});
+
+describe('deleting a collection', () => {
+  test('with no items there is one delete button', async () => {
+    await openDelete(0);
+    expect(screen.getByRole('button', { name: 'Delete collection' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /keep items/ })).not.toBeInTheDocument();
+  });
+
+  test('keeping items removes only the collection', async () => {
+    await openDelete(2);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete collection, keep items' }));
+    expect(storeState.deleteContentFileAndState).not.toHaveBeenCalled();
+    expect(storeState.updateManifest).toHaveBeenCalledTimes(1);
+    expect((storeState.updateManifest as Mock).mock.calls[0][1].collections).toEqual([]);
+  });
+
+  test('deleting the items removes each one, then the collection', async () => {
+    await openDelete(2);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete collection and 2 items' }));
+    expect(storeState.deleteContentFileAndState).toHaveBeenCalledWith('s1', 'content/news/n0.md');
+    expect(storeState.deleteContentFileAndState).toHaveBeenCalledWith('s1', 'content/news/n1.md');
+    expect(storeState.updateManifest).toHaveBeenCalledTimes(1);
   });
 });

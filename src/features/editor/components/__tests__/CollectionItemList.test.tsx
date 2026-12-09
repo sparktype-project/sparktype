@@ -60,6 +60,7 @@ describe('CollectionItemList filters and tags', () => {
       ...site.contentFiles!.filter((file) => file.path !== 'content/posts/launch-day.md'),
       extra('content/posts/live.md', 'Live post', { date: '2026-02-01', tags: { topics: ['t1'] } }),
       extra('content/posts/held.md', 'Held post', { date: '2026-02-02', published: false }),
+      extra('content/posts/other.md', 'Other post', { date: '2026-02-03' }),
     ];
     storeState.getSiteById = () => site;
     storeState.updateContentFileOnly = vi.fn();
@@ -100,5 +101,26 @@ describe('CollectionItemList filters and tags', () => {
   test('the primary action is New item', () => {
     renderFilterable();
     expect(screen.getByRole('link', { name: 'New item' })).toBeInTheDocument();
+  });
+
+  test('the tag filter narrows the list to items with that tag', async () => {
+    renderFilterable();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Filter by tag' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Process' }));
+    expect(screen.getByText('Live post')).toBeInTheDocument();
+    expect(screen.queryByText('Other post')).not.toBeInTheDocument();
+    expect(screen.queryByText('Held post')).not.toBeInTheDocument();
+  });
+
+  test('no tag filter appears when no item has a tag', () => {
+    const site = createSiteFixture('collectionSite');
+    site.contentFiles!.forEach((file) => { delete file.frontmatter.tags; });
+    storeState.getSiteById = () => site;
+    render(
+      <MemoryRouter>
+        <CollectionItemList siteId={site.siteId} collectionId="posts" />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('combobox', { name: 'Filter by tag' })).not.toBeInTheDocument();
   });
 });

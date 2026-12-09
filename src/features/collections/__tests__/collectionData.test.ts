@@ -1,5 +1,5 @@
 import type { LocalSiteData, ParsedMarkdownFile } from '@/core/types';
-import { filterItemsByStatus, getItemStatus, getItemTagNames, summariseCollections } from '../collectionData';
+import { filterItemsByStatus, filterItemsByTag, getTagsInUse, getItemStatus, getItemTagNames, summariseCollections } from '../collectionData';
 
 const NOW = Date.parse('2026-06-01T12:00:00Z');
 
@@ -71,5 +71,28 @@ describe('summariseCollections', () => {
 
   test('a site without collections has none to list', () => {
     expect(summariseCollections({ manifest: { siteId: 'x' } } as unknown as LocalSiteData)).toEqual([]);
+  });
+});
+
+describe('tag filter', () => {
+  const tagged = [
+    item('a', { tags: { topics: ['t1'] } }),
+    item('b', { tags: { topics: ['t2', 't1'] } }),
+    item('c', { tags: { topics: ['gone'] } }),
+    item('d', {}),
+  ];
+
+  test('keeps items carrying the tag; null keeps all', () => {
+    expect(filterItemsByTag(tagged, 't2').map((i) => i.path)).toEqual(['b']);
+    expect(filterItemsByTag(tagged, 't1').map((i) => i.path)).toEqual(['a', 'b']);
+    expect(filterItemsByTag(tagged, null)).toHaveLength(4);
+  });
+
+  test('lists tags in use by name, skipping unknown ids', () => {
+    expect(getTagsInUse(site.manifest, tagged)).toEqual([
+      { id: 't1', name: 'Process' },
+      { id: 't2', name: 'Tools' },
+    ]);
+    expect(getTagsInUse(site.manifest, [item('d', {})])).toEqual([]);
   });
 });
