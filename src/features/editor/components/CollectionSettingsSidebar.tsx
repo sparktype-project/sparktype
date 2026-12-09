@@ -145,7 +145,7 @@ export default function CollectionSettingsSidebar({ siteId, collectionId }: Coll
       };
       const updatedManifest = updateCollection(siteData.manifest, collection.id, updates);
       await updateManifest(siteId, updatedManifest);
-      toast.success('Collection updated successfully');
+      toast.success('Collection saved');
     } catch (error) {
       toast.error(`Failed to update collection: ${(error as Error).message}`);
     } finally {
@@ -159,8 +159,8 @@ export default function CollectionSettingsSidebar({ siteId, collectionId }: Coll
       setIsLoading(true);
       const { manifest: updatedManifest } = deleteCollection(siteData.manifest, collection.id);
       await updateManifest(siteId, updatedManifest);
-      toast.success(`Collection "${collection.name}" deleted successfully`);
-      navigate(`/sites/${siteId}/edit`);
+      toast.success(`Deleted "${collection.name}"`);
+      navigate(`/sites/${siteId}/collections`);
     } catch (error) {
       toast.error(`Failed to delete collection: ${(error as Error).message}`);
     } finally {
@@ -190,9 +190,13 @@ export default function CollectionSettingsSidebar({ siteId, collectionId }: Coll
                   <Label htmlFor="collection-name">Name</Label>
                   <Input id="collection-name" value={name} onChange={(e) => setName(e.target.value)} disabled={isLoading} />
                 </div>
+                <div className="space-y-1">
+                  <Label>Address</Label>
+                  <p className="text-sm text-muted-foreground">{`/${collection.contentPath.replace(/^content\//, '').replace(/\/$/, '')}`}</p>
+                </div>
                 <div className="space-y-2">
                   <Label htmlFor="collection-description">Description</Label>
-                  <Textarea id="collection-description" value={description} onChange={(e) => setDescription(e.target.value)} disabled={isLoading} rows={3} placeholder="Optional description..." />
+                  <Textarea id="collection-description" value={description} onChange={(e) => setDescription(e.target.value)} disabled={isLoading} rows={3} placeholder="Optional" />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="item-layout-select">Item layout</Label>
@@ -211,7 +215,7 @@ export default function CollectionSettingsSidebar({ siteId, collectionId }: Coll
                 </div>
                 {hasChanges && (
                   <Button onClick={handleSave} disabled={isLoading || !name.trim() || !defaultItemLayout} className="w-full">
-                    {isLoading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Saving...</> : <><Save className="h-4 w-4 mr-2" />Save Changes</>}
+                    {isLoading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Saving</> : <><Save className="h-4 w-4 mr-2" />Save changes</>}
                   </Button>
                 )}
               </div>
@@ -225,20 +229,24 @@ export default function CollectionSettingsSidebar({ siteId, collectionId }: Coll
         <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
           <AlertDialogTrigger asChild>
             <Button variant="destructive" size="sm" className="w-full">
-              <Trash2 className="h-4 w-4 mr-2" />Delete Collection
+              <Trash2 className="h-4 w-4 mr-2" />Delete collection
             </Button>
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete Collection</AlertDialogTitle>
+              <AlertDialogTitle>{`Delete ${collection.name}?`}</AlertDialogTitle>
               <AlertDialogDescription>
-                Are you sure you want to delete "{collection.name}"? This will not delete the {itemCount} content files, but they will no longer be part of a collection. This action cannot be undone.
+                {itemCount === 0
+                  ? "It has no items. This can't be undone."
+                  : itemCount === 1
+                    ? "Its item stays as a page but is no longer part of a collection. This can't be undone."
+                    : `Its ${itemCount} items stay as pages but are no longer part of a collection. This can't be undone.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
               <AlertDialogAction onClick={handleDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90" disabled={isLoading}>
-                {isLoading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Deleting...</> : 'Delete Collection'}
+                {isLoading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Deleting</> : 'Delete collection'}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
