@@ -88,7 +88,7 @@ vi.mock('@/core/components/ui/Loader', () => ({
 
 vi.mock('@/components/editor/tiptap/TipTapEditor', () => ({
   TipTapEditor: forwardRef(function MockTipTapEditor(
-    { onContentChange }: { onContentChange: () => void },
+    { onContentChange, placeholder }: { onContentChange: () => void; placeholder?: string },
     ref,
   ) {
     useImperativeHandle(ref, () => ({
@@ -100,7 +100,7 @@ vi.mock('@/components/editor/tiptap/TipTapEditor', () => ({
     }));
 
     return (
-      <button data-testid="tiptap-editor" onClick={onContentChange} type="button">
+      <button data-testid="tiptap-editor" data-placeholder={placeholder} onClick={onContentChange} type="button">
         Editor
       </button>
     );
@@ -343,6 +343,22 @@ describe('EditContentPage', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+  });
+
+  test('the editor asks for writing, not for content', () => {
+    useBodyPage();
+    renderPage();
+    expect(screen.getByTestId('tiptap-editor')).toHaveAttribute('data-placeholder', 'Start writing');
+  });
+
+  test('the word count follows the loaded page and what is typed', async () => {
+    useBodyPage();
+    renderPage();
+    expect(await screen.findByText('2 words')).toBeInTheDocument();
+
+    editorState.content = 'one two three';
+    act(() => screen.getByTestId('tiptap-editor').click());
+    expect(screen.getByText('3 words')).toBeInTheDocument();
   });
 
   test('header status: a page held back as a draft reads Draft', () => {

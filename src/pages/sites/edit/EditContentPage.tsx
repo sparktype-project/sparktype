@@ -1,6 +1,6 @@
 // src/pages/sites/edit/EditContentPage.tsx
 
-import { useMemo, useEffect, useRef, useCallback, type ReactNode } from 'react';
+import { useMemo, useEffect, useRef, useCallback, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 
 // Global State and UI Management
@@ -40,6 +40,8 @@ import { useEditor } from '@/features/editor/contexts/useEditor';
 import { getContentFileRaw } from '@/core/services/localFileSystem.service';
 import { parseMarkdownString } from '@/core/libraries/markdownParser';
 import { generateContentHash } from '@/core/libraries/utils';
+import { countWords } from '@/features/editor/utils/wordCount';
+import WordCount from '@/features/editor/components/WordCount';
 import { registerEditorBridge, type EditorBridge } from '@/features/sync/editorSyncBridge';
 import { useServicesSyncStore } from '@/core/services/sync/servicesSyncStore';
 
@@ -76,6 +78,7 @@ function EditContentPageInternal() {
   const { isNewFileMode, filePath, collectionContext } = usePageIdentifier({ siteStructure, allContentFiles, siteData: site || null });
   const { status, frontmatter, slug, setSlug, handleFrontmatterChange, replaceFrontmatter, onContentModified, applyPendingSlugChange } = useFileContent(siteId, filePath, isNewFileMode, collectionContext);
   const editorRef = useRef<TipTapEditorRef>(null);
+  const [wordCount, setWordCount] = useState(0);
   const initializedEditorSignatureRef = useRef<string | null>(null);
   // Session key of the most recent user edit; initialisation must not overwrite it.
   const editedEditorSessionKeyRef = useRef<string | null>(null);
@@ -153,6 +156,7 @@ function EditContentPageInternal() {
       // make the saved hash describe a different object than the editor now holds.
       replaceFrontmatter(parsed.frontmatter);
       editorRef.current?.initializeWithContent(normalizeEditorContentForLoad(parsed.content));
+      setWordCount(countWords(parsed.content));
 
       // Treat the pulled page as saved rather than as a fresh edit. The hash uses the editor's
       // own markdown so the change-detection effect does not immediately mark it dirty again.
@@ -266,6 +270,7 @@ function EditContentPageInternal() {
             // Initialize with empty content for new files
             console.log('Initializing new file mode with empty content');
             editorRef.current.initializeWithContent('');
+            setWordCount(0);
             editedEditorSessionKeyRef.current = null;
             initializedEditorSignatureRef.current = getEditorSessionKey(filePath, true);
           } else {
@@ -280,6 +285,7 @@ function EditContentPageInternal() {
               console.log('Initial persisted content length:', contentToLoad.length);
 
               editorRef.current.initializeWithContent(contentToLoad || '');
+              setWordCount(countWords(contentToLoad || ''));
               editedEditorSessionKeyRef.current = null;
               initializedEditorSignatureRef.current = getEditorSessionKey(filePath, false);
             } else {
@@ -450,13 +456,15 @@ function EditContentPageInternal() {
                       onContentChange={() => {
                         editedEditorSessionKeyRef.current = currentEditorSessionKeyRef.current;
                         onContentModified();
+                        setWordCount(countWords(editorRef.current?.getMarkdown() ?? ''));
                       }}
-                      placeholder="Type your amazing content here..."
+                      placeholder="Start writing"
                       siteId={siteId}
                       collections={siteCollections}
                     />
                   )}
                 </div>
+                {!isCollectionDisplayPage && <WordCount count={wordCount} />}
               </div>
             );
           })()
