@@ -19,7 +19,7 @@ export default function UnifiedHeader({
 }: UnifiedHeaderProps) {
   return (
     <header className={cn(
-      "sticky top-0 z-[100] w-full  bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b",
+      "sticky top-0 z-[100] w-full  bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60",
       className
     )}>
       <div className="flex h-[45px] items-center justify-between px-4">

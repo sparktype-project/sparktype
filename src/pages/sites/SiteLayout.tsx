@@ -7,9 +7,6 @@ import { Link, Outlet, useParams, useLocation } from 'react-router-dom';
 import { useAppStore } from '@/core/state/useAppStore';
 import { type AppStore } from '@/core/state/useAppStore';
 
-// Services
-import { getActiveImageService } from '@/core/services/images/images.service';
-
 // UI and Icons
 import { cn } from '@/core/libraries/utils';
 import { Edit3, Settings } from 'lucide-react';
@@ -17,59 +14,8 @@ import { Edit3, Settings } from 'lucide-react';
 // Header Components
 import UnifiedHeader from '@/core/components/UnifiedHeader';
 import { HeaderContext } from '@/core/contexts/HeaderContext.shared';
-import DefaultHeaderContent from '@/core/components/header-content/DefaultHeaderContent';
-import SparkotypeLogo from '@/core/components/ui/SparkotypeLogo';
+import AppHeaderContent from '@/features/shell/AppHeaderContent';
 import Loader from '@/core/components/ui/Loader';
-
-/**
- * Renders the site-specific icon, either the logo or a text fallback.
- */
-function SiteIcon({ site }: { site: AppStore['sites'][0] }) {
-  const [logoUrl, setLogoUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    let objectUrl: string | null = null;
-    const generateLogoUrl = async () => {
-      if (site.manifest?.logo) {
-        try {
-          const service = getActiveImageService(site.manifest);
-          const url = await service.getDisplayUrl(site.manifest, site.manifest.logo, { width: 40, height: 40, crop: 'fill' }, false);
-          setLogoUrl(url);
-          if (url.startsWith('blob:')) {
-            objectUrl = url;
-          }
-        } catch (error) {
-          console.error("Could not generate logo URL:", error);
-          setLogoUrl(null);
-        }
-      } else {
-        setLogoUrl(null);
-      }
-    };
-
-    generateLogoUrl();
-
-    return () => {
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-      }
-    };
-  }, [site.manifest]);
-
-  if (logoUrl) {
-    return <img src={logoUrl} alt={`${site.manifest.title} Logo`} className="h-full w-full object-cover" />;
-  }
-
-  const firstLetter = site.manifest.title ? site.manifest.title.charAt(0).toUpperCase() : '?';
-  
-  return (
-    <div className="flex h-full w-full items-center justify-center border rounded-lg text-muted-foreground">
-      <span className="text-lg font-semibold">{firstLetter}</span>
-    </div>
-  );
-}
-
-
 
 /**
  * A simple loading component displayed while the core site data is being fetched.
@@ -107,15 +53,10 @@ export default function SiteLayout() {
     
   const isEditorActive = pathname.startsWith(`/sites/${siteId}/edit`);
   const isSettingsActive = pathname.startsWith(`/sites/${siteId}/settings`);
-  const isViewActive = !isEditorActive && !isSettingsActive;
 
-  // --- FIX: Add a property to distinguish standard icons ---
   const navItems = [
-    // This item will not receive the extra size class.
-    { to: siteId ? `/sites/${siteId}/view` : '#', title: 'View site', icon: () => <SiteIcon site={site} />, isStandardIcon: false, isActive: isViewActive },
-    // These items will receive the `size-6` class.
-    { to: siteId ? `/sites/${siteId}/edit` : '#', title: 'Edit content', icon: Edit3, isStandardIcon: true, isActive: isEditorActive },
-    { to: siteId ? `/sites/${siteId}/settings` : '#', title: 'Site settings', icon: Settings, isStandardIcon: true, isActive: isSettingsActive },
+    { to: siteId ? `/sites/${siteId}/edit` : '#', title: 'Pages', icon: Edit3, isActive: isEditorActive },
+    { to: siteId ? `/sites/${siteId}/settings` : '#', title: 'Settings', icon: Settings, isActive: isSettingsActive },
   ];
 
   return (
@@ -123,18 +64,10 @@ export default function SiteLayout() {
       <div className="flex h-screen flex-col">
         {/* Global UnifiedHeader for all site pages */}
         <UnifiedHeader showLogo={false}>
-          {headerContent || <DefaultHeaderContent />}
+          {headerContent || <AppHeaderContent />}
         </UnifiedHeader>
          <aside className="fixed inset-x-0 bottom-0 z-30 flex h-16 w-full shrink-0 border-t md:border-t-0 md:border-r bg-background md:top-[45px] md:inset-y-0 md:left-0 md:h-full md:w-[50px]">
-            <nav className=" px-8 md:p-0 flex w-full items-center justify-between gap-3  md:flex-col md:justify-start">
-              <Link
-                to="/"
-                title="Dashboard"
-                className='md:flex flex-col items-center md:w-[50px] md:h-[50px] md:border-b'
-              >
-                <SparkotypeLogo size={32} className="m-auto" />
-              </Link>
-
+            <nav className="px-8 md:px-0 md:pt-3 flex w-full items-center justify-between gap-3 md:flex-col md:justify-start">
               {navItems.map((item) => {
                 const IconComponent = item.icon;
                 return (
@@ -142,6 +75,7 @@ export default function SiteLayout() {
                     key={item.to}
                     to={item.to}
                     title={item.title}
+                    aria-label={item.title}
                     className={cn(
                       'flex h-[32px] w-[32px] items-center justify-center rounded-lg transition-colors overflow-hidden',
                       item.isActive
@@ -150,7 +84,7 @@ export default function SiteLayout() {
                     )}
                   >
 
-                    <IconComponent className={cn(item.isStandardIcon && 'size-5')} />
+                    <IconComponent className="size-5" />
                   </Link>
                 )
               })}
