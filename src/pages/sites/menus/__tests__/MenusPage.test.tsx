@@ -1,0 +1,137 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { LocalSiteData, StructureNode } from '@/core/types';
+
+const { storeState } = vi.hoisted(() => ({ storeState: {} as Record<string, unknown> }));
+
+vi.mock('@/core/state/useAppStore', () => ({
+  useAppStore: (selector: (state: Record<string, unknown>) => unknown) => selector(storeState),
+}));
+
+import MenusPage, { applyMenuDrop } from '../MenusPage';
+import { getMenuRows } from '@/features/menus/menuTree';
+
+const node = (path: string, extra: Partial<StructureNode> = {}): StructureNode => ({
+  type: 'page', title: path.split('/').pop()!.replace('.md', ''), slug: path.replace(/^content\//, '').replace(/\.md$/, ''), path, ...extra,
+});
+const file = (path: string, frontmatter: Record<string, unknown> = {}) => ({
+  slug: path, path, content: '', frontmatter: { title: path.split('/').pop()!.replace('.md', ''), layout: 'page', ...frontmatter },
+});
+
+function makeSite(structure: StructureNode[], files = structure.flatMap(function flat(n): ReturnType<typeof file>[] {
+  return [file(n.path), ...(n.children ?? []).flatMap(flat)];
+})) {
+  return { siteId: 's1', manifest: { siteId: 's1', title: 'T', structure }, contentFiles: files } as unknown as LocalSiteData;
+}
+
+const full = () => makeSite(
+  [
+    node('content/index.md', { title: 'Home', navOrder: 0 }),
+    node('content/about.md', { title: 'About', navOrder: 1, children: [node('content/about/team.md', { title: 'Team', navOrder: 1 })] }),
+    node('content/careers.md', { title: 'Careers' }),
+  ],
+  [
+    file('content/index.md', { title: 'Home' }), file('content/about.md', { title: 'About' }),
+    file('content/about/team.md', { title: 'Team', published: false }), file('content/careers.md', { title: 'Careers' }),
+  ],
+);
+
+function renderPage(site: LocalSiteData) {
+  storeState.getSiteById = () => site;
+  storeState.repositionNode = vi.fn();
+  storeState.setNavVisibility = vi.fn();
+  storeState.updateContentFileOnly = vi.fn();
+  return render(
+    <MemoryRouter initialEntries={['/sites/s1/menus']}>
+      <Routes><Route path="/sites/:siteId/menus" element={<MenusPage />} /></Routes>
+    </MemoryRouter>,
+  );
+}
+
+describe('MenusPage', () => {
+  test('lists the header pages in order with address, and a Draft tag', () => {
+    renderPage(full());
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(within(items[1]).getByText('/about')).toBeInTheDocument();
+    expect(within(items[2]).getByText('/about/team')).toBeInTheDocument();
+    expect(within(items[2]).getByText('Draft')).toBeInTheDocument();
+  });
+
+  test('the homepage row cannot be dragged', () => {
+    renderPage(full());
+    expect(screen.queryByRole('button', { name: 'Move Home' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Move About' })).toBeInTheDocument();
+  });
+
+  test('an empty menu says so and offers to add', () => {
+    renderPage(makeSite([node('content/index.md', { title: 'Home' })]));
+    expect(screen.getByText('No pages in the header yet')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Add to menu' }).length).toBeGreaterThan(0);
+  });
+
+  test('adding a page flags it', async () => {
+    renderPage(full());
+    await userEvent.click(screen.getByRole('button', { name: 'Add to menu' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add Careers' }));
+    expect(storeState.setNavVisibility).toHaveBeenCalledWith('s1', 'content/careers.md', true);
+  });
+
+  test('removing a page without children unflags it at once', async () => {
+    renderPage(full());
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for Team' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove from header' }));
+    expect(storeState.setNavVisibility).toHaveBeenCalledWith('s1', 'content/about/team.md', false);
+  });
+
+  test('removing a page that has child pages asks first, and cancel changes nothing', async () => {
+    renderPage(full());
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for About' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove from header' }));
+    expect(screen.getByText('About stays published. Its child pages leave the menu too.')).toBeInTheDocument();
+    expect(storeState.setNavVisibility).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(storeState.setNavVisibility).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for About' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove from header' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove About' }));
+    expect(storeState.setNavVisibility).toHaveBeenCalledWith('s1', 'content/about.md', false);
+  });
+
+  test('renaming writes the menu title', async () => {
+    renderPage(full());
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for About' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    const input = screen.getByRole('textbox', { name: 'Menu label for About' });
+    await userEvent.clear(input);
+    await userEvent.type(input, 'About us{Enter}');
+    const saved = (storeState.updateContentFileOnly as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(saved[0]).toBe('s1');
+    expect(saved[1].frontmatter.menuTitle).toBe('About us');
+  });
+});
+
+describe('applyMenuDrop', () => {
+  const site = full();
+  const rows = getMenuRows(site);
+  const base = { structure: site.manifest.structure, rows };
+
+  test('a move that changes the parent asks first and does not reposition', () => {
+    const reposition = vi.fn(); const askToConfirm = vi.fn(); const refuse = vi.fn();
+    applyMenuDrop({ ...base, activePath: 'content/about/team.md', overPath: 'content/about.md', offsetX: -24, reposition, askToConfirm, refuse });
+    expect(reposition).not.toHaveBeenCalled();
+    expect(askToConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Move Team to the top level?', from: '/about/team', to: '/team', parentPath: null,
+    }));
+  });
+
+  test('a refused drop shows the reason and changes nothing', () => {
+    const reposition = vi.fn(); const askToConfirm = vi.fn(); const refuse = vi.fn();
+    applyMenuDrop({ ...base, activePath: 'content/index.md', overPath: 'content/about.md', offsetX: 0, reposition, askToConfirm, refuse });
+    expect(refuse).toHaveBeenCalledWith('The homepage stays where it is');
+    expect(reposition).not.toHaveBeenCalled();
+    expect(askToConfirm).not.toHaveBeenCalled();
+  });
+});
