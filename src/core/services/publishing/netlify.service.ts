@@ -2,9 +2,7 @@ import { BaseProvider } from './basePublishing.service';
 import type { DeployOptions, PublishingResult, ValidationResult, PublishingConfigSchema } from './types';
 import { createStepReporter } from './progress';
 import type { LocalSiteData } from '@/core/types';
-import { netlifyTauriService } from '@/core/services/publishing/netlify.tauri.service';
 import { loadSiteSecretsFromDb } from '@/core/services/siteSecrets.service';
-import { isTauriApp } from '@/core/utils/platform';
 
 export interface NetlifyConfig {
   apiToken: string;
@@ -35,12 +33,9 @@ export class NetlifyProvider extends BaseProvider {
     const secrets = await loadSiteSecretsFromDb(siteId);
     const proxySettings = secrets.publishing?.netlify?.proxySettings;
 
-    // Default to app proxy in Tauri mode, external proxy otherwise
-    const useAppProxy = proxySettings?.useAppProxy ?? isTauriApp();
     const customProxyUrl = proxySettings?.customProxyUrl || this.defaultProxyUrl;
 
     return {
-      useAppProxy: useAppProxy && isTauriApp(), // Only allow app proxy in Tauri
       proxyUrl: customProxyUrl
     };
   }
@@ -73,10 +68,7 @@ export class NetlifyProvider extends BaseProvider {
       // Get proxy configuration
       const proxyConfig = await this.getProxyConfig(site.siteId);
 
-      console.log(`[NetlifyProvider] Starting deployment using ${proxyConfig.useAppProxy ? 'app proxy' : 'external proxy'}`);
-      if (!proxyConfig.useAppProxy) {
-        console.log(`[NetlifyProvider] External proxy URL: ${proxyConfig.proxyUrl}`);
-      }
+      console.log(`[NetlifyProvider] Starting deployment. Proxy URL: ${proxyConfig.proxyUrl}`);
 
       // Generate site files
       progress.start('build');
@@ -108,19 +100,12 @@ export class NetlifyProvider extends BaseProvider {
         // Use the optimized ZIP for external proxy deployment
         progress.complete('build');
         progress.start('upload');
-        if (proxyConfig.useAppProxy) {
-          return finish(await netlifyTauriService.deploySite(netlifyConfig.apiToken, netlifyConfig.siteId!, optimizedZip));
-        } else {
-          const zipBase64 = await this.blobToBase64(optimizedZip);
-          return finish(await this.deployViaProxy(proxyConfig.proxyUrl, netlifyConfig.apiToken, netlifyConfig.siteId!, zipBase64));
-        }
+        const optimizedBase64 = await this.blobToBase64(optimizedZip);
+        return finish(await this.deployViaProxy(proxyConfig.proxyUrl, netlifyConfig.apiToken, netlifyConfig.siteId!, optimizedBase64));
       }
 
-      // Convert blob to base64 for external proxy transmission (if needed)
-      let zipBase64 = '';
-      if (!proxyConfig.useAppProxy) {
-        zipBase64 = await this.blobToBase64(zipBlob);
-      }
+      // Convert blob to base64 for proxy transmission
+      const zipBase64 = await this.blobToBase64(zipBlob);
       
       progress.complete('build');
       progress.start('upload');
@@ -131,19 +116,11 @@ export class NetlifyProvider extends BaseProvider {
       if (!siteId) {
         console.log('[NetlifyProvider] Creating new Netlify site...');
 
-        let createResponse;
-        if (proxyConfig.useAppProxy) {
-          createResponse = await netlifyTauriService.createSite(
-            netlifyConfig.apiToken,
-            netlifyConfig.siteName || site.manifest.title
-          );
-        } else {
-          createResponse = await this.createSiteViaProxy(
-            proxyConfig.proxyUrl,
-            netlifyConfig.apiToken,
-            netlifyConfig.siteName || site.manifest.title
-          );
-        }
+        const createResponse = await this.createSiteViaProxy(
+          proxyConfig.proxyUrl,
+          netlifyConfig.apiToken,
+          netlifyConfig.siteName || site.manifest.title
+        );
 
         if (!createResponse.success) {
           return {
@@ -180,27 +157,13 @@ export class NetlifyProvider extends BaseProvider {
       // Deploy the files
       console.log(`[NetlifyProvider] Deploying to site: ${siteId}`);
 
-      let deployResponse;
-      if (proxyConfig.useAppProxy) {
-        // Use Tauri service for direct deployment
-        console.log(`[NetlifyProvider] Using app proxy for deployment`);
-        const zipBlob = await this.createZipFromFiles(files);
-        deployResponse = await netlifyTauriService.deploySite(
-          netlifyConfig.apiToken,
-          siteId!,
-          zipBlob
-        );
-      } else {
-        // Use external proxy for deployment
-        console.log(`[NetlifyProvider] Using external proxy for deployment`);
-        console.log(`[NetlifyProvider] ZIP size: ${zipBase64.length} characters`);
-        deployResponse = await this.deployViaProxy(
-          proxyConfig.proxyUrl,
-          netlifyConfig.apiToken,
-          siteId!,
-          zipBase64
-        );
-      }
+      console.log(`[NetlifyProvider] ZIP size: ${zipBase64.length} characters`);
+      const deployResponse = await this.deployViaProxy(
+        proxyConfig.proxyUrl,
+        netlifyConfig.apiToken,
+        siteId!,
+        zipBase64
+      );
 
       return finish(deployResponse);
       
@@ -223,53 +186,40 @@ export class NetlifyProvider extends BaseProvider {
 
     // Validate API token using appropriate service
     try {
-      const netlifyConfig = config as unknown as NetlifyConfig;
-
       // Get proxy configuration if siteId is available
-      let useAppProxy = isTauriApp(); // Default for validation when no siteId
       let proxyUrl = this.defaultProxyUrl;
 
       if (siteId) {
         const proxyConfig = await this.getProxyConfig(siteId);
-        useAppProxy = proxyConfig.useAppProxy;
         proxyUrl = proxyConfig.proxyUrl;
       }
 
-      console.log(`[NetlifyProvider] Validating API token using ${useAppProxy ? 'app proxy' : 'external proxy'}`);
+      console.log(`[NetlifyProvider] Validating API token. Proxy URL: ${proxyUrl}`);
 
-      let result;
-      if (useAppProxy) {
-        // Use Tauri service for validation
-        result = await netlifyTauriService.validateToken(netlifyConfig.apiToken);
-      } else {
-        // Use external proxy for validation
-        console.log(`[NetlifyProvider] External proxy URL: ${proxyUrl}`);
+      const requestBody = {
+        action: 'get-sites',
+        apiToken: config.apiToken
+      };
 
-        const requestBody = {
-          action: 'get-sites',
-          apiToken: config.apiToken
+      const response = await fetch(proxyUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(requestBody)
+      });
+
+      console.log(`[NetlifyProvider] Response status: ${response.status} ${response.statusText}`);
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        return {
+          valid: false,
+          errors: [`Proxy error (${response.status}): ${errorText}`]
         };
-
-        const response = await fetch(proxyUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(requestBody)
-        });
-
-        console.log(`[NetlifyProvider] Response status: ${response.status} ${response.statusText}`);
-
-        if (!response.ok) {
-          const errorText = await response.text();
-          return {
-            valid: false,
-            errors: [`Proxy error (${response.status}): ${errorText}`]
-          };
-        }
-
-        result = await response.json();
       }
+
+      const result = await response.json();
 
       if (!result.success) {
         return {

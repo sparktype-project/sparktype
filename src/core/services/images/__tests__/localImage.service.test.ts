@@ -10,7 +10,6 @@ const {
   slugifyMock,
   addImageToRegistryMock,
   addDerivativeToRegistryMock,
-  isTauriAppMock,
   getImageDimensionsMock,
   cropAndResizeImageMock,
 } = vi.hoisted(() => ({
@@ -22,7 +21,6 @@ const {
   slugifyMock: vi.fn(),
   addImageToRegistryMock: vi.fn(),
   addDerivativeToRegistryMock: vi.fn(),
-  isTauriAppMock: vi.fn(),
   getImageDimensionsMock: vi.fn(),
   cropAndResizeImageMock: vi.fn(),
 }));
@@ -52,10 +50,6 @@ vi.mock('../imageManipulation.service', () => ({
   cropAndResizeImage: cropAndResizeImageMock,
 }));
 
-vi.mock('@/core/utils/platform', () => ({
-  isTauriApp: isTauriAppMock,
-}));
-
 vi.mock('browser-image-compression', () => ({
   default: vi.fn(async (blob: Blob) => blob),
 }));
@@ -75,7 +69,6 @@ describe('localImage.service', () => {
     cropAndResizeImageMock.mockResolvedValue(new Blob(['processed'], { type: 'image/jpeg' }));
     getCachedDerivativeMock.mockResolvedValue(null);
     getImageAssetMock.mockResolvedValue(new Blob(['source'], { type: 'image/jpeg' }));
-    isTauriAppMock.mockReturnValue(false);
     URL.createObjectURL = vi.fn(() => 'blob:preview');
   });
 

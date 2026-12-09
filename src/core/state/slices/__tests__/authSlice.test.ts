@@ -7,13 +7,11 @@ const {
   registerCredentialMock,
   removeAuthenticationMock,
   clearAllAuthenticationMock,
-  isTauriAppMock,
 } = vi.hoisted(() => ({
   authenticateForSiteMock: vi.fn(),
   registerCredentialMock: vi.fn(),
   removeAuthenticationMock: vi.fn(),
   clearAllAuthenticationMock: vi.fn(),
-  isTauriAppMock: vi.fn(),
 }));
 
 vi.mock('@/core/services/webauthn.service', () => ({
@@ -23,10 +21,6 @@ vi.mock('@/core/services/webauthn.service', () => ({
     removeAuthentication: removeAuthenticationMock,
     clearAllAuthentication: clearAllAuthenticationMock,
   },
-}));
-
-vi.mock('@/core/utils/platform', () => ({
-  isTauriApp: isTauriAppMock,
 }));
 
 const PROTECTED_AUTH: NonNullable<Manifest['auth']> = {
@@ -55,7 +49,6 @@ describe('authSlice', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    isTauriAppMock.mockReturnValue(false);
     localStorage.clear();
   });
 
@@ -91,19 +84,6 @@ describe('authSlice', () => {
       requiresAuth: true,
       isAuthenticated: false,
     });
-  });
-
-  test('reports protected sites as unprotected on desktop without inventing a session', () => {
-    isTauriAppMock.mockReturnValue(true);
-    const store = createStore();
-
-    expect(store.getState().getSiteAuthStatus('site-123', createManifest(PROTECTED_AUTH))).toEqual({
-      isPublic: true,
-      requiresAuth: false,
-      isAuthenticated: false,
-    });
-    expect(store.getState().isAuthenticatedForSite('site-123')).toBe(false);
-    expect(authenticateForSiteMock).not.toHaveBeenCalled();
   });
 
   test('rate limits failed authentication attempts and resets on success', async () => {

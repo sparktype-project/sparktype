@@ -1,7 +1,6 @@
 // src/pages/sites/settings/publishing/providerConfig.ts
 
 import type { LocalSiteData, Manifest, SiteSecrets } from '@/core/types';
-import { isTauriApp } from '@/core/utils/platform';
 
 export type PublishingProvider = 'zip' | 'netlify' | 'github';
 
@@ -11,7 +10,6 @@ export interface NetlifyConfigUI {
   apiToken: string;
   siteId?: string;
   siteName?: string;
-  useAppProxy: boolean;
   customProxyUrl: string;
 }
 
@@ -27,7 +25,6 @@ export function defaultNetlifyConfig(): NetlifyConfigUI {
     apiToken: '',
     siteId: '',
     siteName: '',
-    useAppProxy: isTauriApp(), // Default to app proxy in Tauri mode
     customProxyUrl: DEFAULT_PROXY_URL,
   };
 }
@@ -61,10 +58,10 @@ export function buildPublishingSecrets(
   netlify: NetlifyConfigUI,
   github: GitHubConfigUI,
 ): SiteSecrets | null {
-  const { apiToken, useAppProxy, customProxyUrl } = netlify;
+  const { apiToken, customProxyUrl } = netlify;
   const { accessToken } = github;
 
-  const hasNetlify = provider === 'netlify' && (apiToken || useAppProxy !== undefined);
+  const hasNetlify = provider === 'netlify' && (apiToken || customProxyUrl);
   const hasGitHub = provider === 'github' && accessToken;
   if (!hasNetlify && !hasGitHub) return null;
 
@@ -72,11 +69,11 @@ export function buildPublishingSecrets(
     ...site.secrets,
     publishing: {
       ...site.secrets?.publishing,
-      ...(provider === 'netlify' && (apiToken || useAppProxy !== undefined || customProxyUrl) && {
+      ...(provider === 'netlify' && (apiToken || customProxyUrl) && {
         netlify: {
           ...site.secrets?.publishing?.netlify,
           ...(apiToken && { apiToken }),
-          proxySettings: { useAppProxy, customProxyUrl },
+          proxySettings: { customProxyUrl },
         },
       }),
       ...(provider === 'github' && accessToken && {

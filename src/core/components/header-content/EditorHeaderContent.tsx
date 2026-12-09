@@ -85,7 +85,6 @@ export default function EditorHeaderContent({ actions, siteId: propSiteId }: Edi
                 size="sm"
                 className="h-8 w-8 p-0 hover:cursor-pointer"
                 onClick={toggleLeftSidebar}
-                onMouseDown={(e) => e.stopPropagation()} // Prevent dragging on button
                 aria-label="Toggle left sidebar"
               >
                 <PanelLeft className="h-5 w-5" />
@@ -101,24 +100,23 @@ export default function EditorHeaderContent({ actions, siteId: propSiteId }: Edi
 
       <div
         className="flex-1 text-sm text-muted-foreground truncate"
-        data-tauri-drag-region
       >
-        <span data-tauri-drag-region className="font-bold ml-4 text-foreground">{site.manifest.title}</span>
+        <span className="font-bold ml-4 text-foreground">{site.manifest.title}</span>
       </div>
 
-      <div className="flex items-center justify-end gap-2" data-tauri-drag-region>
-        {/* Context-specific actions (e.g., SaveButton) - prevent dragging */}
-        <div onMouseDown={(e) => e.stopPropagation()}>
+      <div className="flex items-center justify-end gap-2">
+        {/* Context-specific actions (e.g., SaveButton) */}
+        <div>
           {actions}
         </div>
 
         <ScheduleReadyIndicator siteId={siteId} refreshKey={isPublishOpen} onPublish={() => setIsPublishOpen(true)} />
 
-        {/* GitHub sync status indicator - prevent dragging */}
+        {/* GitHub sync status indicator */}
         <SyncStatusIndicator siteId={siteId} site={site} />
 
-        {/* Sparktype Services sync status - prevent dragging */}
-        <div onMouseDown={(e) => e.stopPropagation()}>
+        {/* Sparktype Services sync status */}
+        <div>
           <ServicesSyncIndicator siteId={siteId} />
         </div>
 
@@ -130,7 +128,6 @@ export default function EditorHeaderContent({ actions, siteId: propSiteId }: Edi
               size="sm"
               variant="ghost"
               asChild
-              onMouseDown={(e) => e.stopPropagation()} // Prevent dragging on button
               className='h-8 w-8 p-0 hover:cursor-pointer'
               aria-label="Preview site"
             >
@@ -150,7 +147,6 @@ export default function EditorHeaderContent({ actions, siteId: propSiteId }: Edi
               size="sm"
               variant="ghost"
               onClick={() => setIsPublishOpen(true)}
-              onMouseDown={(e) => e.stopPropagation()} // Prevent dragging on button
               className='h-8 w-8 p-0 hover:cursor-pointer'
               aria-label="Publish site"
             >
@@ -173,7 +169,6 @@ export default function EditorHeaderContent({ actions, siteId: propSiteId }: Edi
                 size="sm"
                 className="h-8 w-8 p-0 hover:cursor-pointer"
                 onClick={toggleRightSidebar}
-                onMouseDown={(e) => e.stopPropagation()} // Prevent dragging on button
                 aria-label="Toggle right sidebar"
               >
                 <PanelRight className="h-5 w-5" />

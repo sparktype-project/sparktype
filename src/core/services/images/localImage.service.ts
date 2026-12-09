@@ -8,7 +8,6 @@ import imageCompression from 'browser-image-compression';
 import { MEMORY_CONFIG } from '@/config/editorConfig';
 import { toast } from 'sonner';
 import { cropAndResizeImage, getImageDimensions as getImageDimensionsFromBlob } from './imageManipulation.service';
-import { isTauriApp } from '@/core/utils/platform';
 import { addImageToRegistry, addDerivativeToRegistry, type AddImageMetadata } from './imageRegistry.service';
 
 /**
@@ -187,8 +186,8 @@ class LocalImageService implements ImageService {
         return `/_site/assets/originals/${filename}`;
       }
       const sourceBlob = await this.getSourceBlob(manifest.siteId, ref.src);
-      if (forIframe || isTauriApp()) {
-        // For iframe contexts or Tauri apps, use data URLs to avoid WebKit blob URL limitations
+      if (forIframe) {
+        // For iframe contexts, use data URLs
         return new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(reader.result as string);
@@ -204,8 +203,8 @@ class LocalImageService implements ImageService {
       console.log(`[LocalImageService] Skipping derivative generation, returning original image: ${ref.src}`);
       const sourceBlob = await this.getSourceBlob(manifest.siteId, ref.src);
 
-      if (forIframe || isTauriApp()) {
-        // For iframe contexts or Tauri apps, use data URLs to avoid WebKit blob URL limitations
+      if (forIframe) {
+        // For iframe contexts, use data URLs
         return new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(reader.result as string);
@@ -240,9 +239,9 @@ class LocalImageService implements ImageService {
     if (isExport) {
       // For export, derivatives go to _site/assets/derivatives/
       return `/_site/assets/derivatives/${derivativeFilename}`;
-    } else if (forIframe || isTauriApp()) {
-      // For iframe contexts or Tauri apps, use data URLs to avoid WebKit blob URL limitations
-      console.log(`[LocalImageService] Creating data URL for ${isTauriApp() ? 'Tauri' : 'iframe'}: ${cacheKey}`);
+    } else if (forIframe) {
+      // For iframe contexts, use data URLs
+      console.log(`[LocalImageService] Creating data URL for iframe: ${cacheKey}`);
       return new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result as string);

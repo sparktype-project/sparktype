@@ -11,7 +11,6 @@ import type {
   LayoutManifest,
 } from '@/core/types';
 import { parseMarkdownString } from '@/core/libraries/markdownParser';
-import { isTauriApp } from '@/core/utils/platform';
 import { requiresAuthentication } from './authPolicy.service';
 import { importMediaManifest } from './images/mediaManifest.service';
 import { flattenStructure } from './fileTree.service';
@@ -63,7 +62,7 @@ export function parseGitHubUrl(url: string): GitHubRepoInfo | null {
 }
 
 /**
- * Downloads data from a URL using appropriate fetch method (Tauri or browser)
+ * Downloads data from a URL using the browser fetch, through the import proxy when the URL is cross-origin
  */
 async function downloadData(url: string): Promise<ArrayBuffer> {
   try {
@@ -81,11 +80,6 @@ async function downloadData(url: string): Promise<ArrayBuffer> {
 }
 
 async function fetchRemoteResponse(url: string): Promise<Response> {
-  if (isTauriApp()) {
-    const { fetch: tauriFetch } = await import('@tauri-apps/plugin-http');
-    return tauriFetch(url, { method: 'GET' });
-  }
-
   if (shouldUseRemoteImportProxy(url)) {
     return fetch(`${REMOTE_IMPORT_PROXY_PATH}?url=${encodeURIComponent(url)}`, { method: 'GET' });
   }

@@ -10,7 +10,6 @@ import { Separator } from '@/core/components/ui/separator';
 // Switch component not currently used
 import { toast } from 'sonner';
 import { Download, Globe, Github } from 'lucide-react';
-import { isTauriApp } from '@/core/utils/platform';
 import DeployHistory from './publishing/DeployHistory';
 import { GitHubFields, NetlifyFields } from './publishing/ProviderFields';
 import {
@@ -70,14 +69,12 @@ export default function PublishingSettingsPage() {
           siteId: config.netlify?.siteId || '',
           siteName: config.netlify?.siteName || '',
           apiToken: netlifyApiToken,
-          useAppProxy: netlifyProxySettings?.useAppProxy ?? isTauriApp(),
           customProxyUrl: netlifyProxySettings?.customProxyUrl || DEFAULT_PROXY_URL
         });
       } else if (netlifyApiToken || netlifyProxySettings) {
         setNetlifyConfig(prev => ({
           ...prev,
           apiToken: netlifyApiToken,
-          useAppProxy: netlifyProxySettings?.useAppProxy ?? isTauriApp(),
           customProxyUrl: netlifyProxySettings?.customProxyUrl || prev.customProxyUrl
         }));
       }
@@ -105,7 +102,6 @@ export default function PublishingSettingsPage() {
         setNetlifyConfig(prev => ({
           ...prev,
           apiToken: netlifySecrets?.apiToken || '',
-          useAppProxy: netlifySecrets?.proxySettings?.useAppProxy ?? isTauriApp(),
           customProxyUrl: netlifySecrets?.proxySettings?.customProxyUrl || prev.customProxyUrl
         }));
       }

@@ -7,10 +7,6 @@ import {
   type PublicKeyCredentialRequestOptionsJSON
 } from '@simplewebauthn/browser';
 import { AUTH_CONFIG } from '@/config/editorConfig';
-import {
-  EDIT_PROTECTION_UNAVAILABLE_MESSAGE,
-  isEditProtectionSupported,
-} from '@/core/services/authPolicy.service';
 
 /**
  * Configuration for site-specific WebAuthn authentication
@@ -62,9 +58,7 @@ export interface RegistrationResult {
  * - Authentication state maintained in memory only
  *
  * Platform support:
- * - Browser only. The desktop app has no passkey integration, so
- *   `isEditProtectionSupported()` is false there and this service refuses
- *   registration and authentication instead of simulating success.
+ * - Browser only (WebAuthn).
  * 
  * Usage:
  * ```typescript
@@ -173,10 +167,6 @@ export class WebAuthnService {
     siteName: string,
     userDisplayName = 'Site Owner'
   ): Promise<RegistrationResult> {
-    if (!isEditProtectionSupported()) {
-      return { success: false, error: EDIT_PROTECTION_UNAVAILABLE_MESSAGE };
-    }
-
     try {
       // Web browser registration
       return await this.registerCredentialWeb(siteId, siteName, userDisplayName);
@@ -278,15 +268,9 @@ export class WebAuthnService {
     siteId: string,
     authConfig: SiteAuthConfig
   ): Promise<AuthenticationResult> {
-    // An unprotected config needs no authentication on any platform, so this
-    // check deliberately precedes the desktop refusal below: a caller passing
-    // `requiresAuth: false` must not receive a desktop error.
+    // An unprotected config needs no authentication.
     if (!authConfig.requiresAuth) {
       return { success: true };
-    }
-
-    if (!isEditProtectionSupported()) {
-      return { success: false, error: EDIT_PROTECTION_UNAVAILABLE_MESSAGE };
     }
 
     try {

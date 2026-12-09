@@ -1,10 +1,6 @@
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAppStore } from '@/core/state/useAppStore';
-import {
-  EDIT_PROTECTION_UNAVAILABLE_MESSAGE,
-  isEditProtectionSupported,
-} from '@/core/services/authPolicy.service';
 import { Button } from '@/core/components/ui/button';
 import { Label } from '@/core/components/ui/label';
 import { Switch } from '@/core/components/ui/switch';
@@ -126,7 +122,6 @@ export default function SecuritySettingsPage() {
   };
 
   const isProtected = authStatus?.requiresAuth || false;
-  const editProtectionSupported = isEditProtectionSupported();
   const pageTitle = `Publishing - ${site?.manifest?.title || 'Loading...'}`;
 
   return (
@@ -145,8 +140,7 @@ export default function SecuritySettingsPage() {
         <h2 className="mb-0.5 text-lg font-bold">Authentication</h2>
 
         <div className="space-y-6">
-          {editProtectionSupported ? (
-            <>
+          <>
               <div className="flex items-center justify-between">
                 <Label className="text-sm text-muted-foreground font-normal">Require authentication to open this site in the editor</Label>
 
@@ -253,10 +247,7 @@ export default function SecuritySettingsPage() {
                   </Button>
                 </>
               )}
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">{EDIT_PROTECTION_UNAVAILABLE_MESSAGE}</p>
-          )}
+          </>
         </div>
       </div>
     </>

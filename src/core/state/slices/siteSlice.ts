@@ -91,9 +91,6 @@ export const createSiteSlice: StateCreator<SiteSlice, [], [], SiteSlice> = (set,
       console.log(`[loadSite] Manifest loaded for: ${siteId}`, rawManifest);
       const manifest = rawManifest;
 
-      // Edit protection is only enforced where the platform supports it (browsers).
-      // On desktop a protected site opens without a prompt; its `manifest.auth`
-      // block is preserved untouched, just not enforced.
       const auth = manifest.auth;
       if (auth && requiresAuthentication(manifest)) {
         const appStore = get() as SiteSlice & AuthSlice;

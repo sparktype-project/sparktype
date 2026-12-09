@@ -27,7 +27,6 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import CreateSiteModal from '@/core/components/CreateSiteModal';
 import ImportModal, { type ImportModalMode } from '@/core/components/ImportModal';
 import UnifiedHeader from '@/core/components/UnifiedHeader';
-import UpdateSettings from '@/features/updates/UpdateSettings';
 import { OpenFromServicesDialog } from '@/features/sync/OpenFromServicesDialog';
 
 export default function HomePageDashboard() {
@@ -308,7 +307,6 @@ export default function HomePageDashboard() {
             ))}
           </div>
         )}
-        <UpdateSettings />
       </main>
 
       <input type="file" ref={fileInputRef} onChange={handleFileSelected} accept=".zip" className="hidden" />
@@ -342,7 +340,7 @@ export default function HomePageDashboard() {
         onOpenChange={setIsOpenFromServicesOpen}
       />
 
-      {/* GitHub Import Modal - Available on both web and Tauri */}
+      {/* Import modal */}
       <ImportModal
         open={activeImportModal !== null}
         onOpenChange={(open) => {

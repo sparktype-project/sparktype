@@ -226,7 +226,7 @@ Each stage is shippable and testable on its own. Stages 1 to 3 are in `sparktype
 | 4 | Editor screens: create-site choice, cloud site list, Account, Billing, Site settings > Cloud, Move to Cloud and Make local copy. | Component tests plus a real end-to-end run in the browser. |
 | 5 | `/admin`: Worker serving the editor bundle, `/admin/api` proxy, hand-off sign-in, host-scoped sessions and CSRF. | Integration tests and a real custom-domain run. |
 | 6 | Management console: roles, all screens in 8.2, audit log. | Component and API tests; a security review of the role checks. |
-| 7 | Remove Tauri and local WebAuthn; update `services-design.md`; docs. | Whole suite and build. |
+| 7 | Remove local WebAuthn (Tauri is already removed); update `services-design.md`; docs. | Whole suite and build. |
 | 8 (later) | Platform adapter for the builder and an optional server-side build (section 15.3), plus the Cloudflare media adapter (section 15.2). Only when scheduled pages, deploy-triggered newsletter or ActivityPub, or automatic gallery-theme rebuilds need it. | Build fixture sites in browser and Node, diff the trees. |
 
 Dependencies: 2 needs 1's `canUse` for go-live; 3 needs 2; 4 needs 1 and 2; 5 needs 2 and 4; 6 needs 1 and can run alongside 3 to 5; 7 is independent and goes last.

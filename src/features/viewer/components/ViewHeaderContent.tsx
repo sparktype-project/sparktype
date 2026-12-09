@@ -74,7 +74,7 @@ export default function ViewHeaderContent() {
   }
 
   return (
-    <div className="flex items-center gap-2 w-full" data-tauri-drag-region>
+    <div className="flex items-center gap-2 w-full">
       {/* Navigation Controls */}
       <div className="flex items-center gap-1" onMouseDown={(e) => e.stopPropagation()}>
         <Button

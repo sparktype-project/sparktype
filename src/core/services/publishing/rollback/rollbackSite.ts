@@ -1,11 +1,9 @@
 // src/core/services/publishing/rollback/rollbackSite.ts
 
 import type { LocalSiteData } from '@/core/types';
-import { isTauriApp } from '@/core/utils/platform';
 import { gitSyncService } from '../gitSync.service';
 import { recordPublishEntry, type PublishHistoryEntry } from '../history/publishHistory.service';
 import { describePublishTarget } from '../history/publishTarget';
-import { netlifyTauriService } from '../netlify.tauri.service';
 import type { PublishingResult } from '../publishing.service';
 import { rollbackGitHub } from './githubRollback';
 
@@ -18,7 +16,7 @@ function restorableId(entry: PublishHistoryEntry): string | undefined {
  * Whether restoring `entry` is possible and meaningful: it succeeded, targets what the site
  * publishes to now, carries the identifier its provider restores by, and is not what is already
  * live (the newest successful entry for the target). ZIP exports leave nothing to restore, and
- * Netlify restores go straight to Netlify's API, which only the desktop app can reach.
+ * Netlify restores go straight to Netlify's API, which a browser cannot reach.
  */
 export function canRollbackTo(
   site: LocalSiteData,
@@ -29,7 +27,8 @@ export function canRollbackTo(
   if (entry.provider === 'zip' || entry.outcome !== 'success') return false;
   if (entry.provider !== current.provider || entry.target !== current.target) return false;
   if (!restorableId(entry)) return false;
-  if (entry.provider === 'netlify' && !isTauriApp()) return false;
+  // Netlify restores go straight to Netlify's API, which a browser cannot reach.
+  if (entry.provider === 'netlify') return false;
 
   const live = history.find((candidate) => candidate.outcome === 'success' && candidate.target === entry.target);
   return live?.id !== entry.id;
@@ -65,18 +64,7 @@ async function restore(site: LocalSiteData, entry: PublishHistoryEntry): Promise
     };
   }
 
-  const apiToken = site.secrets?.publishing?.netlify?.apiToken;
-  const netlifySiteId = config?.netlify?.siteId;
-  if (!apiToken || !netlifySiteId) {
-    return { success: false, message: 'Netlify is not configured. Check the publishing settings.' };
-  }
-  const restored = await netlifyTauriService.restoreDeploy(apiToken, netlifySiteId, entry.deployId!);
-  return {
-    success: restored.success,
-    message: restored.message,
-    url: restored.url,
-    ...(restored.deployId && { deployId: restored.deployId }),
-  };
+  return { success: false, message: 'This publish cannot be rolled back.' };
 }
 
 /**

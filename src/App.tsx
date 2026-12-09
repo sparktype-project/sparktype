@@ -8,9 +8,7 @@ import { useAppStore } from './core/state/useAppStore';
 import { useInitialiseUIStore } from './core/hooks/useInitialiseUIStore';
 import { Toaster } from "./core/components/ui/sonner";
 import AuthGuard from './core/components/AuthGuard';
-import { PlatformProvider } from './core/providers/PlatformProvider';
 import BackupReminderToast from './features/backup/BackupReminderToast';
-import UpdateLaunchCheck from './features/updates/UpdateLaunchCheck';
 import Loader from './core/components/ui/Loader';
 import { Button } from './core/components/ui/button';
 import { getSyncEngine } from './features/sync/engineInstance';
@@ -113,7 +111,6 @@ export default function App() {
 
    return (
     <>
-        <PlatformProvider>
             <Suspense fallback={<Loader fullScreen />}>
               <Routes>
           
@@ -146,8 +143,6 @@ export default function App() {
             </Suspense>
             <Toaster richColors position="top-center" />
             <BackupReminderToast />
-            <UpdateLaunchCheck />
-        </PlatformProvider>
     </>
   );
 }
