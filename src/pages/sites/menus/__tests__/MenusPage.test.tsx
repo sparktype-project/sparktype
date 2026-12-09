@@ -9,7 +9,8 @@ vi.mock('@/core/state/useAppStore', () => ({
   useAppStore: (selector: (state: Record<string, unknown>) => unknown) => selector(storeState),
 }));
 
-import MenusPage, { applyMenuDrop } from '../MenusPage';
+import MenusPage from '../MenusPage';
+import { applyMenuDrop } from '@/features/menus/applyMenuDrop';
 import { getMenuRows } from '@/features/menus/menuTree';
 
 const node = (path: string, extra: Partial<StructureNode> = {}): StructureNode => ({
