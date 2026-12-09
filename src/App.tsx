@@ -22,6 +22,7 @@ const HomePageDashboard = lazy(() => import('./pages/HomePageDashboard')); // ap
 // Site-Specific Layouts and Pages
 const SiteLayout = lazy(() => import('./pages/sites/SiteLayout'));             // app/sites/[siteId]/layout.tsx
 const EditContentPage = lazy(() => import('./pages/sites/edit/EditContentPage'));// app/sites/[siteId]/edit/content/[[...slug]]/page.tsx
+const CollectionsListPage = lazy(() => import('./pages/sites/collections/CollectionsListPage'));
 const CollectionManagementPage = lazy(() => import('./pages/sites/collections/CollectionManagementPage')); // app/sites/[siteId]/collections/[collectionId]/page.tsx
 const TagGroupManagementPage = lazy(() => import('./pages/sites/taggroups/TagGroupManagementPage')); // app/sites/[siteId]/taggroups/[tagGroupId]/page.tsx
 const SettingsSectionLayout = lazy(() => import('@/pages/sites/settings/SettingsLayout')); // app/sites/[siteId]/settings/layout.tsx
@@ -122,6 +123,7 @@ export default function App() {
             
           <Route path="edit/*" element={<AuthGuard><EditContentPage /></AuthGuard>} />
 
+          <Route path="collections" element={<AuthGuard><CollectionsListPage /></AuthGuard>} />
           <Route path="collections/:collectionId" element={<AuthGuard><CollectionManagementPage /></AuthGuard>} />
           
           <Route path="taggroups/:tagGroupId" element={<AuthGuard><TagGroupManagementPage /></AuthGuard>} />
