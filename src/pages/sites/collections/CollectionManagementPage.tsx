@@ -1,7 +1,7 @@
 
 
 import { useMemo, useEffect, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 
 // Global State and UI Management
 import { useUIStore } from '@/core/state/uiStore';
@@ -13,7 +13,7 @@ import { getCollection } from '@/core/services/collections.service';
 
 // UI Components
 import { Button } from '@/core/components/ui/button';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Loader2 } from 'lucide-react';
 import ThreeColumnLayout from '@/core/components/layout/ThreeColumnLayout';
 import LeftSidebar from '@/features/editor/components/LeftSidebar';
 import CollectionItemList from '@/features/editor/components/CollectionItemList';
@@ -27,7 +27,7 @@ function CollectionLoadingSkeleton() {
   return (
     <div className="flex h-full w-full flex-col items-center justify-center gap-4 p-6">
       <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      <p className="text-muted-foreground">Loading Collection...</p>
+      <p className="text-muted-foreground">Loading collection</p>
     </div>
   );
 }
@@ -41,13 +41,13 @@ function CollectionNotFound({ siteId, collectionId }: { siteId: string; collecti
   return (
     <div className="flex h-full w-full flex-col items-center justify-center gap-4 p-6">
       <div className="text-center">
-        <h2 className="text-2xl font-bold mb-2">Collection Not Found</h2>
+        <h2 className="text-2xl font-bold mb-2">Collection not found</h2>
         <p className="text-muted-foreground mb-6">
           The collection "{collectionId}" could not be found.
         </p>
-        <Button onClick={() => navigate(`/sites/${siteId}/edit`)}>
+        <Button onClick={() => navigate(`/sites/${siteId}/collections`)}>
           <ArrowLeft className="h-4 w-4 mr-2" />
-          Back to Editor
+          All collections
         </Button>
       </div>
     </div>
@@ -58,7 +58,6 @@ function CollectionNotFound({ siteId, collectionId }: { siteId: string; collecti
  * The internal component that contains the core collection management logic.
  */
 function CollectionManagementPageInternal() {
-  const navigate = useNavigate();
   const { siteId = '', collectionId = '' } = useParams<{ siteId: string; collectionId: string }>();
 
   const site = useAppStore(useCallback((state) => state.getSiteById(siteId), [siteId]));
@@ -86,15 +85,18 @@ function CollectionManagementPageInternal() {
   if (!site) return <CollectionLoadingSkeleton />;
   if (!collection) return <CollectionNotFound siteId={siteId} collectionId={collectionId} />;
 
-  const pageTitle = `Managing: ${collection.name} | ${site.manifest.title || 'Sparktype'}`;
-  const headerActions = <Button variant="ghost" size="sm" onClick={() => navigate(`/sites/${siteId}/edit`)}><ArrowLeft className="h-4 w-4 mr-2" />Back to editor</Button>;
+  const pageTitle = `${collection.name} | ${site.manifest.title || 'Sparktype'}`;
 
   return (
     <>
       <title>{pageTitle}</title>
-      <ThreeColumnLayout leftSidebar={<LeftSidebar />} rightSidebar={<CollectionSettingsSidebar siteId={siteId} collectionId={collectionId} />} headerActions={headerActions}>
+      <ThreeColumnLayout leftSidebar={<LeftSidebar />} rightSidebar={<CollectionSettingsSidebar siteId={siteId} collectionId={collectionId} />}>
         <div className="container mx-auto max-w-[900px] p-6">
           <div className="shrink-0 mb-6">
+            <nav aria-label="Breadcrumb" className="mb-1 flex items-center gap-1 text-sm text-muted-foreground">
+              <Link to={`/sites/${siteId}/collections`} className="hover:text-foreground hover:underline">Collections</Link>
+              <ChevronRight className="h-3 w-3" aria-hidden="true" />
+            </nav>
             <div className="flex items-center justify-between mb-1">
               <h1 className="text-3xl font-bold">{collection.name}</h1>
 

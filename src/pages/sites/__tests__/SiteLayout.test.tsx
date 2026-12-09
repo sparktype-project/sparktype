@@ -26,11 +26,12 @@ function renderLayout(path: string) {
 }
 
 describe('SiteLayout', () => {
-  test('shows the app header and a rail with Pages and Settings only', () => {
+  test('shows the app header and a rail with Pages, Collections and Settings', () => {
     renderLayout('/sites/s1/settings');
     expect(screen.getByText('app header')).toBeInTheDocument();
     expect(screen.getByText('settings page')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Pages' })).toHaveAttribute('href', '/sites/s1/edit');
+    expect(screen.getByRole('link', { name: 'Collections' })).toHaveAttribute('href', '/sites/s1/collections');
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/sites/s1/settings');
     expect(screen.queryByRole('link', { name: 'View site' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument();
