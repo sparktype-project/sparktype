@@ -21,7 +21,7 @@ import { TipTapEditor, type TipTapEditorRef } from '@/components/editor/tiptap/T
 
 import FrontmatterSidebar from '@/features/editor/components/FrontmatterSidebar';
 import PrimaryContentFields from '@/features/editor/components/PrimaryContentFields';
-import SaveButton from '@/features/editor/components/SaveButton';
+import EditorStatus from '@/features/editor/components/EditorStatus';
 import CollectionConfigForm from '@/features/editor/components/forms/CollectionConfigForm';
 
 // Modular Hooks
@@ -363,11 +363,9 @@ function EditContentPageInternal() {
     ? `Editing: ${frontmatter.title} | ${site?.manifest.title || 'Sparktype'}`
     : `Editor - ${site?.manifest.title || 'Sparktype'}`;
 
-  const headerActions = isSiteEmpty ? null : (
-    <div className="flex items-center gap-3">
-      <SaveButton />
-    </div>
-  );
+  const headerStatus = isSiteEmpty || status !== 'ready' || !frontmatter
+    ? null
+    : <EditorStatus isDraft={frontmatter.published === false} />;
 
   // --- 4. Render the UI ---
   return (
@@ -376,7 +374,7 @@ function EditContentPageInternal() {
       <ThreeColumnLayout
         leftSidebar={leftSidebarContent}
         rightSidebar={isSiteEmpty ? null : rightSidebarContent}
-        headerActions={headerActions}
+        headerStatus={headerStatus}
       >
         {isSiteEmpty ? (
           <div className="flex flex-col items-center justify-center h-full text-center p-8 bg-background">

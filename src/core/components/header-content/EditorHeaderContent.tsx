@@ -10,7 +10,7 @@ import { type AppStore } from '@/core/state/useAppStore';
 
 // UI Components & Icons
 import { Button } from '@/core/components/ui/button';
-import { Eye, PanelLeft, UploadCloud, PanelRight } from 'lucide-react';
+import { Eye, PanelLeft, PanelRight } from 'lucide-react';
 
 // Components
 import PublishDialog from '@/features/editor/components/publish/PublishDialog';
@@ -22,10 +22,12 @@ import { getPreviewPath } from '@/features/shell/previewPath';
 
 interface EditorHeaderContentProps {
   actions?: ReactNode;
+  /** The page state shown on the left, in place of the site title. */
+  status?: ReactNode;
   siteId?: string;
 }
 
-export default function EditorHeaderContent({ actions, siteId: propSiteId }: EditorHeaderContentProps) {
+export default function EditorHeaderContent({ actions, status, siteId: propSiteId }: EditorHeaderContentProps) {
   const { siteId = propSiteId || '' } = useParams<{ siteId: string }>();
   const location = useLocation();
   const [isPublishOpen, setIsPublishOpen] = useState(false);
@@ -65,13 +67,13 @@ export default function EditorHeaderContent({ actions, siteId: propSiteId }: Edi
                 size="sm"
                 className="h-8 w-8 p-0 hover:cursor-pointer"
                 onClick={toggleLeftSidebar}
-                aria-label="Toggle left sidebar"
+                aria-label="Pages"
               >
                 <PanelLeft className="h-5 w-5" />
               </Button>
             </TooltipTrigger>
             <TooltipContent>
-              <p>Toggle sidebar</p>
+              <p>Pages</p>
             </TooltipContent>
           </Tooltip>
 
@@ -81,7 +83,9 @@ export default function EditorHeaderContent({ actions, siteId: propSiteId }: Edi
       <div
         className="flex-1 text-sm text-muted-foreground truncate"
       >
-        <span className="font-bold ml-4 text-foreground">{site.manifest.title}</span>
+        <div className="ml-4">
+          {status ?? <span className="font-bold text-foreground">{site.manifest.title}</span>}
+        </div>
       </div>
 
       <div className="flex items-center justify-end gap-2">
@@ -102,41 +106,26 @@ export default function EditorHeaderContent({ actions, siteId: propSiteId }: Edi
 
 
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              size="sm"
-              variant="ghost"
-              asChild
-              className='h-8 w-8 p-0 hover:cursor-pointer'
-              aria-label="Preview site"
-            >
-              <Link to={viewLink}>
-                <Eye className="h-4 w-4" />
-              </Link>
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>
-            <p>Preview</p>
-          </TooltipContent>
-        </Tooltip>
+        <Button
+          size="sm"
+          variant="ghost"
+          asChild
+          className="gap-1.5"
+          aria-label="Preview"
+        >
+          <Link to={viewLink}>
+            <Eye className="h-4 w-4 md:hidden" aria-hidden="true" />
+            <span className="hidden md:inline">Preview</span>
+          </Link>
+        </Button>
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setIsPublishOpen(true)}
-              className='h-8 w-8 p-0 hover:cursor-pointer'
-              aria-label="Publish site"
-            >
-              <UploadCloud className="h-4 w-4" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>
-            <p>Publish</p>
-          </TooltipContent>
-        </Tooltip>
+        <Button
+          size="sm"
+          className="rounded-full px-4"
+          onClick={() => setIsPublishOpen(true)}
+        >
+          Publish
+        </Button>
         <PublishDialog siteId={siteId} open={isPublishOpen} onOpenChange={setIsPublishOpen} />
 
 
@@ -149,13 +138,13 @@ export default function EditorHeaderContent({ actions, siteId: propSiteId }: Edi
                 size="sm"
                 className="h-8 w-8 p-0 hover:cursor-pointer"
                 onClick={toggleRightSidebar}
-                aria-label="Toggle right sidebar"
+                aria-label="Page settings"
               >
                 <PanelRight className="h-5 w-5" />
               </Button>
             </TooltipTrigger>
             <TooltipContent>
-              <p>Toggle sidebar</p>
+              <p>Page settings</p>
             </TooltipContent>
           </Tooltip>
 

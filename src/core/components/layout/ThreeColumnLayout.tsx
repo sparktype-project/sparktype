@@ -12,9 +12,11 @@ interface ThreeColumnLayoutProps {
   rightSidebar: ReactNode;
   children: ReactNode;
   headerActions?: ReactNode;
+  /** The page state shown on the left of the editor header. */
+  headerStatus?: ReactNode;
 }
 
-export default function ThreeColumnLayout({ leftSidebar, rightSidebar, children, headerActions }: ThreeColumnLayoutProps) {
+export default function ThreeColumnLayout({ leftSidebar, rightSidebar, children, headerActions, headerStatus }: ThreeColumnLayoutProps) {
   const isLeftOpen = useUIStore((state) => state.sidebar.isLeftOpen);
   const isRightOpen = useUIStore((state) => state.sidebar.isRightOpen);
   const toggleLeftSidebar = useUIStore((state) => state.sidebar.toggleLeftSidebar);
@@ -23,13 +25,13 @@ export default function ThreeColumnLayout({ leftSidebar, rightSidebar, children,
 
   // Set the header content when this layout mounts
   useEffect(() => {
-    setHeaderContent(<EditorHeaderContent actions={headerActions} />);
+    setHeaderContent(<EditorHeaderContent actions={headerActions} status={headerStatus} />);
 
     // Clean up when unmounting
     return () => {
       setHeaderContent(null);
     };
-  }, [headerActions, setHeaderContent]);
+  }, [headerActions, headerStatus, setHeaderContent]);
 
   return (
     <div className="h-full w-full flex flex-col">

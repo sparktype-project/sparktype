@@ -52,7 +52,12 @@ vi.mock('@/features/sync/editorSyncBridge', () => ({
 }));
 
 vi.mock('@/core/components/layout/ThreeColumnLayout', () => ({
-  default: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  default: ({ children, headerStatus }: { children: ReactNode; headerStatus?: ReactNode }) => (
+    <div>
+      <div data-testid="header-status">{headerStatus}</div>
+      {children}
+    </div>
+  ),
 }));
 
 vi.mock('@/features/editor/components/LeftSidebar', () => ({
@@ -69,10 +74,6 @@ vi.mock('@/features/editor/components/FrontmatterSidebar', () => ({
 
 vi.mock('@/features/editor/components/PrimaryContentFields', () => ({
   default: () => <div data-testid="primary-content-fields" />,
-}));
-
-vi.mock('@/features/editor/components/SaveButton', () => ({
-  default: () => <button type="button">Save</button>,
 }));
 
 vi.mock('@/features/editor/components/forms/CollectionConfigForm', () => ({
@@ -118,6 +119,8 @@ const mockUseEditor = vi.mocked(useEditor);
 const mockGetContentFileRaw = vi.mocked(getContentFileRaw);
 
 const editor = {
+  saveState: 'saved',
+  triggerSave: vi.fn(),
   hasUnsavedChanges: false,
   setHasUnsavedChanges: vi.fn(),
   setHasUnsavedChangesSinceManualSave: vi.fn(),
@@ -198,7 +201,7 @@ function registeredBridge(): TestEditorBridge | null {
   return null;
 }
 
-function useBodyPage() {
+function useBodyPage(extraFrontmatter: Record<string, unknown> = {}) {
   mockUseFileContent.mockReturnValue({
     status: 'ready',
     frontmatter: {
@@ -206,6 +209,7 @@ function useBodyPage() {
       description: 'Standalone page',
       layout: 'listing',
       displayCollection: false,
+      ...extraFrontmatter,
     },
     slug: 'posts',
     setSlug: vi.fn(),
@@ -339,6 +343,18 @@ describe('EditContentPage', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+  });
+
+  test('header status: a page held back as a draft reads Draft', () => {
+    useBodyPage({ published: false });
+    renderPage();
+    expect(screen.getByTestId('header-status')).toHaveTextContent('Draft');
+  });
+
+  test('header status: a live page reads Published', () => {
+    useBodyPage();
+    renderPage();
+    expect(screen.getByTestId('header-status')).toHaveTextContent('Published');
   });
 
   test('shows collection display configuration when the toggle is enabled', async () => {
