@@ -18,6 +18,7 @@ import ScheduleReadyIndicator from '@/features/editor/components/publish/Schedul
 import { SyncStatusIndicator } from '@/features/editor/components/SyncStatusIndicator';
 import { ServicesSyncIndicator } from '@/features/sync/ServicesSyncIndicator';
 import { TooltipTrigger, Tooltip, TooltipContent } from '@/core/components/ui/tooltip';
+import { getPreviewPath } from '@/features/shell/previewPath';
 
 interface EditorHeaderContentProps {
   actions?: ReactNode;
@@ -36,34 +37,13 @@ export default function EditorHeaderContent({ actions, siteId: propSiteId }: Edi
   const site = useAppStore(useCallback((state: AppStore) => state.getSiteById(siteId), [siteId]));
   const { toggleLeftSidebar, toggleRightSidebar, isLeftAvailable, isRightAvailable } = useUIStore((state) => state.sidebar);
 
-  // Determine the view link based on current location
+  // Preview the open page, or the homepage away from content pages
   const viewLink = useMemo(() => {
-    const editorRootPath = `/sites/${siteId}/edit/content`;
-
-    if (location.pathname.startsWith(editorRootPath)) {
-      // We're on a content page, extract the content path for preview
-      const contentPath = location.pathname.substring(editorRootPath.length).replace(/^\//, '');
-
-      if (contentPath) {
-        // Check if this is the homepage by examining site content files
-        const homepageFile = site?.contentFiles?.find(f => f.frontmatter.homepage === true);
-        if (homepageFile) {
-          // Extract the slug from the homepage file path (e.g., content/kevantv.md -> kevantv)
-          const homepageSlug = homepageFile.path.replace(/^content\//, '').replace(/\.md$/, '');
-
-          // If the current content path matches the homepage slug, this is the homepage
-          if (contentPath === homepageSlug) {
-            return `/sites/${siteId}/view`; // Homepage preview without path
-          }
-        }
-
-        // Not homepage, use the content path for preview
-        return `/sites/${siteId}/view/${contentPath}`;
-      }
-    }
-
-    // Default to homepage view for non-content pages or empty content path
-    return `/sites/${siteId}/view`;
+    const homepageFile = site?.contentFiles?.find(f => f.frontmatter.homepage === true);
+    const homepageSlug = homepageFile
+      ? homepageFile.path.replace(/^content\//, '').replace(/\.md$/, '')
+      : null;
+    return getPreviewPath(siteId, location.pathname, homepageSlug);
   }, [location.pathname, siteId, site]);
 
   // Render a placeholder if site data isn't loaded yet
