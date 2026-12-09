@@ -72,6 +72,14 @@ vi.mock('@/features/editor/components/FrontmatterSidebar', () => ({
   default: () => <div data-testid="frontmatter-sidebar" />,
 }));
 
+vi.mock('@/features/editor/components/BannerImageRow', () => ({
+  default: ({ value, onChange }: { value?: { src: string }; onChange: (next: unknown) => void }) => (
+    <button type="button" data-testid="banner-row" onClick={() => onChange({ serviceId: 'local', src: 'new.jpg' })}>
+      {value ? value.src : 'no banner'}
+    </button>
+  ),
+}));
+
 vi.mock('@/features/editor/components/PrimaryContentFields', () => ({
   default: () => <div data-testid="primary-content-fields" />,
 }));
@@ -359,6 +367,24 @@ describe('EditContentPage', () => {
     editorState.content = 'one two three';
     act(() => screen.getByTestId('tiptap-editor').click());
     expect(screen.getByText('3 words')).toBeInTheDocument();
+  });
+
+  test('the banner row shows the page banner_image and writes changes back to the frontmatter', async () => {
+    useBodyPage({ banner_image: { serviceId: 'local', src: 'old.jpg' } });
+    renderPage();
+    const row = screen.getByTestId('banner-row');
+    expect(row).toHaveTextContent('old.jpg');
+
+    act(() => row.click());
+    expect(fileContent.handleFrontmatterChange).toHaveBeenCalledWith({
+      banner_image: { serviceId: 'local', src: 'new.jpg' },
+    });
+  });
+
+  test('a page without a banner shows the empty row', () => {
+    useBodyPage();
+    renderPage();
+    expect(screen.getByTestId('banner-row')).toHaveTextContent('no banner');
   });
 
   test('header status: a page held back as a draft reads Draft', () => {

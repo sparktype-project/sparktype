@@ -7,7 +7,7 @@ import { useParams } from 'react-router-dom';
 import { useUIStore } from '@/core/state/uiStore';
 import { useAppStore } from '@/core/state/useAppStore';
 import { type AppStore } from '@/core/state/useAppStore';
-import { type MarkdownFrontmatter } from '@/core/types';
+import { type ImageRef, type MarkdownFrontmatter } from '@/core/types';
 
 // UI Components
 import { Button } from '@/core/components/ui/button';
@@ -22,6 +22,7 @@ import { TipTapEditor, type TipTapEditorRef } from '@/components/editor/tiptap/T
 import FrontmatterSidebar from '@/features/editor/components/FrontmatterSidebar';
 import PrimaryContentFields from '@/features/editor/components/PrimaryContentFields';
 import EditorStatus from '@/features/editor/components/EditorStatus';
+import BannerImageRow from '@/features/editor/components/BannerImageRow';
 import CollectionConfigForm from '@/features/editor/components/forms/CollectionConfigForm';
 
 // Modular Hooks
@@ -425,6 +426,12 @@ function EditContentPageInternal() {
                     </div>
 
                   </div>
+
+                  <BannerImageRow
+                    siteId={siteId}
+                    value={frontmatter.banner_image as ImageRef | undefined}
+                    onChange={(banner_image) => handleFrontmatterChange({ banner_image })}
+                  />
 
                   <PrimaryContentFields
                     frontmatter={{ title: frontmatter.title }}
