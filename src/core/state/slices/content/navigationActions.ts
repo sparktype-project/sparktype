@@ -21,7 +21,7 @@ import { updateContentFilePaths } from './slugPaths';
  * and moves that node to the top of `manifest.structure`.
  */
 export const createNavigationActions: ContentSliceFragment<
-  Pick<ContentSlice, 'repositionNode' | 'setAsHomepage'>
+  Pick<ContentSlice, 'repositionNode' | 'setAsHomepage' | 'setNavVisibility'>
 > = (set, get) => ({
   repositionNode: async (siteId, activeNodePath, newParentPath, newIndex) => {
     const site = get().getSiteById(siteId);
@@ -87,6 +87,30 @@ export const createNavigationActions: ContentSliceFragment<
       toast.error("An error occurred while updating the site structure. Reverting changes.");
       get().loadSite(siteId);
     }
+  },
+
+  setNavVisibility: async (siteId, path, visible) => {
+    const site = get().getSiteById(siteId);
+    if (!site?.manifest || !findNodeByPath(site.manifest.structure, path)) return;
+
+    const structure = produce(site.manifest.structure, (draft: StructureNode[]) => {
+      const siblingsOf = (nodes: StructureNode[]): StructureNode[] | undefined => {
+        if (nodes.some(n => n.path === path)) return nodes;
+        for (const n of nodes) {
+          const found = n.children && siblingsOf(n.children);
+          if (found) return found;
+        }
+      };
+      const siblings = siblingsOf(draft);
+      const target = siblings?.find(n => n.path === path);
+      if (!siblings || !target) return;
+      if (visible) {
+        if (target.navOrder === undefined) target.navOrder = siblings.indexOf(target);
+      } else {
+        delete target.navOrder;
+      }
+    });
+    await get().updateManifest(siteId, { ...site.manifest, structure });
   },
 
   // Set a page as the site homepage
