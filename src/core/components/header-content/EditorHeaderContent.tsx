@@ -89,7 +89,7 @@ export default function EditorHeaderContent({ actions, status, siteId: propSiteI
       </div>
 
       <div className="flex items-center justify-end gap-2">
-        {/* Context-specific actions (e.g., SaveButton) */}
+        {/* Context-specific actions (passed by the page) */}
         <div>
           {actions}
         </div>
