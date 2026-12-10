@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { LocalSiteData } from '@/core/types';
-import { getLastBackupAt, subscribeToBackupChanges } from '@/core/services/backup/backupTracking.service';
+import { getFirstSeenAt, getLastBackupAt, recordFirstSeen, subscribeToBackupChanges } from '@/core/services/backup/backupTracking.service';
 import { REMINDER_DAYS, isBackupOverdue } from '@/core/services/backup/backupReminders';
 import {
   areRemindersActive,
@@ -34,6 +34,9 @@ export interface BackupReminderState {
 /** Works out which sites are overdue for a backup. `now` is injected so tests control the clock. */
 export function useBackupReminders(sites: LocalSiteData[], now: () => number = Date.now): BackupReminderState {
   const [lastBackups, setLastBackups] = useState<Record<string, string | null> | null>(null);
+  const [firstSeen, setFirstSeen] = useState<Record<string, string | null>>({});
+  // A new site is only counted once it has content: the reminder clock starts then.
+  const contentKey = sites.filter((site) => site.manifest.structure.length > 0).map((site) => site.siteId).join('\n');
   const [storage, setStorage] = useState<StoragePersistenceStatus | null>(null);
   const [settings, setSettings] = useState(loadReminderSettings);
   const [clock, setClock] = useState(() => now());
@@ -42,14 +45,23 @@ export function useBackupReminders(sites: LocalSiteData[], now: () => number = D
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
+      const ids = siteKey.split('\n').filter(Boolean);
+      const withContent = new Set(contentKey.split('\n').filter(Boolean));
       const entries = await Promise.all(
-        siteKey
-          .split('\n')
-          .filter(Boolean)
-          .map(async (siteId) => [siteId, await getLastBackupAt(siteId).catch(() => null)] as const),
+        ids.map(async (siteId) => {
+          const last = await getLastBackupAt(siteId).catch(() => null);
+          let first = await getFirstSeenAt(siteId).catch(() => null);
+          if (!last && !first && withContent.has(siteId)) {
+            const startedAt = new Date(now());
+            await recordFirstSeen(siteId, startedAt).catch(() => undefined);
+            first = startedAt.toISOString();
+          }
+          return [siteId, last, first] as const;
+        }),
       );
       if (!cancelled) {
-        setLastBackups(Object.fromEntries(entries));
+        setLastBackups(Object.fromEntries(entries.map(([id, last]) => [id, last])));
+        setFirstSeen(Object.fromEntries(entries.map(([id, , first]) => [id, first])));
         setClock(now());
       }
     };
@@ -59,7 +71,7 @@ export function useBackupReminders(sites: LocalSiteData[], now: () => number = D
       cancelled = true;
       unsubscribe();
     };
-  }, [siteKey, now]);
+  }, [siteKey, contentKey, now]);
 
   useEffect(() => {
     let cancelled = false;
@@ -80,6 +92,7 @@ export function useBackupReminders(sites: LocalSiteData[], now: () => number = D
             .filter((site) =>
               isBackupOverdue({
                 lastBackupAt: lastBackups[site.siteId] ?? null,
+                firstSeenAt: firstSeen[site.siteId] ?? null,
                 hasContent: site.manifest.structure.length > 0,
                 storage: status,
                 now: clock,
@@ -97,5 +110,5 @@ export function useBackupReminders(sites: LocalSiteData[], now: () => number = D
       thresholdDays: REMINDER_DAYS[status],
       storage: status,
     };
-  }, [sites, lastBackups, storage, settings, clock]);
+  }, [sites, lastBackups, firstSeen, storage, settings, clock]);
 }

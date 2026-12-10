@@ -6,9 +6,10 @@ import type { StoragePersistenceStatus } from '@/core/services/storage/storagePe
 import { createSiteFixture } from '@/test/support/siteFixtures';
 import { resetIndexedDbForTests } from '@/test/support/storage';
 
-const { storageStatus, toastWarning, storeState, downloadMock } = vi.hoisted(() => ({
+const { storageStatus, toastWarning, toastLoud, storeState, downloadMock } = vi.hoisted(() => ({
   storageStatus: { value: 'persisted' as 'persisted' | 'best-effort' },
   toastWarning: vi.fn(),
+  toastLoud: vi.fn(),
   storeState: {} as Record<string, unknown>,
   downloadMock: vi.fn(),
 }));
@@ -17,7 +18,8 @@ vi.mock('@/core/services/storage/storagePersistence.service', () => ({
   getStoragePersistenceStatus: async () => storageStatus.value as StoragePersistenceStatus,
 }));
 vi.mock('sonner', () => ({
-  toast: { warning: toastWarning, info: vi.fn(), success: vi.fn(), error: vi.fn() },
+  // The reminder is a plain toast: the warning style is for things that need attention now.
+  toast: Object.assign(toastWarning, { warning: toastLoud, info: vi.fn(), success: vi.fn(), error: vi.fn() }),
 }));
 vi.mock('@/core/state/useAppStore', () => ({
   useAppStore: Object.assign(
@@ -27,7 +29,7 @@ vi.mock('@/core/state/useAppStore', () => ({
 }));
 vi.mock('@/core/services/backup/downloadSiteBackup', () => ({ downloadSiteBackup: downloadMock }));
 
-import { recordBackup } from '@/core/services/backup/backupTracking.service';
+import { getFirstSeenAt, recordBackup, recordFirstSeen } from '@/core/services/backup/backupTracking.service';
 import { loadReminderSettings } from '@/core/services/backup/reminderSettings';
 import BackupReminderBanner from '../BackupReminderBanner';
 import BackupReminderToast from '../BackupReminderToast';
@@ -57,7 +59,8 @@ beforeEach(async () => {
 });
 
 describe('BackupReminderBanner', () => {
-  test('lists a never-backed-up site with a one-click export', async () => {
+  test('lists a never-backed-up site, once it has gone a week, with a one-click export', async () => {
+    await recordFirstSeen('a', daysAgo(7));
     const onExport = vi.fn();
     render(<BackupReminderBanner sites={[site('a', 'My Blog')]} onExport={onExport} now={now} />);
 
@@ -65,6 +68,25 @@ describe('BackupReminderBanner', () => {
     expect(screen.getByRole('region')).toHaveTextContent('Never backed up');
     await userEvent.click(screen.getByRole('button', { name: /export backup for my blog/i }));
     expect(onExport).toHaveBeenCalledWith('a');
+  });
+
+  test('leaves a brand-new site alone, starts its clock, and reminds once the clock has run', async () => {
+    const { unmount } = render(<BackupReminderBanner sites={[site('a', 'My Blog')]} onExport={vi.fn()} now={now} />);
+    await waitFor(async () => expect(await getFirstSeenAt('a')).not.toBeNull());
+    expect(screen.queryByRole('region')).not.toBeInTheDocument();
+    unmount();
+
+    const later = () => NOW + 7 * DAY;
+    render(<BackupReminderBanner sites={[site('a', 'My Blog')]} onExport={vi.fn()} now={later} />);
+    expect(await screen.findByRole('region')).toHaveTextContent('My Blog');
+  });
+
+  test('is calm: not amber, and short', async () => {
+    await recordFirstSeen('a', daysAgo(7));
+    render(<BackupReminderBanner sites={[site('a', 'My Blog')]} onExport={vi.fn()} now={now} />);
+    const banner = await screen.findByRole('region', { name: 'Backup reminder' });
+    expect(banner.className).not.toMatch(/amber|red|yellow/);
+    expect(banner.textContent!.length).toBeLessThan(260);
   });
 
   test('waits 7 days on persistent storage', async () => {
@@ -84,7 +106,6 @@ describe('BackupReminderBanner', () => {
 
     await recordBackup('a', daysAgo(3));
     const banner = await screen.findByRole('region');
-    expect(banner).toHaveTextContent('after 3 days');
     expect(banner).toHaveTextContent('may clear site data');
   });
 
@@ -97,6 +118,7 @@ describe('BackupReminderBanner', () => {
   });
 
   test('disappears once the site is backed up', async () => {
+    await recordFirstSeen('a', daysAgo(8));
     render(<BackupReminderBanner sites={[site('a', 'My Blog')]} onExport={vi.fn()} now={now} />);
     await screen.findByRole('region');
 
@@ -108,6 +130,7 @@ describe('BackupReminderBanner', () => {
   });
 
   test('can be snoozed for a day', async () => {
+    await recordFirstSeen('a', daysAgo(8));
     render(<BackupReminderBanner sites={[site('a', 'My Blog')]} onExport={vi.fn()} now={now} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Remind me tomorrow' }));
 
@@ -116,6 +139,7 @@ describe('BackupReminderBanner', () => {
   });
 
   test('can be turned off, and stays off', async () => {
+    await recordFirstSeen('a', daysAgo(8));
     const { unmount } = render(<BackupReminderBanner sites={[site('a', 'My Blog')]} onExport={vi.fn()} now={now} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Turn off reminders' }));
     await waitFor(() => expect(screen.queryByRole('region')).not.toBeInTheDocument());
@@ -136,7 +160,9 @@ describe('BackupReminderToast', () => {
     const { rerender } = render(<BackupReminderToast now={now} />);
     await waitFor(() => expect(toastWarning).toHaveBeenCalledTimes(1));
     const [title, options] = toastWarning.mock.calls[0];
-    expect(title).toBe('2 sites need a backup');
+    expect(title).toBe("2 sites aren't backed up");
+    expect(toastLoud).not.toHaveBeenCalled();
+    expect(options.duration).toBeLessThanOrEqual(8000);
     expect(options.description).toContain('Older');
 
     await act(async () => options.action.onClick());
@@ -149,6 +175,13 @@ describe('BackupReminderToast', () => {
     expect(toastWarning).toHaveBeenCalledTimes(1);
   });
 
+  test('stays quiet for a brand-new site that has never been backed up', async () => {
+    storeState.sites = [site('a', 'New site')];
+    render(<BackupReminderToast now={now} />);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(toastWarning).not.toHaveBeenCalled();
+  });
+
   test('stays quiet when nothing is overdue, reminders are off, or the site is empty', async () => {
     storeState.sites = [site('a', 'Fine'), site('empty', 'Empty', false)];
     await recordBackup('a', daysAgo(1));
@@ -159,6 +192,7 @@ describe('BackupReminderToast', () => {
 
   test('stays quiet when reminders are turned off', async () => {
     localStorage.setItem('sparktype:backup-reminders', JSON.stringify({ enabled: false, snoozedUntil: null }));
+    await recordFirstSeen('a', daysAgo(30));
     storeState.sites = [site('a', 'Overdue')];
     render(<BackupReminderToast now={now} />);
     await new Promise((resolve) => setTimeout(resolve, 50));

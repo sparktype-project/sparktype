@@ -65,6 +65,9 @@ test('Pages screen, single-column editor, parent picker and the Menus eye', asyn
   await page.goto(`/#/sites/${siteId}/edit`);
   await expect(page).toHaveURL(/#\/sites\/.+\/pages$/);
 
+  // A brand-new site is not nagged about backups.
+  await expect(page.getByText(/backed up|Back up/)).toHaveCount(0);
+
   // Opening a site, from its bare address or from the dashboard, lands on Pages.
   await page.goto(`/#/sites/${siteId}`);
   await expect(page).toHaveURL(/#\/sites\/.+\/pages$/);
