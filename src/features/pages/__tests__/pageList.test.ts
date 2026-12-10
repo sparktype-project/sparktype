@@ -53,6 +53,8 @@ describe('getPageListRows', () => {
     expect(byPath('content/about.md').inMenu).toBe(true);
     expect(byPath('content/careers.md').inMenu).toBe(false);
     expect(byPath('content/hidden/kid.md').inMenu).toBe(false); // flagged, but its parent is hidden
+    expect(byPath('content/about/team.md').inMenu).toBe(false); // flagged, but a draft is not built
+    expect(byPath('content/soon.md').inMenu).toBe(false); // flagged, but not published yet
   });
 });
 

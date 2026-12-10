@@ -32,8 +32,9 @@ export default function MenusPage() {
     const result = new Map<string, string>();
     for (const row of rows) {
       if (!row.hiddenByParent) continue;
+      // The nearest ancestor that is really hiding it: hidden itself, and built (a draft passes state on).
       let ancestor = row.parentPath ? byPath.get(row.parentPath) : undefined;
-      while (ancestor && ancestor.visible && ancestor.hiddenByParent) {
+      while (ancestor && !(ancestor.isPublic && !ancestor.visible)) {
         ancestor = ancestor.parentPath ? byPath.get(ancestor.parentPath) : undefined;
       }
       if (ancestor) result.set(row.path, ancestor.label);

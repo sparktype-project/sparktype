@@ -1,5 +1,6 @@
 import type { LocalSiteData, ParsedMarkdownFile, StructureNode } from '@/core/types';
 import { generateNavLinks } from '@/core/services/navigationStructure.service';
+import { createPublicSiteSnapshot } from '@/core/services/builder/publication';
 import { getAddress, getMenuRows, getParentOptions } from '../menuTree';
 
 const node = (path: string, extra: Partial<StructureNode> = {}): StructureNode => ({
@@ -86,6 +87,53 @@ describe('getMenuRows', () => {
   test('a site with no menu flags at all lists every page as hidden', () => {
     const bare = { ...site, manifest: { ...site.manifest, structure: [node('content/index.md'), node('content/a.md')] } } as unknown as LocalSiteData;
     expect(getMenuRows(bare).map((r) => r.visible)).toEqual([false, false]);
+  });
+});
+
+describe('getMenuRows with unpublished pages in the tree', () => {
+  const NOW = Date.parse('2026-06-01T12:00:00Z');
+  const build = (structure: StructureNode[], files: ParsedMarkdownFile[]) =>
+    ({ siteId: 's', manifest: { siteId: 's', title: 'T', structure }, contentFiles: files }) as unknown as LocalSiteData;
+  const builtLabels = (s: LocalSiteData) => {
+    const links = generateNavLinks(createPublicSiteSnapshot(s, NOW), 'content/index.md', { isExport: true, siteRootPath: '' });
+    const flat = (items: typeof links): string[] => items.flatMap((l) => [l.label, ...flat(l.children ?? [])]);
+    return flat(links);
+  };
+  const shown = (s: LocalSiteData) => getMenuRows(s, NOW).filter((r) => r.visible && !r.hiddenByParent && !r.isDraft && r.isPublic).map((r) => r.label);
+
+  test('a hidden draft parent does not hide its child: the build moves the child up to the grandparent', () => {
+    const s = build(
+      [
+        node('content/index.md', { navOrder: 0, title: 'Home' }),
+        node('content/g.md', { navOrder: 1, title: 'G', children: [node('content/g/p.md', { title: 'P', children: [node('content/g/p/c.md', { navOrder: 1, title: 'C' })] })] }),
+      ],
+      [file('content/index.md'), file('content/g.md'), file('content/g/p.md', { published: false }), file('content/g/p/c.md')],
+    );
+    expect(builtLabels(s)).toContain('C');
+    expect(shown(s)).toEqual(builtLabels(s));
+  });
+
+  test('a hidden parent still hides the child past a visible draft in between', () => {
+    const s = build(
+      [
+        node('content/index.md', { navOrder: 0, title: 'Home' }),
+        node('content/g.md', { title: 'G', children: [node('content/g/p.md', { navOrder: 1, title: 'P', children: [node('content/g/p/c.md', { navOrder: 1, title: 'C' })] })] }),
+      ],
+      [file('content/index.md'), file('content/g.md'), file('content/g/p.md', { published: false }), file('content/g/p/c.md')],
+    );
+    expect(builtLabels(s)).not.toContain('C');
+    expect(shown(s)).toEqual(builtLabels(s));
+  });
+
+  test('a page scheduled for later is treated like a draft ancestor', () => {
+    const s = build(
+      [
+        node('content/index.md', { navOrder: 0, title: 'Home' }),
+        node('content/g.md', { navOrder: 1, title: 'G', children: [node('content/g/p.md', { title: 'P', children: [node('content/g/p/c.md', { navOrder: 1, title: 'C' })] })] }),
+      ],
+      [file('content/index.md'), file('content/g.md'), file('content/g/p.md', { publishAt: '2026-06-10T09:00:00Z' }), file('content/g/p/c.md')],
+    );
+    expect(shown(s)).toEqual(builtLabels(s));
   });
 });
 

@@ -30,7 +30,7 @@ export function getPageListRows(site: SiteInput, now: number): PageListRow[] {
   const files = new Map((site.contentFiles ?? []).map((f) => [f.path, f]));
   const titles = new Map<string, string>();
   collectTitles(site.manifest.structure, titles);
-  return getMenuRows(site).map((row) => {
+  return getMenuRows(site, now).map((row) => {
     const frontmatter = files.get(row.path)?.frontmatter ?? {};
     return {
       path: row.path,
@@ -40,7 +40,7 @@ export function getPageListRows(site: SiteInput, now: number): PageListRow[] {
       isHomepage: row.isHomepage,
       status: getItemStatus(frontmatter, now),
       scheduledLabel: getScheduledLabel(frontmatter, now),
-      inMenu: row.visible && !row.hiddenByParent,
+      inMenu: row.visible && !row.hiddenByParent && row.isPublic,
     };
   });
 }

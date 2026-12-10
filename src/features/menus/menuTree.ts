@@ -1,4 +1,5 @@
 import type { LocalSiteData, StructureNode } from '@/core/types';
+import { getItemStatus } from '@/features/collections/collectionData';
 
 export interface MenuRow {
   path: string;
@@ -13,6 +14,8 @@ export interface MenuRow {
   visible: boolean;
   /** An ancestor is hidden, so the builder leaves this page out of the menu. */
   hiddenByParent: boolean;
+  /** The page is published now: not a draft and not scheduled for later. */
+  isPublic: boolean;
 }
 
 type SiteInput = Pick<LocalSiteData, 'manifest' | 'contentFiles'>;
@@ -29,10 +32,12 @@ const inHeader = (node: StructureNode) => node.navOrder !== undefined;
 /**
  * One row per page in tree order (collection pages included, their items not). `visible` is the
  * page's own header flag; `hiddenByParent` is set when an ancestor is hidden, because the builder
- * never shows a child under a hidden parent. The rows that are `visible && !hiddenByParent` are
+ * never shows a child under a hidden parent. A draft or scheduled page is not built at all and its
+ * published children move up into its place, so it passes its parent's state on to them instead of
+ * adding its own. The rows that are `visible && !hiddenByParent` are
  * exactly what `generateNavLinks` gives the themes.
  */
-export function getMenuRows(site: SiteInput): MenuRow[] {
+export function getMenuRows(site: SiteInput, now: number = Date.now()): MenuRow[] {
   const { structure } = site.manifest;
   const homepagePath = structure[0]?.path;
   const files = new Map((site.contentFiles ?? []).map((f) => [f.path, f]));
@@ -45,6 +50,7 @@ export function getMenuRows(site: SiteInput): MenuRow[] {
       const isCollection = !!frontmatter?.collection;
       const isHomepage = node.path === homepagePath;
       const visible = inHeader(node);
+      const isPublic = getItemStatus(frontmatter ?? {}, now) === 'published';
       rows.push({
         path: node.path,
         parentPath,
@@ -56,8 +62,11 @@ export function getMenuRows(site: SiteInput): MenuRow[] {
         isCollection,
         visible,
         hiddenByParent: parentHidden,
+        isPublic,
       });
-      if (node.children?.length && !isCollection) walk(node.children, node.path, depth + 1, parentHidden || !visible);
+      if (node.children?.length && !isCollection) {
+        walk(node.children, node.path, depth + 1, isPublic ? parentHidden || !visible : parentHidden);
+      }
     }
   };
   walk(structure, null, 0, false);
