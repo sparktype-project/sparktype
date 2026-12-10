@@ -23,6 +23,7 @@ const HomePageDashboard = lazy(() => import('./pages/HomePageDashboard')); // ap
 const SiteLayout = lazy(() => import('./pages/sites/SiteLayout'));             // app/sites/[siteId]/layout.tsx
 const EditContentPage = lazy(() => import('./pages/sites/edit/EditContentPage'));// app/sites/[siteId]/edit/content/[[...slug]]/page.tsx
 const MenusPage = lazy(() => import('./pages/sites/menus/MenusPage'));
+const PagesListPage = lazy(() => import('./pages/sites/pages/PagesListPage'));
 const CollectionsListPage = lazy(() => import('./pages/sites/collections/CollectionsListPage'));
 const CollectionManagementPage = lazy(() => import('./pages/sites/collections/CollectionManagementPage')); // app/sites/[siteId]/collections/[collectionId]/page.tsx
 const TagGroupManagementPage = lazy(() => import('./pages/sites/taggroups/TagGroupManagementPage')); // app/sites/[siteId]/taggroups/[tagGroupId]/page.tsx
@@ -123,6 +124,8 @@ export default function App() {
           <Route path="view/*" element={<ViewSitePage />} />
             
           <Route path="edit/*" element={<AuthGuard><EditContentPage /></AuthGuard>} />
+
+          <Route path="pages" element={<AuthGuard><PagesListPage /></AuthGuard>} />
 
           <Route path="menus" element={<AuthGuard><MenusPage /></AuthGuard>} />
 

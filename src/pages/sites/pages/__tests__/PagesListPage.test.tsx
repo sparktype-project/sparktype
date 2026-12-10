@@ -1,0 +1,102 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { LocalSiteData, StructureNode } from '@/core/types';
+
+const { storeState } = vi.hoisted(() => ({ storeState: {} as Record<string, unknown> }));
+vi.mock('@/core/state/useAppStore', () => ({
+  useAppStore: (selector: (state: Record<string, unknown>) => unknown) => selector(storeState),
+}));
+vi.mock('@/features/editor/components/NewPageDialog', () => ({
+  default: ({ children, open }: { children?: React.ReactNode; open?: boolean }) => (
+    <div>{children}{open ? <div>New page dialog</div> : null}</div>
+  ),
+}));
+
+import PagesListPage from '../PagesListPage';
+
+const node = (path: string, title: string, extra: Partial<StructureNode> = {}): StructureNode => ({
+  type: 'page', title, slug: path.replace(/^content\//, '').replace(/\.md$/, ''), path, ...extra,
+});
+const file = (path: string, frontmatter: Record<string, unknown> = {}) => ({
+  slug: path, path, content: '', frontmatter: { title: path, layout: 'page', ...frontmatter },
+});
+
+const site = {
+  siteId: 's1',
+  manifest: { siteId: 's1', title: 'Studio notes', structure: [
+    node('content/index.md', 'Home', { navOrder: 0 }),
+    node('content/about-us.md', 'About us', { navOrder: 1 }),
+    node('content/privacy.md', 'Privacy'),
+  ] },
+  contentFiles: [file('content/index.md'), file('content/about-us.md', { published: false }), file('content/privacy.md')],
+} as unknown as LocalSiteData;
+
+function renderPage(s: LocalSiteData | null = site) {
+  storeState.getSiteById = () => s ?? undefined;
+  return render(
+    <MemoryRouter initialEntries={['/sites/s1/pages']}>
+      <Routes><Route path="/sites/:siteId/pages" element={<PagesListPage />} /></Routes>
+    </MemoryRouter>,
+  );
+}
+
+describe('PagesListPage', () => {
+  test('has a title, a New page button and a table with the four columns', () => {
+    renderPage();
+    expect(screen.getByRole('heading', { name: 'Pages' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New page' })).toBeInTheDocument();
+    for (const name of ['Title', 'Address', 'Menus', 'Status']) {
+      expect(screen.getByRole('columnheader', { name })).toBeInTheDocument();
+    }
+  });
+
+  test('a row shows title, address, menu and status, and links to the editor', () => {
+    renderPage();
+    const row = screen.getByRole('row', { name: /About us/ });
+    expect(within(row).getByRole('link', { name: 'About us' })).toHaveAttribute('href', '/sites/s1/edit/content/about-us');
+    expect(within(row).getByText('/about-us')).toBeInTheDocument();
+    expect(within(row).getByText('Header')).toBeInTheDocument();
+    expect(within(row).getByText('Draft')).toBeInTheDocument();
+    const privacy = screen.getByRole('row', { name: /Privacy/ });
+    expect(within(privacy).getByText('None')).toBeInTheDocument();
+    expect(within(privacy).getByText('Published')).toBeInTheDocument();
+  });
+
+  test('the homepage row is marked', () => {
+    renderPage();
+    expect(within(screen.getByRole('row', { name: /Home/ })).getByLabelText('Homepage')).toBeInTheDocument();
+  });
+
+  test('a status chip narrows the table and All brings everything back', async () => {
+    renderPage();
+    await userEvent.click(screen.getByRole('button', { name: 'Drafts' }));
+    expect(screen.queryByRole('link', { name: 'Privacy' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'About us' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'All' }));
+    expect(screen.getByRole('link', { name: 'Privacy' })).toBeInTheDocument();
+  });
+
+  test('search narrows the rows; no match says so and offers to show everything', async () => {
+    renderPage();
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search pages' }), 'priv');
+    expect(screen.queryByRole('link', { name: 'About us' })).not.toBeInTheDocument();
+    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search pages' }));
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search pages' }), 'zzz');
+    expect(screen.getByText('No pages match')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Show all pages' }));
+    expect(screen.getByRole('link', { name: 'Privacy' })).toBeInTheDocument();
+  });
+
+  test('a site with no pages shows the first-run state', () => {
+    renderPage({ ...site, manifest: { ...site.manifest, structure: [] }, contentFiles: [] } as unknown as LocalSiteData);
+    expect(screen.getByRole('heading', { name: 'Create your first page' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create a page' })).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  test('shows a loading state until the site is available', () => {
+    renderPage(null);
+    expect(screen.getByText('Loading pages')).toBeInTheDocument();
+  });
+});
