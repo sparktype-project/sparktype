@@ -9,7 +9,7 @@ vi.mock('@/core/components/header-content/EditorHeaderContent', () => ({
     <div>
       {props.backTo && <a href={props.backTo.to}>{props.backTo.label}</a>}
       <span>{props.status}</span>
-      <button type="button" aria-expanded={props.drawerOpen} onClick={props.onToggleDrawer}>Open page settings</button>
+      <button type="button" id="page-settings-toggle" aria-controls="page-settings-drawer" aria-expanded={props.drawerOpen} onClick={props.onToggleDrawer}>Open page settings</button>
     </div>
   ),
 }));
@@ -77,6 +77,22 @@ describe('EditorLayout', () => {
     expect(screen.getByRole('complementary', { name: 'Page settings' })).toHaveClass('max-lg:absolute');
     await userEvent.click(screen.getByTestId('drawer-backdrop'));
     expect(screen.getByText('Drawer body')).not.toBeVisible();
+  });
+
+  test('opening the drawer moves focus into it; closing returns focus to the toggle', async () => {
+    renderLayout();
+    await userEvent.click(screen.getByRole('button', { name: 'Open page settings' }));
+    expect(screen.getByRole('heading', { name: 'Page settings' })).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'Close page settings' }));
+    expect(screen.getByRole('button', { name: 'Open page settings' })).toHaveFocus();
+  });
+
+  test('Escape closes the drawer and returns focus to the toggle', async () => {
+    renderLayout();
+    await userEvent.click(screen.getByRole('button', { name: 'Open page settings' }));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByText('Drawer body')).not.toBeVisible();
+    expect(screen.getByRole('button', { name: 'Open page settings' })).toHaveFocus();
   });
 
   test('without a drawer there is no settings region', () => {

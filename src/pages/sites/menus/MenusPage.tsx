@@ -7,6 +7,7 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { useAppStore } from '@/core/state/useAppStore';
+import { useNow } from '@/core/hooks/useNow';
 import type { AppStore } from '@/core/state/useAppStore';
 import { getHiddenWith, getMenuRows, type MenuRow } from '@/features/menus/menuTree';
 import { applyMenuDrop, type PendingMove } from '@/features/menus/applyMenuDrop';
@@ -25,7 +26,8 @@ export default function MenusPage() {
   const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
-  const rows = useMemo(() => (site ? getMenuRows(site) : []), [site]);
+  const now = useNow();
+  const rows = useMemo(() => (site ? getMenuRows(site, now) : []), [site, now]);
   const hiddenWith = useMemo(() => getHiddenWith(rows), [rows]);
 
   const handleDragEnd = useCallback((event: DragEndEvent) => {

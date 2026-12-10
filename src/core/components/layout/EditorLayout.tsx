@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { X } from 'lucide-react';
 import EditorHeaderContent from '@/core/components/header-content/EditorHeaderContent';
@@ -22,6 +22,15 @@ export default function EditorLayout({ drawer, headerStatus, children }: EditorL
   const { setHeaderContent } = useHeaderContext();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const hasDrawer = drawer !== null && drawer !== undefined;
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const wasOpen = useRef(false);
+
+  // Move focus into the drawer when it opens, and back to its toggle in the header when it closes.
+  useEffect(() => {
+    if (drawerOpen) headingRef.current?.focus();
+    else if (wasOpen.current) document.getElementById('page-settings-toggle')?.focus();
+    wasOpen.current = drawerOpen;
+  }, [drawerOpen]);
 
   useEffect(() => {
     setHeaderContent(
@@ -49,11 +58,13 @@ export default function EditorLayout({ drawer, headerStatus, children }: EditorL
       {hasDrawer && (
         <aside
           hidden={!drawerOpen}
+          id="page-settings-drawer"
           aria-label="Page settings"
+          onKeyDown={(event) => { if (event.key === 'Escape') setDrawerOpen(false); }}
           className="z-40 flex h-full w-80 max-w-full shrink-0 flex-col border-l bg-background max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:shadow-xl"
         >
           <div className="flex items-center justify-between px-4 py-3">
-            <h2 className="text-sm font-semibold">Page settings</h2>
+            <h2 ref={headingRef} tabIndex={-1} className="text-sm font-semibold outline-none">Page settings</h2>
             <Button
               type="button"
               variant="ghost"

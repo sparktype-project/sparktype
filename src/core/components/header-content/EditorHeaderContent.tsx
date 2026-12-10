@@ -147,6 +147,8 @@ export default function EditorHeaderContent({ actions, status, siteId: propSiteI
             size="sm"
             className={`h-8 w-8 p-0 hover:cursor-pointer ${drawerOpen ? 'bg-accent' : ''}`}
             onClick={onToggleDrawer}
+            id="page-settings-toggle"
+            aria-controls="page-settings-drawer"
             aria-label="Page settings"
             aria-expanded={!!drawerOpen}
           >

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { LocalSiteData, StructureNode } from '@/core/types';
@@ -99,5 +99,22 @@ describe('PagesListPage', () => {
   test('shows a loading state until the site is available', () => {
     renderPage(null);
     expect(screen.getByText('Loading pages')).toBeInTheDocument();
+  });
+
+  test('a page whose scheduled time passes while the screen is open turns to Published', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-01T12:00:00Z'));
+    try {
+      const scheduled = {
+        ...site,
+        contentFiles: [file('content/index.md'), file('content/about-us.md', { publishAt: '2026-06-01T12:10:00Z' }), file('content/privacy.md')],
+      } as unknown as LocalSiteData;
+      renderPage(scheduled);
+      expect(within(screen.getByRole('row', { name: /About us/ })).getByText(/^Scheduled for /)).toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(11 * 60_000); });
+      expect(within(screen.getByRole('row', { name: /About us/ })).getByText('Published')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

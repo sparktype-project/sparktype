@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Home, Search } from 'lucide-react';
 import { useAppStore } from '@/core/state/useAppStore';
+import { useNow } from '@/core/hooks/useNow';
 import type { AppStore } from '@/core/state/useAppStore';
 import { Button } from '@/core/components/ui/button';
 import { Input } from '@/core/components/ui/input';
@@ -25,7 +26,8 @@ export default function PagesListPage() {
   const [filter, setFilter] = useState<ItemStatusFilter>('all');
   const [query, setQuery] = useState('');
 
-  const rows = useMemo(() => (site ? getPageListRows(site, Date.now()) : []), [site]);
+  const now = useNow();
+  const rows = useMemo(() => (site ? getPageListRows(site, now) : []), [site, now]);
   const visibleRows = useMemo(() => filterPageRows(rows, filter, query), [rows, filter, query]);
 
   if (!site) {
