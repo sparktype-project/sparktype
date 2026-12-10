@@ -1,5 +1,6 @@
 import { useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 import { EditorContext } from '@/features/editor/contexts/EditorContext';
 import { useAppStore } from '@/core/state/useAppStore';
 import type { AppStore } from '@/core/state/useAppStore';
@@ -8,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import ConfirmMoveDialog from '@/features/menus/ConfirmMoveDialog';
 import { getMenuRows, getParentOptions } from '@/features/menus/menuTree';
 import { planMove, type MovePlan } from '@/features/menus/planMove';
+import { commitMove } from '@/features/menus/commitMove';
 
 const NO_PATHS: string[] = [];
 
@@ -48,11 +50,26 @@ export default function ParentPagePicker({ siteId, filePath }: ParentPagePickerP
 
   const current = row.parentPath ?? TOP;
 
+  const doMove = (plan: MovePlan, keepOldAddress: boolean) => {
+    const openedAt = pathname;
+    void commitMove({
+      // Unsaved edits would otherwise be written to the old path after the file moves.
+      saveFirst: editor ? () => editor.triggerSave() : undefined,
+      move: () => repositionNode(siteId, filePath, plan.parentPath, plan.index, { keepOldAddress }),
+      // The open address no longer exists; follow the page to its new one, unless the person
+      // has already gone somewhere else while the move finished.
+      isStillHere: () => pathnameRef.current === openedAt,
+      follow: () => navigate(`/sites/${siteId}/edit/content/${plan.to.replace(/^\//, '')}`, { replace: true }),
+    }).catch(() => toast.error("Couldn't move the page"));
+  };
+
   const handleChange = (value: string) => {
     if (value === current) return;
     const parentPath = value === TOP ? null : value;
     const plan = planMove({ structure: site.manifest.structure, activePath: filePath, parentPath, existingPaths: filePaths, site });
     if (!plan) return;
+    // A page whose address does not change (a collection page) has nothing to confirm.
+    if (plan.from === plan.to) return doMove(plan, false);
     const parentLabel = options.find((o) => o.path === parentPath)?.label;
     setPending({
       plan,
@@ -86,20 +103,12 @@ export default function ParentPagePicker({ siteId, filePath }: ParentPagePickerP
           from={pending.plan.from}
           to={pending.plan.to}
           confirmLabel={`Move ${row.label}`}
+          affectedCount={pending.plan.affectedCount}
           onCancel={() => setPending(null)}
-          onConfirm={() => {
+          onConfirm={({ keepOldAddress }) => {
             const { plan } = pending;
-            const openedAt = pathname;
             setPending(null);
-            void (async () => {
-              // Unsaved edits would otherwise be written to the old path after the file moves.
-              await editor?.triggerSave();
-              await repositionNode(siteId, filePath, plan.parentPath, plan.index);
-              // The open address no longer exists; follow the page to its new one, unless the
-              // person has already gone somewhere else while the move finished.
-              if (pathnameRef.current !== openedAt) return;
-              navigate(`/sites/${siteId}/edit/content/${plan.to.replace(/^\//, '')}`, { replace: true });
-            })();
+            doMove(plan, keepOldAddress);
           }}
         />
       )}

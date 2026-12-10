@@ -16,13 +16,13 @@ const structure: StructureNode[] = [
 describe('planMove', () => {
   test('moving under a page gives the new address and puts the page last', () => {
     expect(planMove({ structure, activePath: 'content/careers.md', parentPath: 'content/about.md' })).toEqual({
-      parentPath: 'content/about.md', index: 1, from: '/careers', to: '/about/careers', parentChanged: true, taken: false,
+      parentPath: 'content/about.md', index: 1, from: '/careers', to: '/about/careers', parentChanged: true, taken: false, affectedCount: 0,
     });
   });
 
   test('moving to the top level puts the page last among the top-level pages', () => {
     expect(planMove({ structure, activePath: 'content/about/team.md', parentPath: null })).toEqual({
-      parentPath: null, index: 4, from: '/about/team', to: '/team', parentChanged: true, taken: false,
+      parentPath: null, index: 4, from: '/about/team', to: '/team', parentChanged: true, taken: false, affectedCount: 1,
     });
   });
 
@@ -69,7 +69,11 @@ describe('planMove', () => {
       contentFiles: [{ slug: 'careers', path: 'content/careers.md', content: '', frontmatter: { title: 'C', layout: 'page', collection: 'news' } }],
     } as unknown as LocalSiteData;
     expect(planMove({ structure, activePath: 'content/careers.md', parentPath: 'content/about.md', site })).toMatchObject({
-      from: '/news', to: '/news', parentChanged: true, taken: false,
+      from: '/news', to: '/news', parentChanged: true, taken: false, affectedCount: 0,
     });
+  });
+
+  test('counts every page under the moved page', () => {
+    expect(planMove({ structure, activePath: 'content/about.md', parentPath: 'content/careers.md' })?.affectedCount).toBe(2);
   });
 });

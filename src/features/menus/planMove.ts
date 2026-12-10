@@ -4,6 +4,10 @@ import type { LocalSiteData } from '@/core/types';
 import { getAddress } from './menuTree';
 import { getMovedAddress, getPageAddress } from '@/core/services/pageAddress.service';
 
+function countDescendants(node: StructureNode): number {
+  return (node.children ?? []).reduce((total, child) => total + 1 + countDescendants(child), 0);
+}
+
 export interface MovePlan {
   /** The page to nest under, or null for the top level. */
   parentPath: string | null;
@@ -14,6 +18,8 @@ export interface MovePlan {
   parentChanged: boolean;
   /** Another page already has the address this move would give the page. */
   taken: boolean;
+  /** How many pages under the page change address with it. */
+  affectedCount: number;
 }
 
 function findParentPath(nodes: StructureNode[], path: string, parentPath: string | null = null): string | null | undefined {
@@ -72,5 +78,6 @@ export function planMove(args: { structure: StructureNode[]; activePath: string;
     to: site ? getMovedAddress(active, moved, site) : getAddress(moved.slug, false),
     parentChanged: parentPath !== currentParent,
     taken: isMoveTaken(structure, active, moved, existingPaths),
+    affectedCount: countDescendants(active),
   };
 }

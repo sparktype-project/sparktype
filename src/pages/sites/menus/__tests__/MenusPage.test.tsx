@@ -164,6 +164,12 @@ describe('applyMenuDrop', () => {
     expect(refuse).not.toHaveBeenCalled();
   });
 
+  test('the confirm for a page with pages under it says how many change too', () => {
+    const reposition = vi.fn(); const askToConfirm = vi.fn(); const refuse = vi.fn();
+    applyMenuDrop({ ...base, activePath: 'content/about.md', overPath: 'content/careers.md', offsetX: 24, reposition, askToConfirm, refuse });
+    expect(askToConfirm).toHaveBeenCalledWith(expect.objectContaining({ affectedCount: 1 }));
+  });
+
   test('a refused drop shows the reason and changes nothing', () => {
     const reposition = vi.fn(); const askToConfirm = vi.fn(); const refuse = vi.fn();
     applyMenuDrop({ ...base, activePath: 'content/index.md', overPath: 'content/about.md', offsetX: 0, reposition, askToConfirm, refuse });

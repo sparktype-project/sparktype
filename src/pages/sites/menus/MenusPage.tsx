@@ -108,9 +108,10 @@ export default function MenusPage() {
           from={pendingMove.from}
           to={pendingMove.to}
           confirmLabel={pendingMove.confirmLabel}
+          affectedCount={pendingMove.affectedCount}
           onCancel={() => setPendingMove(null)}
-          onConfirm={() => {
-            void repositionNode(siteId, pendingMove.activePath, pendingMove.parentPath, pendingMove.index);
+          onConfirm={({ keepOldAddress }) => {
+            void repositionNode(siteId, pendingMove.activePath, pendingMove.parentPath, pendingMove.index, { keepOldAddress });
             setPendingMove(null);
           }}
         />

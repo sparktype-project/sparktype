@@ -77,7 +77,7 @@ describe('ParentPagePicker', () => {
     expect(storeState.repositionNode).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole('button', { name: 'Move Careers' }));
-    expect(storeState.repositionNode).toHaveBeenCalledWith('s1', 'content/careers.md', 'content/about.md', 1);
+    expect(storeState.repositionNode).toHaveBeenCalledWith('s1', 'content/careers.md', 'content/about.md', 1, { keepOldAddress: true });
   });
 
   test('confirming saves first, then moves, then follows the page to its new address', async () => {
@@ -140,6 +140,41 @@ describe('ParentPagePicker', () => {
     expect(trigger).toHaveTextContent('Home');
     await userEvent.click(trigger);
     expect(await screen.findByRole('option', { name: 'Home' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('unticking keep the old address passes that on', async () => {
+    renderPicker('content/careers.md');
+    await userEvent.click(screen.getByRole('combobox', { name: 'Parent page' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'About' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Keep the old address working' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Move Careers' }));
+    expect(storeState.repositionNode).toHaveBeenCalledWith('s1', 'content/careers.md', 'content/about.md', 1, { keepOldAddress: false });
+  });
+
+  test('the dialog says how many pages under the page change too', async () => {
+    renderPicker('content/about.md');
+    await userEvent.click(screen.getByRole('combobox', { name: 'Parent page' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Careers' }));
+    expect(screen.getByText('1 page under it changes too.')).toBeInTheDocument();
+  });
+
+  test('a collection page keeps its address, so it moves without asking', async () => {
+    const collectionSite = {
+      siteId: 's1',
+      manifest: { siteId: 's1', title: 'T', structure: [
+        node('content/index.md', 'Home'),
+        node('content/about.md', 'About'),
+        node('content/our-news.md', 'Our news'),
+      ], collections: [{ id: 'news', name: 'News', contentPath: 'content/news', defaultItemLayout: 'post' }] },
+      contentFiles: [{ slug: 'our-news', path: 'content/our-news.md', content: '', frontmatter: { title: 'Our news', layout: 'page', collection: 'news' } }],
+    } as unknown as LocalSiteData;
+    storeState.getSiteById = () => collectionSite;
+    storeState.repositionNode = vi.fn(async () => {});
+    render(<MemoryRouter><ParentPagePicker siteId="s1" filePath="content/our-news.md" /></MemoryRouter>);
+    await userEvent.click(screen.getByRole('combobox', { name: 'Parent page' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'About' }));
+    expect(screen.queryByText(/^Move Our news/)).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(storeState.repositionNode).toHaveBeenCalledWith('s1', 'content/our-news.md', 'content/about.md', 0, { keepOldAddress: false }));
   });
 
   test('cancel leaves the page where it was', async () => {
