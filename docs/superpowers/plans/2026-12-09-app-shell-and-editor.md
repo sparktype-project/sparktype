@@ -180,6 +180,6 @@
 
 - **Feature image row on the canvas.** Correction: pages and posts already have `featured_image` and `banner_image` in `BASE_SCHEMA` (`src/config/editorConfig.ts`, edited through `ImageUploadWidget` in the schema-driven right sidebar), and the themes render them. What is not built is a row on the writing canvas that edits one of them. Decision: the row edits `banner_image` (the wide image at the top of the page); `featured_image` stays in the right sidebar. Not built yet.
 - **Singular item names in the New menu.** Collections have only `name` ("News"), so the menu lists names under "Collection item", not "News item". The design boards should change to match.
-- **Floating 56 px header, wide labelled sidebar, Menus/Collections/Tags sections.** Stage 1 keeps the 45 px in-flow header and the icon rail (Pages, Settings). The wide sidebar needs the Collections and Tags list screens (stage 3) and Menus (stage 4).
+- **Floating 56 px header, wide labelled sidebar, Menus/Collections/Tags sections.** Stage 1 keeps the 45 px in-flow header and the icon rail. The rail now has Pages, Menus, Collections, Settings (stages 3 and 4); the wide labelled sidebar and a Tags screen are still deferred.
 - **"Changes not downloaded" status** for download-only publishing needs a changed-since-publish check; stage 1 shows only "Live" and "Not published".
 - **Pages screen, drawer fields (Address, menu positions), Sites list restyle, redirects.** Stages 3 to 5.

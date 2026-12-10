@@ -9,7 +9,7 @@ import { type AppStore } from '@/core/state/useAppStore';
 
 // UI and Icons
 import { cn } from '@/core/libraries/utils';
-import { Edit3, Layers, Settings } from 'lucide-react';
+import { Edit3, Layers, ListTree, Settings } from 'lucide-react';
 
 // Header Components
 import UnifiedHeader from '@/core/components/UnifiedHeader';
@@ -52,11 +52,13 @@ export default function SiteLayout() {
   }
     
   const isEditorActive = pathname.startsWith(`/sites/${siteId}/edit`);
+  const isMenusActive = pathname.startsWith(`/sites/${siteId}/menus`);
   const isCollectionsActive = pathname.startsWith(`/sites/${siteId}/collections`);
   const isSettingsActive = pathname.startsWith(`/sites/${siteId}/settings`);
 
   const navItems = [
     { to: siteId ? `/sites/${siteId}/edit` : '#', title: 'Pages', icon: Edit3, isActive: isEditorActive },
+    { to: siteId ? `/sites/${siteId}/menus` : '#', title: 'Menus', icon: ListTree, isActive: isMenusActive },
     { to: siteId ? `/sites/${siteId}/collections` : '#', title: 'Collections', icon: Layers, isActive: isCollectionsActive },
     { to: siteId ? `/sites/${siteId}/settings` : '#', title: 'Settings', icon: Settings, isActive: isSettingsActive },
   ];

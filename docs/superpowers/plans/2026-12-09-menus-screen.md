@@ -8,6 +8,8 @@
 
 **Tech Stack:** React 19, TypeScript, Zustand, dnd-kit (`@dnd-kit/core`, `@dnd-kit/sortable`, already installed), shadcn-style UI in `src/core/components/ui`, Vitest + Testing Library.
 
+**Status: built on `feature/menus-screen` (merged into `main`).** Built: Header menu screen, drag to reorder and nest with a confirm, add, rename, remove, route and rail entry. Not built: Footer tab, non-page rows, redirects, browser check (Playwright not runnable here). Rulings: `resolveMenuDrop` has no `flagsPage` (dragged rows are always flagged); a drag drops the page's own children out of the projection; "Add to menu" places the page last among its siblings (the reviewer found the plan had dropped this spec line). Reviewer minors, all since fixed: a no-op drop no longer saves or toasts; a loading state shows before the site loads; a failed menu update shows an error toast; the too-deep message now reads "Pages can nest two levels under a top-level item"; Draft rows are read-only (no drag, no rename, can still be removed — my reading of "read-only").
+
 **Spec:** `docs/superpowers/specs/2026-12-09-menus-screen-design.md`. Axo file "Sparktype" (id `29fd5fe6-4690-458a-ae04-6c0b9992286c`), boards named in the spec.
 
 ## Global Constraints

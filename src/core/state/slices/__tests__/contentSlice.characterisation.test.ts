@@ -106,6 +106,7 @@ describe('contentSlice characterisation', () => {
       'getTagsForGroup',
       'repositionNode',
       'setAsHomepage',
+      'setNavVisibility',
       'updateContentFileOnly',
       'updateTag',
       'updateTagGroup',

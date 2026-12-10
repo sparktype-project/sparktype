@@ -19,6 +19,8 @@ export interface ContentSlice {
   repositionNode: (siteId: string, activeNodePath: string, newParentPath: string | null, newIndex: number) => Promise<void>;
   updateContentFileOnly: (siteId: string, savedFile: ParsedMarkdownFile, silent?: boolean) => Promise<void>;
   setAsHomepage: (siteId: string, filePath: string) => Promise<void>;
+  /** Adds a page to the header menu or takes it out. Only the manifest node changes; the page's address does not. */
+  setNavVisibility: (siteId: string, path: string, visible: boolean) => Promise<void>;
   changePageSlugWithContent: (siteId: string, currentFilePath: string, newSlug: string, frontmatter: MarkdownFrontmatter, content: string) => Promise<{ success: boolean; newFilePath?: string; error?: string }>;
 
   // Tag Group operations
