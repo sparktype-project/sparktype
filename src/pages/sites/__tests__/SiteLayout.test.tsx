@@ -19,6 +19,7 @@ function renderLayout(path: string) {
       <Routes>
         <Route path="/sites/:siteId" element={<SiteLayout />}>
           <Route path="settings" element={<div>settings page</div>} />
+          <Route path="edit/*" element={<div>editor page</div>} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -26,14 +27,21 @@ function renderLayout(path: string) {
 }
 
 describe('SiteLayout', () => {
-  test('shows the app header and a rail with Pages, Collections and Settings', () => {
+  test('shows the app header and the wide sidebar with Pages, Menus, Collections and Settings', () => {
     renderLayout('/sites/s1/settings');
     expect(screen.getByText('app header')).toBeInTheDocument();
     expect(screen.getByText('settings page')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Pages' })).toHaveAttribute('href', '/sites/s1/edit');
+    expect(screen.getByRole('link', { name: 'Pages' })).toHaveAttribute('href', '/sites/s1/pages');
+    expect(screen.getByRole('link', { name: 'Menus' })).toHaveAttribute('href', '/sites/s1/menus');
     expect(screen.getByRole('link', { name: 'Collections' })).toHaveAttribute('href', '/sites/s1/collections');
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/sites/s1/settings');
     expect(screen.queryByRole('link', { name: 'View site' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument();
+  });
+
+  test('the page editor has no sidebar', () => {
+    renderLayout('/sites/s1/edit/content/about');
+    expect(screen.getByText('editor page')).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Site' })).not.toBeInTheDocument();
   });
 });

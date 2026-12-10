@@ -1,9 +1,10 @@
 import { arrayMove } from '@dnd-kit/sortable';
 import type { StructureNode } from '@/core/types';
 import { findNodeByPath, updatePathsRecursively } from '@/core/services/fileTree.service';
-import { getAddress, type MenuRow } from './menuTree';
+import { getAddress, MAX_MENU_DEPTH, type MenuRow } from './menuTree';
+import { isMoveTaken } from './planMove';
 
-export type MenuDropRefusal = 'homepage' | 'collection' | 'own-descendant' | 'too-deep';
+export type MenuDropRefusal = 'homepage' | 'collection' | 'own-descendant' | 'too-deep' | 'taken';
 
 export type MenuDrop =
   | {
@@ -18,13 +19,12 @@ export type MenuDrop =
     }
   | { ok: false; reason: MenuDropRefusal };
 
-const MAX_DEPTH = 2;
-
 export function dropRefusalMessage(reason: MenuDropRefusal): string {
   switch (reason) {
     case 'homepage': return "The homepage stays where it is";
     case 'collection': return "A collection page can't have pages under it";
     case 'own-descendant': return "A page can't go under one of its own pages";
+    case 'taken': return "A page already has that address";
     case 'too-deep': return "Pages can nest two levels under a top-level item";
   }
 }
@@ -79,7 +79,7 @@ export function resolveMenuDrop(args: {
   const parentRow = parentPath ? rows.find((r) => r.path === parentPath) : undefined;
   if (parentRow?.isCollection) return { ok: false, reason: 'collection' };
   if (parentRow?.isHomepage) return { ok: false, reason: 'homepage' };
-  if (depth + subtreeHeight(activeNode) > MAX_DEPTH) return { ok: false, reason: 'too-deep' };
+  if (depth + subtreeHeight(activeNode) > MAX_MENU_DEPTH) return { ok: false, reason: 'too-deep' };
 
   const siblings = (parentPath ? findNodeByPath(structure, parentPath)?.children ?? [] : structure)
     .filter((n) => n.path !== activePath);
@@ -89,6 +89,7 @@ export function resolveMenuDrop(args: {
 
   const parentDir = parentPath ? parentPath.replace(/\.md$/, '') : 'content';
   const moves = updatePathsRecursively(activeNode, parentDir);
+  if (parentPath !== active.parentPath && isMoveTaken(structure, activeNode, moves)) return { ok: false, reason: 'taken' };
   return {
     ok: true,
     parentPath,

@@ -30,10 +30,10 @@ export async function createUnprotectedSite(page: Page, siteTitle: string): Prom
   await expect(editProtectionSwitch).toHaveAttribute('data-state', 'unchecked');
   await page.getByRole('button', { name: 'Create Site' }).click();
 
-  await expect(page).toHaveURL(/#\/sites\/.+\/edit$/);
+  await expect(page).toHaveURL(/#\/sites\/.+\/pages$/);
   await expect(page.getByRole('heading', { name: 'Create your first page' })).toBeVisible();
 
-  const match = page.url().match(/#\/sites\/([^/]+)\/edit$/);
+  const match = page.url().match(/#\/sites\/([^/]+)\/pages$/);
   if (!match) {
     throw new Error(`Could not extract site id from URL: ${page.url()}`);
   }

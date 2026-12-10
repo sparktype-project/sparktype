@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   DndContext, PointerSensor, closestCenter, useSensor, useSensors,
@@ -8,17 +7,12 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { useAppStore } from '@/core/state/useAppStore';
+import { useNow } from '@/core/hooks/useNow';
 import type { AppStore } from '@/core/state/useAppStore';
-import { Button } from '@/core/components/ui/button';
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-} from '@/core/components/ui/alert-dialog';
-import { getAddablePages, getMenuRows, type MenuRow } from '@/features/menus/menuTree';
+import { getHiddenWith, getMenuRows, type MenuRow } from '@/features/menus/menuTree';
 import { applyMenuDrop, type PendingMove } from '@/features/menus/applyMenuDrop';
 import MenuRowItem from '@/features/menus/MenuRowItem';
 import ConfirmMoveDialog from '@/features/menus/ConfirmMoveDialog';
-import AddToMenuDialog from '@/features/menus/AddToMenuDialog';
 
 /** The header menu: which pages are in it, in what order, and which are dropdown children. */
 export default function MenusPage() {
@@ -30,12 +24,11 @@ export default function MenusPage() {
 
   const [offsetX, setOffsetX] = useState(0);
   const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
-  const [pendingRemove, setPendingRemove] = useState<MenuRow | null>(null);
-  const [addOpen, setAddOpen] = useState(false);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
-  const rows = useMemo(() => (site ? getMenuRows(site) : []), [site]);
-  const addable = useMemo(() => (site ? getAddablePages(site) : []), [site]);
+  const now = useNow();
+  const rows = useMemo(() => (site ? getMenuRows(site, now) : []), [site, now]);
+  const hiddenWith = useMemo(() => getHiddenWith(rows), [rows]);
 
   const handleDragEnd = useCallback((event: DragEndEvent) => {
     const overPath = event.over?.id as string | undefined;
@@ -67,10 +60,9 @@ export default function MenusPage() {
     Promise.resolve(setNavVisibility(siteId, path, visible)).catch(() => toast.error("Couldn't update the menu"));
   }, [siteId, setNavVisibility]);
 
-  const handleRemove = useCallback((row: MenuRow) => {
-    if (rows.some((r) => r.parentPath === row.path)) setPendingRemove(row);
-    else updateMenu(row.path, false);
-  }, [rows, updateMenu]);
+  const handleToggleVisible = useCallback((row: MenuRow) => {
+    updateMenu(row.path, !row.visible);
+  }, [updateMenu]);
 
   if (!site) {
     return <div className="mx-auto max-w-[1000px] p-6 md:p-10"><p className="text-muted-foreground">Loading menus</p></div>;
@@ -80,19 +72,14 @@ export default function MenusPage() {
     <>
       <title>{`Menus | ${site.manifest.title}`}</title>
       <div className="mx-auto h-full max-w-[1000px] overflow-y-auto p-6 md:p-10">
-        <div className="mb-6 flex items-center justify-between">
+        <div className="mb-6">
           <h1 className="text-3xl font-bold">Menus</h1>
-          <Button className="rounded-full" onClick={() => setAddOpen(true)}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Add to menu
-          </Button>
         </div>
         <h2 className="mb-2 border-b pb-2 text-sm font-medium">Header</h2>
 
         {rows.length === 0 ? (
           <div className="py-16 text-center">
-            <p className="mb-4 text-muted-foreground">No pages in the header yet</p>
-            <Button variant="outline" onClick={() => setAddOpen(true)}>Add to menu</Button>
+            <p className="text-muted-foreground">No pages yet</p>
           </div>
         ) : (
           <DndContext
@@ -105,20 +92,13 @@ export default function MenusPage() {
             <SortableContext items={rows.filter((r) => !r.isHomepage).map((r) => r.path)} strategy={verticalListSortingStrategy}>
               <ul>
                 {rows.map((row) => (
-                  <MenuRowItem key={row.path} row={row} onRename={handleRename} onRemove={handleRemove} />
+                  <MenuRowItem key={row.path} row={row} onRename={handleRename} onToggleVisible={handleToggleVisible} hiddenWith={hiddenWith.get(row.path)} />
                 ))}
               </ul>
             </SortableContext>
           </DndContext>
         )}
       </div>
-
-      <AddToMenuDialog
-        open={addOpen}
-        pages={addable}
-        onOpenChange={setAddOpen}
-        onAdd={(path) => { updateMenu(path, true); setAddOpen(false); }}
-      />
 
       {pendingMove && (
         <ConfirmMoveDialog
@@ -136,24 +116,6 @@ export default function MenusPage() {
         />
       )}
 
-      <AlertDialog open={!!pendingRemove} onOpenChange={(open) => { if (!open) setPendingRemove(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{`Remove ${pendingRemove?.label ?? ''} from the header?`}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {`${pendingRemove?.label ?? ''} stays published. Its child pages leave the menu too.`}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => { if (pendingRemove) updateMenu(pendingRemove.path, false); }}
-            >
-              {`Remove ${pendingRemove?.label ?? ''}`}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }

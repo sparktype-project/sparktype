@@ -13,7 +13,7 @@ import { Button } from '@/core/components/ui/button';
 import { Switch } from '@/core/components/ui/switch';
 import { Label } from '@/core/components/ui/label';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/core/components/ui/alert-dialog";
-import { Trash2, Home } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 
 // Form & Sub-component Imports
 import LayoutSelector from '@/features/editor/components/forms/LayoutSelector';
@@ -22,6 +22,11 @@ import PageMetadataForm from '@/features/editor/components/forms/PageMetaDataFor
 import AdvancedSettingsForm from '@/features/editor/components/forms/AdvancedSettingsForm';
 import SeoSettingsForm from '@/features/editor/components/forms/SeoSettingsForm';
 import { MultiTagSelector } from '@/features/editor/components/TagSelector';
+import ParentPagePicker from '@/features/editor/components/forms/ParentPagePicker';
+import MenuSettings from '@/features/editor/components/forms/MenuSettings';
+
+/** Edited by the menu controls above the schema form, so left out of it. */
+const HIDDEN_METADATA_FIELDS = ['menuTitle'];
 
 interface FrontmatterSidebarProps {
   siteId: string;
@@ -170,154 +175,135 @@ export default function FrontmatterSidebar({
     return <div className="p-4 text-sm text-center text-muted-foreground">Loading settings...</div>;
   }
 
-  const defaultOpenSections = ['layout', 'metadata', 'seo', 'advanced'];
-  if (isCollectionItem && parentCollection) {
-    defaultOpenSections.push('tags');
-  }
+  const isStandalonePage = !isCollectionItem;
+  const address = slug ? `/${slug}` : '/';
 
   return (
-    <div className="h-full flex flex-col">
+    <div className="flex h-full flex-col">
+      <div className="flex-grow space-y-6 overflow-y-auto p-4">
 
-
-      <div className="flex-grow overflow-y-auto">
-        <Accordion type="multiple" defaultValue={defaultOpenSections} className="w-full">
-
-          {/* Layout Selector - Hidden for collection items as their layout is fixed. */}
-          {!isCollectionItem && (
-            <AccordionItem value="layout">
-              <AccordionTrigger>Layout</AccordionTrigger>
-              <AccordionContent className='p-2 space-y-4'>
-                {/* Display Collection Toggle */}
-                <div className="flex items-center justify-between py-2 border-b">
-                  <div className="space-y-0.5">
-                    <Label htmlFor="display-collection-toggle" className="text-sm font-medium">
-                      Display collection
-                    </Label>
-                    <p className="text-xs text-mut1ed-foreground">
-                      {isDisplayingCollection
-                        ? "This page displays a collection of items"
-                        : "This page displays standalone content"
-                      }
-                    </p>
-                  </div>
-                  <Switch
-                    id="display-collection-toggle"
-                    checked={isDisplayingCollection}
-                    onCheckedChange={handleDisplayCollectionToggle}
-                  />
-                </div>
-
-                {/* Layout Selector - filtered by mode */}
-                <LayoutSelector
-                  siteId={siteId}
-                  selectedLayoutId={frontmatter.layout || ''}
-                  onChange={handleLayoutChange}
-                  filterByType={isDisplayingCollection ? 'list' : 'page'}
-                />
-              </AccordionContent>
-            </AccordionItem>
-          )}
-
-          {/* Metadata Form - Uses the layout's schema regardless of context */}
-          <AccordionItem value="metadata">
-            <AccordionTrigger>Metadata</AccordionTrigger>
-            <AccordionContent className='p-2'>
-              <PageMetadataForm
-                siteId={siteId}
-                frontmatter={frontmatter}
-                onFrontmatterChange={onFrontmatterChange}
-                // If it's an item, use the parent's item layout. Otherwise, use its own layout.
-                layoutManifest={isCollectionItem ? itemLayoutManifest : currentLayoutManifest}
+        {/* Layout - hidden for collection items as their layout is fixed. */}
+        {!isCollectionItem && (
+          <section className="space-y-4" aria-label="Layout">
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <Label htmlFor="display-collection-toggle" className="text-sm font-medium">Display collection</Label>
+                <p className="text-xs text-muted-foreground">
+                  {isDisplayingCollection ? "This page displays a collection of items" : "This page displays standalone content"}
+                </p>
+              </div>
+              <Switch
+                id="display-collection-toggle"
+                checked={isDisplayingCollection}
+                onCheckedChange={handleDisplayCollectionToggle}
               />
-            </AccordionContent>
-          </AccordionItem>
+            </div>
+            <LayoutSelector
+              siteId={siteId}
+              selectedLayoutId={frontmatter.layout || ''}
+              onChange={handleLayoutChange}
+              filterByType={isDisplayingCollection ? 'list' : 'page'}
+            />
+          </section>
+        )}
 
-          {/* SEO - description, indexing and canonical URL */}
+        {/* Address and place in the site - pages only */}
+        {isStandalonePage && (
+          <section className="space-y-4" aria-label="Address">
+            {isNewFileMode ? (
+              <AdvancedSettingsForm slug={slug} onSlugChange={onSlugChange} isNewFileMode={isNewFileMode} />
+            ) : (
+              <div className="space-y-1.5">
+                <Label>Address</Label>
+                <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="page-address">{address}</p>
+              </div>
+            )}
+            {!isNewFileMode && <ParentPagePicker siteId={siteId} filePath={filePath} />}
+            {!isNewFileMode && (
+              <MenuSettings
+                key={filePath}
+                siteId={siteId}
+                filePath={filePath}
+                menuTitle={typeof frontmatter.menuTitle === 'string' ? frontmatter.menuTitle : ''}
+                onMenuTitleChange={(menuTitle) => onFrontmatterChange({ menuTitle })}
+              />
+            )}
+          </section>
+        )}
+
+        {/* A new collection item still picks its slug before the first save. */}
+        {isCollectionItem && isNewFileMode && (
+          <section aria-label="Address">
+            <AdvancedSettingsForm slug={slug} onSlugChange={onSlugChange} isNewFileMode={isNewFileMode} />
+          </section>
+        )}
+
+        {/* Everything else the layout and the site define: images, publish date and status, author. */}
+        <section aria-label="Details">
+          <PageMetadataForm
+            siteId={siteId}
+            frontmatter={frontmatter}
+            onFrontmatterChange={onFrontmatterChange}
+            layoutManifest={isCollectionItem ? itemLayoutManifest : currentLayoutManifest}
+            hiddenFields={HIDDEN_METADATA_FIELDS}
+          />
+        </section>
+
+        {isCollectionItem && parentCollection && (
+          <section aria-label="Tags" className="space-y-2">
+            <Label>Tags</Label>
+            <MultiTagSelector
+              siteId={siteId}
+              collectionId={parentCollection.id}
+              contentTags={frontmatter.tags || {}}
+              onTagsChange={handleTagsChange}
+            />
+          </section>
+        )}
+
+        <Accordion type="single" collapsible className="w-full">
           <AccordionItem value="seo">
-            <AccordionTrigger>SEO</AccordionTrigger>
-            <AccordionContent className='p-2'>
+            <AccordionTrigger>Search and sharing</AccordionTrigger>
+            <AccordionContent className="p-2">
               <SeoSettingsForm frontmatter={frontmatter} onFrontmatterChange={onFrontmatterChange} />
             </AccordionContent>
           </AccordionItem>
-
-          {/* Tags - Shown only for collection items */}
-          {isCollectionItem && parentCollection && (
-            <AccordionItem value="tags">
-              <AccordionTrigger>Tags</AccordionTrigger>
-              <AccordionContent className='p-2'>
-                <MultiTagSelector
-                  siteId={siteId}
-                  collectionId={parentCollection.id}
-                  contentTags={frontmatter.tags || {}}
-                  onTagsChange={handleTagsChange}
-                />
-              </AccordionContent>
-            </AccordionItem>
-          )}
-
-          {/* Advanced Settings (Slug, Delete) */}
-          <AccordionItem value="advanced">
-            <AccordionTrigger>Advanced</AccordionTrigger>
-            <AccordionContent className="space-y-4 p-2 pb-0">
-              <AdvancedSettingsForm
-                slug={slug}
-                onSlugChange={onSlugChange}
-                isNewFileMode={isNewFileMode}
-              />
-
-              {/* Homepage Toggle - Only for pages, not collection items */}
-              {!isNewFileMode && !isCollectionItem && (
-                <div className="flex items-center justify-between py-2">
-                  <div className="space-y-0.5">
-                    <Label
-                      htmlFor="homepage-toggle"
-                      className="text-sm font-medium flex items-center gap-2"
-                    >
-                      <Home className="h-4 w-4" />
-                      Set as homepage
-                    </Label>
-                    <p className="text-xs text-muted-foreground">
-                      {isHomepage
-                        ? "This page is currently the site homepage"
-                        : "Make this page the homepage for your site"
-                      }
-                    </p>
-                  </div>
-                  <Switch
-                    id="homepage-toggle"
-                    checked={isHomepage}
-                    onCheckedChange={handleHomepageToggle}
-                    disabled={isHomepage} // Prevent unchecking current homepage
-                  />
-                </div>
-              )}
-
-              {!isNewFileMode && (
-                <div className="pt-4 border-t">
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <Button variant="outline" className="w-full text-destructive hover:bg-destructive/10 hover:text-destructive">
-                        <Trash2 className="h-4 w-4 mr-2" /> Delete page
-                      </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>Are you sure?</AlertDialogTitle>
-                        <AlertDialogDescription>This will permanently delete this page and cannot be undone.</AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction onClick={onDelete} className="bg-destructive hover:bg-destructive/90">Delete Page</AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
-                </div>
-              )}
-            </AccordionContent>
-          </AccordionItem>
-
         </Accordion>
+
+        {!isNewFileMode && isStandalonePage && (
+          <div className="flex items-center justify-between">
+            <Label htmlFor="homepage-toggle" className="text-sm font-medium">Use as homepage</Label>
+            <Switch
+              id="homepage-toggle"
+              checked={isHomepage}
+              onCheckedChange={handleHomepageToggle}
+              disabled={isHomepage} // There must always be a homepage, so it can't be switched off here.
+            />
+          </div>
+        )}
       </div>
+
+      {!isNewFileMode && (
+        <div className="border-t p-4">
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="ghost" className="w-full justify-start text-destructive hover:bg-destructive/10 hover:text-destructive">
+                <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" /> Delete page
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete this page?</AlertDialogTitle>
+                <AlertDialogDescription>This permanently deletes the page and can't be undone.</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction onClick={onDelete} className="bg-destructive hover:bg-destructive/90">Delete page</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      )}
     </div>
   );
 }

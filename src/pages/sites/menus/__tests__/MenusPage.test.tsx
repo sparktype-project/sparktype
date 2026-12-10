@@ -41,10 +41,10 @@ const full = () => makeSite(
   ],
 );
 
-function renderPage(site: LocalSiteData) {
+function renderPage(site: LocalSiteData, setNavVisibility: unknown = vi.fn()) {
   storeState.getSiteById = () => site;
   storeState.repositionNode = vi.fn();
-  storeState.setNavVisibility = vi.fn();
+  storeState.setNavVisibility = setNavVisibility;
   storeState.updateContentFileOnly = vi.fn();
   return render(
     <MemoryRouter initialEntries={['/sites/s1/menus']}>
@@ -57,7 +57,7 @@ describe('MenusPage', () => {
   test('lists the header pages in order with address, and a Draft tag', () => {
     renderPage(full());
     const items = screen.getAllByRole('listitem');
-    expect(items).toHaveLength(3);
+    expect(items).toHaveLength(4);
     expect(within(items[1]).getByText('/about')).toBeInTheDocument();
     expect(within(items[2]).getByText('/about/team')).toBeInTheDocument();
     expect(within(items[2]).getByText('Draft')).toBeInTheDocument();
@@ -69,39 +69,41 @@ describe('MenusPage', () => {
     expect(screen.getByRole('button', { name: 'Move About' })).toBeInTheDocument();
   });
 
-  test('an empty menu says so and offers to add', () => {
-    renderPage(makeSite([node('content/index.md', { title: 'Home' })]));
-    expect(screen.getByText('No pages in the header yet')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Add to menu' }).length).toBeGreaterThan(0);
+  test('an empty site says so', () => {
+    renderPage(makeSite([]));
+    expect(screen.getByText('No pages yet')).toBeInTheDocument();
   });
 
-  test('adding a page flags it', async () => {
+  test('every page is listed, hidden ones dimmed, with an eye toggle, the homepage included', () => {
     renderPage(full());
-    await userEvent.click(screen.getByRole('button', { name: 'Add to menu' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Add Careers' }));
+    expect(screen.getByText('Careers')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hide Home from the menu' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Hide About from the menu' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Show Careers in the menu' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('the eye shows or hides a page', async () => {
+    renderPage(full());
+    await userEvent.click(screen.getByRole('button', { name: 'Show Careers in the menu' }));
     expect(storeState.setNavVisibility).toHaveBeenCalledWith('s1', 'content/careers.md', true);
-  });
-
-  test('removing a page without children unflags it at once', async () => {
-    renderPage(full());
-    await userEvent.click(screen.getByRole('button', { name: 'Actions for Team' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove from header' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Hide Team from the menu' }));
     expect(storeState.setNavVisibility).toHaveBeenCalledWith('s1', 'content/about/team.md', false);
   });
 
-  test('removing a page that has child pages asks first, and cancel changes nothing', async () => {
-    renderPage(full());
-    await userEvent.click(screen.getByRole('button', { name: 'Actions for About' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove from header' }));
-    expect(screen.getByText('About stays published. Its child pages leave the menu too.')).toBeInTheDocument();
-    expect(storeState.setNavVisibility).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(storeState.setNavVisibility).not.toHaveBeenCalled();
+  test('a page under a hidden parent cannot be toggled and says why', () => {
+    const site = full();
+    delete (site.manifest.structure[1] as { navOrder?: number }).navOrder;
+    renderPage(site);
+    expect(screen.getByRole('button', { name: 'Hide Team from the menu' })).toBeDisabled();
+    expect(screen.getByText('Hidden with About')).toBeInTheDocument();
+  });
 
+  test('there is no add to menu or remove from header', async () => {
+    renderPage(full());
+    expect(screen.queryByRole('button', { name: 'Add to menu' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Actions for About' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove from header' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Remove About' }));
-    expect(storeState.setNavVisibility).toHaveBeenCalledWith('s1', 'content/about.md', false);
+    expect(await screen.findByRole('menuitem', { name: 'Rename' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Remove from header' })).not.toBeInTheDocument();
   });
 
   test('renaming writes the menu title', async () => {
@@ -126,20 +128,17 @@ describe('MenusPage deferred fixes', () => {
     expect(screen.queryByText('No pages in the header yet')).not.toBeInTheDocument();
   });
 
-  test('a failed add shows an error', async () => {
-    renderPage(full());
-    storeState.setNavVisibility = vi.fn().mockRejectedValue(new Error('boom'));
-    await userEvent.click(screen.getByRole('button', { name: 'Add to menu' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Add Careers' }));
+  test('a failed toggle shows an error', async () => {
+    renderPage(full(), vi.fn().mockRejectedValue(new Error('boom')));
+    await userEvent.click(screen.getByRole('button', { name: 'Show Careers in the menu' }));
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith("Couldn't update the menu"));
   });
 
-  test('a draft row is read-only: no drag handle and no rename, but it can be removed', async () => {
+  test('a draft row is read-only: no drag handle and no rename, but it can be hidden', () => {
     renderPage(full());
     expect(screen.queryByRole('button', { name: 'Move Team' })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Actions for Team' }));
-    expect(screen.queryByRole('menuitem', { name: 'Rename' })).not.toBeInTheDocument();
-    expect(await screen.findByRole('menuitem', { name: 'Remove from header' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Actions for Team' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hide Team from the menu' })).toBeInTheDocument();
   });
 });
 

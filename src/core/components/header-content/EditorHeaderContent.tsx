@@ -10,7 +10,7 @@ import { type AppStore } from '@/core/state/useAppStore';
 
 // UI Components & Icons
 import { Button } from '@/core/components/ui/button';
-import { Eye, PanelLeft, PanelRight } from 'lucide-react';
+import { ArrowLeft, Eye, PanelLeft, PanelRight } from 'lucide-react';
 
 // Components
 import PublishDialog from '@/features/editor/components/publish/PublishDialog';
@@ -25,9 +25,14 @@ interface EditorHeaderContentProps {
   /** The page state shown on the left, in place of the site title. */
   status?: ReactNode;
   siteId?: string;
+  /** A link back to the screen the editor was opened from; replaces the page-tree toggle. */
+  backTo?: { to: string; label: string };
+  /** Opens and closes the Page settings drawer; when given it replaces the sidebar toggles. */
+  onToggleDrawer?: () => void;
+  drawerOpen?: boolean;
 }
 
-export default function EditorHeaderContent({ actions, status, siteId: propSiteId }: EditorHeaderContentProps) {
+export default function EditorHeaderContent({ actions, status, siteId: propSiteId, backTo, onToggleDrawer, drawerOpen }: EditorHeaderContentProps) {
   const { siteId = propSiteId || '' } = useParams<{ siteId: string }>();
   const location = useLocation();
   const [isPublishOpen, setIsPublishOpen] = useState(false);
@@ -58,8 +63,14 @@ export default function EditorHeaderContent({ actions, status, siteId: propSiteI
   return (
     <>
       <div className="flex items-center gap-2">
+        {backTo && (
+          <Link to={backTo.to} className="flex items-center gap-2 rounded-sm px-1 py-1 text-sm hover:bg-accent">
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            {backTo.label}
+          </Link>
+        )}
         {/* Left sidebar toggle button */}
-        {isLeftAvailable && (
+        {!backTo && isLeftAvailable && (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -129,8 +140,23 @@ export default function EditorHeaderContent({ actions, status, siteId: propSiteI
         <PublishDialog siteId={siteId} open={isPublishOpen} onOpenChange={setIsPublishOpen} />
 
 
+        {/* Page settings drawer toggle */}
+        {onToggleDrawer && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className={`h-8 w-8 p-0 hover:cursor-pointer ${drawerOpen ? 'bg-accent' : ''}`}
+            onClick={onToggleDrawer}
+            id="page-settings-toggle"
+            aria-controls="page-settings-drawer"
+            aria-label="Page settings"
+            aria-expanded={!!drawerOpen}
+          >
+            <PanelRight className="h-5 w-5" />
+          </Button>
+        )}
         {/* Right sidebar toggle button */}
-        {isRightAvailable && (
+        {!onToggleDrawer && isRightAvailable && (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button

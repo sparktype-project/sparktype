@@ -1,5 +1,5 @@
 import { forwardRef, useImperativeHandle, type ReactNode } from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import EditContentPage from '../EditContentPage';
@@ -51,17 +51,14 @@ vi.mock('@/features/sync/editorSyncBridge', () => ({
   registerEditorBridge: registerEditorBridgeMock,
 }));
 
-vi.mock('@/core/components/layout/ThreeColumnLayout', () => ({
-  default: ({ children, headerStatus }: { children: ReactNode; headerStatus?: ReactNode }) => (
+vi.mock('@/core/components/layout/EditorLayout', () => ({
+  default: ({ children, headerStatus, drawer }: { children: ReactNode; headerStatus?: ReactNode; drawer?: ReactNode }) => (
     <div>
       <div data-testid="header-status">{headerStatus}</div>
+      <div data-testid="drawer">{drawer}</div>
       {children}
     </div>
   ),
-}));
-
-vi.mock('@/features/editor/components/LeftSidebar', () => ({
-  default: () => <div data-testid="left-sidebar" />,
 }));
 
 vi.mock('@/features/editor/components/NewPageDialog', () => ({
@@ -357,6 +354,13 @@ describe('EditContentPage', () => {
     useBodyPage();
     renderPage();
     expect(screen.getByTestId('tiptap-editor')).toHaveAttribute('data-placeholder', 'Start writing');
+  });
+
+  test('the page settings go in the drawer and there is no page tree', () => {
+    useBodyPage();
+    renderPage();
+    expect(within(screen.getByTestId('drawer')).getByTestId('frontmatter-sidebar')).toBeInTheDocument();
+    expect(screen.queryByTestId('left-sidebar')).not.toBeInTheDocument();
   });
 
   test('the word count follows the loaded page and what is typed', async () => {
