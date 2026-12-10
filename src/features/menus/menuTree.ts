@@ -1,6 +1,6 @@
 import type { LocalSiteData, StructureNode } from '@/core/types';
 import { getItemStatus } from '@/features/collections/collectionData';
-import { getPageAddress } from './pageAddress';
+import { getPageAddress } from '@/core/services/pageAddress.service';
 
 export interface MenuRow {
   path: string;

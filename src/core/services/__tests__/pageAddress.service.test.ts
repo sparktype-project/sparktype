@@ -1,5 +1,5 @@
 import type { LocalSiteData, StructureNode } from '@/core/types';
-import { getMovedAddress, getPageAddress } from '../pageAddress';
+import { getMovedAddress, getPageAddress } from '../pageAddress.service';
 
 const node = (path: string, extra: Partial<StructureNode> = {}): StructureNode => ({
   type: 'page', title: path, slug: path.replace(/^content\//, '').replace(/\.md$/, ''), path, ...extra,

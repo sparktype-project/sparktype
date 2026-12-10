@@ -12,6 +12,9 @@ import type { ContentSlice, ContentSliceFragment } from '@/core/state/slices/con
 import { buildCollectionItemRefs } from './collectionRefs';
 import { syncImageReferencesForMoves } from './contentActions';
 import { updateContentFilePaths } from './slugPaths';
+import { buildAddressMoves } from '@/core/services/addressMoves.service';
+import { getPageAddress } from '@/core/services/pageAddress.service';
+import { recordRedirects } from './redirectRecording';
 
 /**
  * Navigation ordering and placement.
@@ -23,7 +26,7 @@ import { updateContentFilePaths } from './slugPaths';
 export const createNavigationActions: ContentSliceFragment<
   Pick<ContentSlice, 'repositionNode' | 'setAsHomepage' | 'setNavVisibility'>
 > = (set, get) => ({
-  repositionNode: async (siteId, activeNodePath, newParentPath, newIndex) => {
+  repositionNode: async (siteId, activeNodePath, newParentPath, newIndex, options) => {
     const site = get().getSiteById(siteId);
     if (!site?.contentFiles || !site.manifest) {
       toast.error("Site data not ready. Cannot move page.");
@@ -81,6 +84,9 @@ export const createNavigationActions: ContentSliceFragment<
       const finalManifest = get().getSiteById(siteId)!.manifest;
       await localSiteFs.saveManifest(siteId, finalManifest);
 
+      // Addresses were read from the site as it was before the move.
+      if (options?.keepOldAddress) await recordRedirects(get, siteId, buildAddressMoves(site, activeNode, finalActiveNode));
+
       toast.success("Site structure updated successfully.");
     } catch (error) {
       console.error("Failed to reposition node:", error);
@@ -126,6 +132,11 @@ export const createNavigationActions: ContentSliceFragment<
         toast.error("Site data not found");
         return;
       }
+
+      const oldAddress = (() => {
+        const node = findNodeByPath(site.manifest.structure, filePath);
+        return node ? getPageAddress(node, site) : null;
+      })();
 
       // Find the current homepage
       const currentHomepage = site.contentFiles.find(f => f.frontmatter.homepage === true);
@@ -201,6 +212,9 @@ export const createNavigationActions: ContentSliceFragment<
       if (finalSite?.manifest) {
         await localSiteFs.saveManifest(siteId, finalSite.manifest);
       }
+
+      // The new homepage's old address would now be a dead link: send it to the root.
+      if (oldAddress && oldAddress !== '/') await recordRedirects(get, siteId, [{ path: filePath, oldAddress, newAddress: '/' }]);
 
       toast.success("Homepage updated successfully");
     } catch (error) {

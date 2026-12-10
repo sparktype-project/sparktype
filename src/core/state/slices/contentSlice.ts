@@ -16,11 +16,14 @@ import { createTagActions } from '@/core/state/slices/content/tagActions';
 export interface ContentSlice {
   addOrUpdateContentFile: (siteId: string, filePath: string, rawMarkdownContent: string, silent?: boolean) => Promise<boolean>;
   deleteContentFileAndState: (siteId: string, filePath: string) => Promise<void>;
-  repositionNode: (siteId: string, activeNodePath: string, newParentPath: string | null, newIndex: number) => Promise<void>;
+  /** With `keepOldAddress`, the old address of the page and of every page under it is recorded in `redirect_from`. */
+  repositionNode: (siteId: string, activeNodePath: string, newParentPath: string | null, newIndex: number, options?: { keepOldAddress?: boolean }) => Promise<void>;
   updateContentFileOnly: (siteId: string, savedFile: ParsedMarkdownFile, silent?: boolean) => Promise<void>;
   setAsHomepage: (siteId: string, filePath: string) => Promise<void>;
   /** Adds a page to the header menu or takes it out. Only the manifest node changes; the page's address does not. */
   setNavVisibility: (siteId: string, path: string, visible: boolean) => Promise<void>;
+  /** Renames a saved page's address (its last segment) and, with `keepOldAddress`, records the old addresses. */
+  renamePageKeepingAddress: (siteId: string, path: string, newSlug: string, keepOldAddress: boolean) => Promise<{ success: boolean; newFilePath?: string; error?: string }>;
   changePageSlugWithContent: (siteId: string, currentFilePath: string, newSlug: string, frontmatter: MarkdownFrontmatter, content: string) => Promise<{ success: boolean; newFilePath?: string; error?: string }>;
 
   // Tag Group operations

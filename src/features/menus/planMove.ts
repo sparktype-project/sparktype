@@ -2,7 +2,7 @@ import type { StructureNode } from '@/core/types';
 import { findNodeByPath, updatePathsRecursively } from '@/core/services/fileTree.service';
 import type { LocalSiteData } from '@/core/types';
 import { getAddress } from './menuTree';
-import { getMovedAddress, getPageAddress } from './pageAddress';
+import { getMovedAddress, getPageAddress } from '@/core/services/pageAddress.service';
 
 export interface MovePlan {
   /** The page to nest under, or null for the top level. */
