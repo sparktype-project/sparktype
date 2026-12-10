@@ -1,7 +1,7 @@
 // src/App.tsx
 
 import { Suspense, useEffect, useState, lazy } from 'react';
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, Navigate, useParams } from 'react-router-dom';
 
 // Global State and UI Management
 import { useAppStore } from './core/state/useAppStore';
@@ -36,6 +36,12 @@ const SecuritySettingsPage = lazy(() => import('@/pages/sites/settings/SecurityP
 const SyncSettingsPage = lazy(() => import('@/pages/sites/settings/SyncPage')); // app/sites/[siteId]/settings/sync/page.tsx
 const ViewSitePage = lazy(() => import('@/pages/sites/view/ViewSitePage'));                     // app/sites/[siteId]/view/[[...slug]]/page.tsx
 
+
+/** `/sites/:siteId/edit` with no page: the Pages screen is where a person picks one. */
+function RedirectToPages() {
+  const { siteId = '' } = useParams<{ siteId: string }>();
+  return <Navigate to={`/sites/${siteId}/pages`} replace />;
+}
 
 export default function App() {
   // This initialization logic is ported directly from your RootLayout.
@@ -123,6 +129,7 @@ export default function App() {
 
           <Route path="view/*" element={<ViewSitePage />} />
             
+          <Route path="edit" element={<RedirectToPages />} />
           <Route path="edit/*" element={<AuthGuard><EditContentPage /></AuthGuard>} />
 
           <Route path="pages" element={<AuthGuard><PagesListPage /></AuthGuard>} />
