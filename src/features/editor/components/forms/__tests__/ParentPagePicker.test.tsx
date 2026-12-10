@@ -1,5 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { EditorContext, type EditorContextType } from '@/features/editor/contexts/EditorContext';
 import type { LocalSiteData, StructureNode } from '@/core/types';
 
 const { storeState } = vi.hoisted(() => ({ storeState: {} as Record<string, unknown> }));
@@ -27,10 +29,24 @@ const site = {
   contentFiles: [{ slug: 'news', path: 'content/news.md', content: '', frontmatter: { title: 'News', layout: 'page', collection: 'news' } }],
 } as unknown as LocalSiteData;
 
+function Where() {
+  return <div data-testid="where">{useLocation().pathname}</div>;
+}
+
+const calls: string[] = [];
+
 function renderPicker(filePath: string) {
+  calls.length = 0;
   storeState.getSiteById = () => site;
-  storeState.repositionNode = vi.fn();
-  return render(<ParentPagePicker siteId="s1" filePath={filePath} />);
+  storeState.repositionNode = vi.fn(async () => { calls.push('move'); });
+  const editor = { triggerSave: vi.fn(async () => { calls.push('save'); }) } as unknown as EditorContextType;
+  return render(
+    <MemoryRouter initialEntries={[`/sites/s1/edit/content/${filePath.replace(/^content\//, '').replace(/\.md$/, '')}`]}>
+      <EditorContext.Provider value={editor}>
+        <Routes><Route path="*" element={<><ParentPagePicker siteId="s1" filePath={filePath} /><Where /></>} /></Routes>
+      </EditorContext.Provider>
+    </MemoryRouter>,
+  );
 }
 
 describe('ParentPagePicker', () => {
@@ -62,6 +78,37 @@ describe('ParentPagePicker', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Move Careers' }));
     expect(storeState.repositionNode).toHaveBeenCalledWith('s1', 'content/careers.md', 'content/about.md', 1);
+  });
+
+  test('confirming saves first, then moves, then follows the page to its new address', async () => {
+    renderPicker('content/careers.md');
+    await userEvent.click(screen.getByRole('combobox', { name: 'Parent page' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'About' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Move Careers' }));
+    await vi.waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/sites/s1/edit/content/about/careers'));
+    expect(calls).toEqual(['save', 'move']);
+  });
+
+  test('a parent that would give the page an address another page already has is disabled', async () => {
+    const clashSite = {
+      siteId: 's1',
+      manifest: { siteId: 's1', title: 'T', structure: [
+        node('content/index.md', 'Home'),
+        node('content/team.md', 'Team'),
+        node('content/about.md', 'About', { children: [node('content/about/team.md', 'About team')] }),
+      ] },
+      contentFiles: [],
+    } as unknown as LocalSiteData;
+    renderPicker('content/about/team.md');
+    storeState.getSiteById = () => clashSite;
+    cleanup();
+    render(
+      <MemoryRouter><ParentPagePicker siteId="s1" filePath="content/about/team.md" /></MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole('combobox', { name: 'Parent page' }));
+    const top = await screen.findByRole('option', { name: /Top level/ });
+    expect(top).toHaveAttribute('aria-disabled', 'true');
+    expect(top).toHaveTextContent('Another page has that address');
   });
 
   test('cancel leaves the page where it was', async () => {

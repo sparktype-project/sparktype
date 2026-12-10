@@ -2,8 +2,9 @@ import { arrayMove } from '@dnd-kit/sortable';
 import type { StructureNode } from '@/core/types';
 import { findNodeByPath, updatePathsRecursively } from '@/core/services/fileTree.service';
 import { getAddress, MAX_MENU_DEPTH, type MenuRow } from './menuTree';
+import { isMoveTaken } from './planMove';
 
-export type MenuDropRefusal = 'homepage' | 'collection' | 'own-descendant' | 'too-deep';
+export type MenuDropRefusal = 'homepage' | 'collection' | 'own-descendant' | 'too-deep' | 'taken';
 
 export type MenuDrop =
   | {
@@ -23,6 +24,7 @@ export function dropRefusalMessage(reason: MenuDropRefusal): string {
     case 'homepage': return "The homepage stays where it is";
     case 'collection': return "A collection page can't have pages under it";
     case 'own-descendant': return "A page can't go under one of its own pages";
+    case 'taken': return "A page already has that address";
     case 'too-deep': return "Pages can nest two levels under a top-level item";
   }
 }
@@ -87,6 +89,7 @@ export function resolveMenuDrop(args: {
 
   const parentDir = parentPath ? parentPath.replace(/\.md$/, '') : 'content';
   const moves = updatePathsRecursively(activeNode, parentDir);
+  if (parentPath !== active.parentPath && isMoveTaken(structure, activeNode, moves)) return { ok: false, reason: 'taken' };
   return {
     ok: true,
     parentPath,

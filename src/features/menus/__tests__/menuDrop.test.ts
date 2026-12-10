@@ -106,5 +106,18 @@ describe('resolveMenuDrop with a page that has children', () => {
     });
     expect(result).toMatchObject({ ok: true, parentPath: null, parentChanged: true, from: '/p/a', to: '/a' });
   });
-});
 
+  test('a drop that would give the page an address another page already has is refused', () => {
+    const clash: StructureNode[] = [
+      node('content/index.md', { navOrder: 0 }),
+      node('content/team.md', { navOrder: 1 }),
+      node('content/about.md', { navOrder: 2, children: [node('content/about/team.md', { navOrder: 1 })] }),
+    ];
+    const clashSite = { siteId: 's', manifest: { siteId: 's', title: 'T', structure: clash }, contentFiles: [] } as unknown as LocalSiteData;
+    const clashRows = getMenuRows(clashSite);
+    // About/Team dragged left over About to the top level would become /team.
+    expect(resolveMenuDrop({ structure: clash, rows: clashRows, activePath: 'content/about/team.md', overPath: 'content/about.md', offsetX: -24 }))
+      .toEqual({ ok: false, reason: 'taken' });
+    expect(dropRefusalMessage('taken')).toBe('A page already has that address');
+  });
+});

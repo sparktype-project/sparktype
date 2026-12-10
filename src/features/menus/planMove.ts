@@ -10,6 +10,8 @@ export interface MovePlan {
   from: string;
   to: string;
   parentChanged: boolean;
+  /** Another page already has the address this move would give the page. */
+  taken: boolean;
 }
 
 function findParentPath(nodes: StructureNode[], path: string, parentPath: string | null = null): string | null | undefined {
@@ -25,13 +27,32 @@ function contains(node: StructureNode, path: string): boolean {
   return node.path === path || (node.children ?? []).some((child) => contains(child, path));
 }
 
+function collectPaths(nodes: StructureNode[], skip: StructureNode, into: Set<string>) {
+  for (const node of nodes) {
+    if (node === skip) continue;
+    into.add(node.path);
+    if (node.children) collectPaths(node.children, skip, into);
+  }
+}
+
+/**
+ * True when moving `active` (to the path `moved` has) would land on a page that already exists,
+ * in the page structure or among `existingPaths` (content files).
+ */
+export function isMoveTaken(structure: StructureNode[], active: StructureNode, moved: StructureNode, existingPaths: Iterable<string> = []): boolean {
+  if (moved.path === active.path) return false;
+  const taken = new Set<string>(existingPaths);
+  collectPaths(structure, active, taken);
+  return taken.has(moved.path);
+}
+
 /**
  * Works out what moving a page under a chosen parent (or to the top level) does: where it lands
  * and its address before and after. Null when the move is not allowed: the homepage, an unknown
  * page, or a parent that is the page itself or one of its own pages.
  */
-export function planMove(args: { structure: StructureNode[]; activePath: string; parentPath: string | null }): MovePlan | null {
-  const { structure, activePath, parentPath } = args;
+export function planMove(args: { structure: StructureNode[]; activePath: string; parentPath: string | null; existingPaths?: Iterable<string> }): MovePlan | null {
+  const { structure, activePath, parentPath, existingPaths } = args;
   const active = findNodeByPath(structure, activePath);
   const currentParent = findParentPath(structure, activePath);
   if (!active || currentParent === undefined || activePath === structure[0]?.path) return null;
@@ -40,11 +61,13 @@ export function planMove(args: { structure: StructureNode[]; activePath: string;
   const siblings = (parentPath ? findNodeByPath(structure, parentPath)?.children ?? [] : structure)
     .filter((n) => n.path !== activePath);
   const parentDir = parentPath ? parentPath.replace(/\.md$/, '') : 'content';
+  const moved = updatePathsRecursively(active, parentDir);
   return {
     parentPath,
     index: siblings.length,
     from: getAddress(active.slug, false),
-    to: getAddress(updatePathsRecursively(active, parentDir).slug, false),
+    to: getAddress(moved.slug, false),
     parentChanged: parentPath !== currentParent,
+    taken: isMoveTaken(structure, active, moved, existingPaths),
   };
 }

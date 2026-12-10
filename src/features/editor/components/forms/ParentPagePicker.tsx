@@ -1,4 +1,6 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useContext, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { EditorContext } from '@/features/editor/contexts/EditorContext';
 import { useAppStore } from '@/core/state/useAppStore';
 import type { AppStore } from '@/core/state/useAppStore';
 import { Label } from '@/core/components/ui/label';
@@ -6,6 +8,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import ConfirmMoveDialog from '@/features/menus/ConfirmMoveDialog';
 import { getMenuRows, getParentOptions } from '@/features/menus/menuTree';
 import { planMove, type MovePlan } from '@/features/menus/planMove';
+
+const NO_PATHS: string[] = [];
 
 const TOP = '__top__';
 
@@ -18,11 +22,25 @@ interface ParentPagePickerProps {
 export default function ParentPagePicker({ siteId, filePath }: ParentPagePickerProps) {
   const site = useAppStore(useCallback((state: AppStore) => state.getSiteById(siteId), [siteId]));
   const repositionNode = useAppStore((state: AppStore) => state.repositionNode);
+  const navigate = useNavigate();
+  // Present in the editor; absent elsewhere, where there is nothing unsaved to flush.
+  const editor = useContext(EditorContext);
   const [pending, setPending] = useState<{ plan: MovePlan; title: string } | null>(null);
 
   const rows = useMemo(() => (site ? getMenuRows(site) : []), [site]);
   const options = useMemo(() => (site ? getParentOptions(site, filePath) : []), [site, filePath]);
   const row = rows.find((r) => r.path === filePath);
+  const filePaths = useMemo(() => site?.contentFiles?.map((f) => f.path) ?? NO_PATHS, [site]);
+  // Parents that would give the page an address another page already has.
+  const takenParents = useMemo(() => {
+    const taken = new Set<string | null>();
+    if (!site) return taken;
+    for (const option of options) {
+      const plan = planMove({ structure: site.manifest.structure, activePath: filePath, parentPath: option.path, existingPaths: filePaths });
+      if (plan?.taken) taken.add(option.path);
+    }
+    return taken;
+  }, [site, options, filePath, filePaths]);
   if (!site || !row || options.length === 0) return null;
 
   const current = row.parentPath ?? TOP;
@@ -30,7 +48,7 @@ export default function ParentPagePicker({ siteId, filePath }: ParentPagePickerP
   const handleChange = (value: string) => {
     if (value === current) return;
     const parentPath = value === TOP ? null : value;
-    const plan = planMove({ structure: site.manifest.structure, activePath: filePath, parentPath });
+    const plan = planMove({ structure: site.manifest.structure, activePath: filePath, parentPath, existingPaths: filePaths });
     if (!plan) return;
     const parentLabel = options.find((o) => o.path === parentPath)?.label;
     setPending({
@@ -48,7 +66,9 @@ export default function ParentPagePicker({ siteId, filePath }: ParentPagePickerP
         </SelectTrigger>
         <SelectContent>
           {options.map((option) => (
-            <SelectItem key={option.path ?? TOP} value={option.path ?? TOP}>{option.label}</SelectItem>
+            <SelectItem key={option.path ?? TOP} value={option.path ?? TOP} disabled={takenParents.has(option.path)}>
+              {takenParents.has(option.path) ? `${option.label} (Another page has that address)` : option.label}
+            </SelectItem>
           ))}
         </SelectContent>
       </Select>
@@ -62,8 +82,15 @@ export default function ParentPagePicker({ siteId, filePath }: ParentPagePickerP
           confirmLabel={`Move ${row.label}`}
           onCancel={() => setPending(null)}
           onConfirm={() => {
-            void repositionNode(siteId, filePath, pending.plan.parentPath, pending.plan.index);
+            const { plan } = pending;
             setPending(null);
+            void (async () => {
+              // Unsaved edits would otherwise be written to the old path after the file moves.
+              await editor?.triggerSave();
+              await repositionNode(siteId, filePath, plan.parentPath, plan.index);
+              // The open address no longer exists; follow the page to its new one.
+              navigate(`/sites/${siteId}/edit/content/${plan.to.replace(/^\//, '')}`, { replace: true });
+            })();
           }}
         />
       )}

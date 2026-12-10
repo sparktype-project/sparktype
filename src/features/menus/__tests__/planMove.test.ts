@@ -15,13 +15,13 @@ const structure: StructureNode[] = [
 describe('planMove', () => {
   test('moving under a page gives the new address and puts the page last', () => {
     expect(planMove({ structure, activePath: 'content/careers.md', parentPath: 'content/about.md' })).toEqual({
-      parentPath: 'content/about.md', index: 1, from: '/careers', to: '/about/careers', parentChanged: true,
+      parentPath: 'content/about.md', index: 1, from: '/careers', to: '/about/careers', parentChanged: true, taken: false,
     });
   });
 
   test('moving to the top level puts the page last among the top-level pages', () => {
     expect(planMove({ structure, activePath: 'content/about/team.md', parentPath: null })).toEqual({
-      parentPath: null, index: 4, from: '/about/team', to: '/team', parentChanged: true,
+      parentPath: null, index: 4, from: '/about/team', to: '/team', parentChanged: true, taken: false,
     });
   });
 
@@ -39,5 +39,25 @@ describe('planMove', () => {
     expect(planMove({ structure, activePath: 'content/nope.md', parentPath: null })).toBeNull();
     expect(planMove({ structure, activePath: 'content/about.md', parentPath: 'content/about.md' })).toBeNull();
     expect(planMove({ structure, activePath: 'content/about.md', parentPath: 'content/about/team/lead.md' })).toBeNull();
+  });
+
+  test('says when another page already has the new address', () => {
+    const clash: StructureNode[] = [
+      node('content/index.md'),
+      node('content/team.md'),
+      node('content/about.md', { children: [node('content/about/team.md')] }),
+    ];
+    expect(planMove({ structure: clash, activePath: 'content/about/team.md', parentPath: null })).toMatchObject({ to: '/team', taken: true });
+    expect(planMove({ structure: clash, activePath: 'content/team.md', parentPath: 'content/about.md' })).toMatchObject({ to: '/about/team', taken: true });
+    expect(planMove({ structure, activePath: 'content/careers.md', parentPath: 'content/about.md' })?.taken).toBe(false);
+  });
+
+  test('a file that is not in the page structure also takes the address', () => {
+    const plan = planMove({ structure, activePath: 'content/careers.md', parentPath: 'content/about.md', existingPaths: ['content/about/careers.md'] });
+    expect(plan?.taken).toBe(true);
+  });
+
+  test('staying under the same parent is never a clash with itself', () => {
+    expect(planMove({ structure, activePath: 'content/careers.md', parentPath: null })?.taken).toBe(false);
   });
 });
