@@ -76,7 +76,7 @@ export default function MenuRowItem({ row, onRename, onToggleVisible, hiddenWith
         />
       )}
       <div className="ml-auto flex items-center gap-1">
-        {!row.isHomepage && (
+        {(
           <Button
             variant="ghost"
             size="sm"

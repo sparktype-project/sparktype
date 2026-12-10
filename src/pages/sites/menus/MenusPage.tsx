@@ -8,7 +8,7 @@ import {
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { useAppStore } from '@/core/state/useAppStore';
 import type { AppStore } from '@/core/state/useAppStore';
-import { getMenuRows, type MenuRow } from '@/features/menus/menuTree';
+import { getHiddenWith, getMenuRows, type MenuRow } from '@/features/menus/menuTree';
 import { applyMenuDrop, type PendingMove } from '@/features/menus/applyMenuDrop';
 import MenuRowItem from '@/features/menus/MenuRowItem';
 import ConfirmMoveDialog from '@/features/menus/ConfirmMoveDialog';
@@ -26,21 +26,7 @@ export default function MenusPage() {
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
   const rows = useMemo(() => (site ? getMenuRows(site) : []), [site]);
-  // For a page kept out of the menu by a hidden ancestor, the label of the nearest hidden one.
-  const hiddenWith = useMemo(() => {
-    const byPath = new Map(rows.map((r) => [r.path, r]));
-    const result = new Map<string, string>();
-    for (const row of rows) {
-      if (!row.hiddenByParent) continue;
-      // The nearest ancestor that is really hiding it: hidden itself, and built (a draft passes state on).
-      let ancestor = row.parentPath ? byPath.get(row.parentPath) : undefined;
-      while (ancestor && !(ancestor.isPublic && !ancestor.visible)) {
-        ancestor = ancestor.parentPath ? byPath.get(ancestor.parentPath) : undefined;
-      }
-      if (ancestor) result.set(row.path, ancestor.label);
-    }
-    return result;
-  }, [rows]);
+  const hiddenWith = useMemo(() => getHiddenWith(rows), [rows]);
 
   const handleDragEnd = useCallback((event: DragEndEvent) => {
     const overPath = event.over?.id as string | undefined;

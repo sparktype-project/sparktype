@@ -74,10 +74,10 @@ describe('MenusPage', () => {
     expect(screen.getByText('No pages yet')).toBeInTheDocument();
   });
 
-  test('every page is listed, hidden ones dimmed, with an eye toggle that is not on the homepage', () => {
+  test('every page is listed, hidden ones dimmed, with an eye toggle, the homepage included', () => {
     renderPage(full());
     expect(screen.getByText('Careers')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Home.* the menu/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hide Home from the menu' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Hide About from the menu' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Show Careers in the menu' })).toHaveAttribute('aria-pressed', 'false');
   });

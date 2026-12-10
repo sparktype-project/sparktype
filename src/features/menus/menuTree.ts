@@ -115,3 +115,21 @@ export function getParentOptions(site: SiteInput, activePath: string): ParentOpt
   }
   return options;
 }
+
+/**
+ * For each page the builder leaves out because an ancestor is hidden, the label of the nearest
+ * ancestor that is really hiding it: hidden itself and built (a draft passes its parent's state on).
+ */
+export function getHiddenWith(rows: MenuRow[]): Map<string, string> {
+  const byPath = new Map(rows.map((r) => [r.path, r]));
+  const result = new Map<string, string>();
+  for (const row of rows) {
+    if (!row.hiddenByParent) continue;
+    let ancestor = row.parentPath ? byPath.get(row.parentPath) : undefined;
+    while (ancestor && !(ancestor.isPublic && !ancestor.visible)) {
+      ancestor = ancestor.parentPath ? byPath.get(ancestor.parentPath) : undefined;
+    }
+    if (ancestor) result.set(row.path, ancestor.label);
+  }
+  return result;
+}

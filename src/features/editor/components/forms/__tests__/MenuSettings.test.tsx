@@ -43,6 +43,19 @@ describe('MenuSettings', () => {
     expect(onMenuTitleChange).toHaveBeenLastCalledWith(undefined);
   });
 
+  test('a page under a hidden parent has the switch disabled and says why', () => {
+    storeState.setNavVisibility = vi.fn();
+    storeState.getSiteById = () => ({ manifest: { structure: [
+      { type: 'page', title: 'Home', slug: 'index', path: 'content/index.md', navOrder: 0 },
+      { type: 'page', title: 'Company', slug: 'company', path: 'content/company.md', children: [
+        { type: 'page', title: 'About', slug: 'company/about', path: 'content/company/about.md', navOrder: 1 },
+      ] },
+    ] }, contentFiles: [] });
+    render(<MenuSettings siteId="s1" filePath="content/company/about.md" menuTitle="" onMenuTitleChange={vi.fn()} />);
+    expect(screen.getByRole('switch', { name: 'Show in header menu' })).toBeDisabled();
+    expect(screen.getByText('Hidden with Company')).toBeInTheDocument();
+  });
+
   test('renders nothing for a page that is not in the structure', () => {
     storeState.getSiteById = () => ({ manifest: { structure: [] } });
     const { container } = render(<MenuSettings siteId="s1" filePath="content/x.md" menuTitle="" onMenuTitleChange={vi.fn()} />);

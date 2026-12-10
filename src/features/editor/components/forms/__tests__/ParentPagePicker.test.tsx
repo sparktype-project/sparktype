@@ -124,6 +124,24 @@ describe('ParentPagePicker', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/sites/s1/pages');
   });
 
+  test('a current parent that is not an option still shows, disabled', async () => {
+    const underHome = {
+      siteId: 's1',
+      manifest: { siteId: 's1', title: 'T', structure: [
+        node('content/index.md', 'Home', { children: [node('content/index/kid.md', 'Kid')] }),
+        node('content/about.md', 'About'),
+      ] },
+      contentFiles: [],
+    } as unknown as LocalSiteData;
+    storeState.getSiteById = () => underHome;
+    storeState.repositionNode = vi.fn();
+    render(<MemoryRouter><ParentPagePicker siteId="s1" filePath="content/index/kid.md" /></MemoryRouter>);
+    const trigger = screen.getByRole('combobox', { name: 'Parent page' });
+    expect(trigger).toHaveTextContent('Home');
+    await userEvent.click(trigger);
+    expect(await screen.findByRole('option', { name: 'Home' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
   test('cancel leaves the page where it was', async () => {
     renderPicker('content/careers.md');
     await userEvent.click(screen.getByRole('combobox', { name: 'Parent page' }));

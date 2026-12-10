@@ -68,6 +68,9 @@ export default function ParentPagePicker({ siteId, filePath }: ParentPagePickerP
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
+          {current !== TOP && !options.some((option) => option.path === current) && (
+            <SelectItem value={current} disabled>{rows.find((r) => r.path === current)?.label ?? current}</SelectItem>
+          )}
           {options.map((option) => (
             <SelectItem key={option.path ?? TOP} value={option.path ?? TOP} disabled={takenParents.has(option.path)}>
               {takenParents.has(option.path) ? `${option.label} (Another page has that address)` : option.label}

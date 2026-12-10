@@ -1,8 +1,9 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { useAppStore } from '@/core/state/useAppStore';
 import type { AppStore } from '@/core/state/useAppStore';
 import { findNodeByPath } from '@/core/services/fileTree.service';
+import { getHiddenWith, getMenuRows } from '@/features/menus/menuTree';
 import { Input } from '@/core/components/ui/input';
 import { Label } from '@/core/components/ui/label';
 import { Switch } from '@/core/components/ui/switch';
@@ -17,10 +18,9 @@ interface MenuSettingsProps {
 
 /** Whether the page shows in the header menu, and the label it shows under. */
 export default function MenuSettings({ siteId, filePath, menuTitle, onMenuTitleChange }: MenuSettingsProps) {
-  const node = useAppStore(useCallback((state: AppStore) => {
-    const site = state.getSiteById(siteId);
-    return site ? findNodeByPath(site.manifest.structure, filePath) : undefined;
-  }, [siteId, filePath]));
+  const site = useAppStore(useCallback((state: AppStore) => state.getSiteById(siteId), [siteId]));
+  const node = site ? findNodeByPath(site.manifest.structure, filePath) : undefined;
+  const hiddenWith = useMemo(() => (site ? getHiddenWith(getMenuRows(site)).get(filePath) : undefined), [site, filePath]);
   const setNavVisibility = useAppStore((state: AppStore) => state.setNavVisibility);
   const [label, setLabel] = useState(menuTitle);
 
@@ -30,10 +30,14 @@ export default function MenuSettings({ siteId, filePath, menuTitle, onMenuTitleC
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <Label htmlFor="header-menu-switch">Show in header menu</Label>
+        <div className="space-y-0.5">
+          <Label htmlFor="header-menu-switch">Show in header menu</Label>
+          {hiddenWith && <p className="text-xs text-muted-foreground">{`Hidden with ${hiddenWith}`}</p>}
+        </div>
         <Switch
           id="header-menu-switch"
           checked={visible}
+          disabled={!!hiddenWith}
           onCheckedChange={(checked) => {
             Promise.resolve(setNavVisibility(siteId, filePath, checked)).catch(() => toast.error("Couldn't update the menu"));
           }}
