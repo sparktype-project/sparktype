@@ -29,7 +29,7 @@ test('Pages screen, single-column editor, parent picker and the Menus eye', asyn
   await expect(page.getByRole('heading', { name: 'Page settings' })).toBeHidden();
   await page.getByRole('button', { name: 'Page settings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Page settings' })).toBeVisible();
-  await expect(page.getByTestId('page-address')).toHaveText('/about-us');
+  await expect(page.getByRole('textbox', { name: 'Address' })).toHaveValue('about-us');
 
   // Back to Pages: the table lists the page.
   await page.getByRole('link', { name: 'Pages' }).click();

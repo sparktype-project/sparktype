@@ -22,6 +22,7 @@ import PageMetadataForm from '@/features/editor/components/forms/PageMetaDataFor
 import AdvancedSettingsForm from '@/features/editor/components/forms/AdvancedSettingsForm';
 import SeoSettingsForm from '@/features/editor/components/forms/SeoSettingsForm';
 import { MultiTagSelector } from '@/features/editor/components/TagSelector';
+import AddressField from '@/features/editor/components/forms/AddressField';
 import ParentPagePicker from '@/features/editor/components/forms/ParentPagePicker';
 import MenuSettings from '@/features/editor/components/forms/MenuSettings';
 
@@ -176,7 +177,6 @@ export default function FrontmatterSidebar({
   }
 
   const isStandalonePage = !isCollectionItem;
-  const address = slug ? `/${slug}` : '/';
 
   return (
     <div className="flex h-full flex-col">
@@ -213,10 +213,7 @@ export default function FrontmatterSidebar({
             {isNewFileMode ? (
               <AdvancedSettingsForm slug={slug} onSlugChange={onSlugChange} isNewFileMode={isNewFileMode} />
             ) : (
-              <div className="space-y-1.5">
-                <Label>Address</Label>
-                <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="page-address">{address}</p>
-              </div>
+              <AddressField siteId={siteId} filePath={filePath} />
             )}
             {!isNewFileMode && <ParentPagePicker siteId={siteId} filePath={filePath} />}
             {!isNewFileMode && (
