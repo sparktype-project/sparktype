@@ -28,11 +28,11 @@ const drop = (activePath: string, overPath: string, offsetX = 0) =>
   resolveMenuDrop({ structure, rows, activePath, overPath, offsetX });
 
 describe('resolveMenuDrop', () => {
-  test('a reorder counts the real index, past unflagged siblings', () => {
-    // Events dragged down over News lands after News, which is past the hidden draft-ideas page.
+  test('a reorder counts the real index; hidden pages are rows too', () => {
+    // Events dragged down over News lands after News.
     expect(drop('content/events.md', 'content/news.md')).toMatchObject({ ok: true, parentPath: null, parentChanged: false, index: 4 });
-    // News dragged up over Events lands before it: right after About, ahead of the hidden page.
-    expect(drop('content/news.md', 'content/events.md')).toMatchObject({ ok: true, parentPath: null, parentChanged: false, index: 2 });
+    // News dragged up over Events lands before it: right after the hidden draft-ideas row.
+    expect(drop('content/news.md', 'content/events.md')).toMatchObject({ ok: true, parentPath: null, parentChanged: false, index: 3 });
   });
 
   test('dragging right under the row above nests the page and reports both addresses', () => {
