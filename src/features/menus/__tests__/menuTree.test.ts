@@ -98,7 +98,7 @@ describe('getParentOptions', () => {
 
   test('offers a page for a nested page, with labels and addresses', () => {
     const options = getParentOptions(site, 'content/about/team.md');
-    expect(options.map((o) => o.path)).toEqual([null, 'content/about.md', 'content/about/careers.md', 'content/hidden.md']);
+    expect(options.map((o) => o.path)).toEqual([null, 'content/about.md', 'content/about/careers.md', 'content/hidden.md', 'content/hidden/orphan.md']);
     expect(options[1]).toMatchObject({ label: 'About us', address: '/about', depth: 0 });
   });
 
