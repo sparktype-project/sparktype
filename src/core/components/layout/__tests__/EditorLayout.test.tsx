@@ -70,6 +70,15 @@ describe('EditorLayout', () => {
     expect(screen.getByText('Drawer body')).not.toBeVisible();
   });
 
+  test('on small screens the open drawer sits over the writing area, and a tap outside closes it', async () => {
+    renderLayout();
+    expect(screen.queryByTestId('drawer-backdrop')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Open page settings' }));
+    expect(screen.getByRole('complementary', { name: 'Page settings' })).toHaveClass('max-lg:absolute');
+    await userEvent.click(screen.getByTestId('drawer-backdrop'));
+    expect(screen.getByText('Drawer body')).not.toBeVisible();
+  });
+
   test('without a drawer there is no settings region', () => {
     render(
       <MemoryRouter initialEntries={['/sites/s1/edit']}>

@@ -36,13 +36,21 @@ export default function EditorLayout({ drawer, headerStatus, children }: EditorL
   }, [setHeaderContent, headerStatus, siteId, hasDrawer, drawerOpen]);
 
   return (
-    <div className="flex h-full w-full">
+    <div className="relative flex h-full w-full">
       <main className="min-w-0 flex-1 overflow-y-auto">{children}</main>
+      {hasDrawer && drawerOpen && (
+        <div
+          data-testid="drawer-backdrop"
+          aria-hidden="true"
+          className="absolute inset-0 z-30 bg-background/60 backdrop-blur-sm lg:hidden"
+          onClick={() => setDrawerOpen(false)}
+        />
+      )}
       {hasDrawer && (
         <aside
           hidden={!drawerOpen}
           aria-label="Page settings"
-          className="flex h-full w-80 shrink-0 flex-col border-l bg-background"
+          className="z-40 flex h-full w-80 max-w-full shrink-0 flex-col border-l bg-background max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:shadow-xl"
         >
           <div className="flex items-center justify-between px-4 py-3">
             <h2 className="text-sm font-semibold">Page settings</h2>

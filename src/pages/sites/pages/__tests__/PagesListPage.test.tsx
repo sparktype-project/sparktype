@@ -56,8 +56,9 @@ describe('PagesListPage', () => {
     const row = screen.getByRole('row', { name: /About us/ });
     expect(within(row).getByRole('link', { name: 'About us' })).toHaveAttribute('href', '/sites/s1/edit/content/about-us');
     expect(within(row).getByText('/about-us')).toBeInTheDocument();
-    expect(within(row).getByText('Header')).toBeInTheDocument();
+    expect(within(row).getByText('None')).toBeInTheDocument(); // flagged, but a draft is not built into the menu
     expect(within(row).getByText('Draft')).toBeInTheDocument();
+    expect(within(screen.getByRole('row', { name: /Home/ })).getByText('Header')).toBeInTheDocument();
     const privacy = screen.getByRole('row', { name: /Privacy/ });
     expect(within(privacy).getByText('None')).toBeInTheDocument();
     expect(within(privacy).getByText('Published')).toBeInTheDocument();

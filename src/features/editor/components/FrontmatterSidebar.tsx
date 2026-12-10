@@ -231,6 +231,13 @@ export default function FrontmatterSidebar({
           </section>
         )}
 
+        {/* A new collection item still picks its slug before the first save. */}
+        {isCollectionItem && isNewFileMode && (
+          <section aria-label="Address">
+            <AdvancedSettingsForm slug={slug} onSlugChange={onSlugChange} isNewFileMode={isNewFileMode} />
+          </section>
+        )}
+
         {/* Everything else the layout and the site define: images, publish date and status, author. */}
         <section aria-label="Details">
           <PageMetadataForm

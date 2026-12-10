@@ -83,6 +83,13 @@ describe('FrontmatterSidebar', () => {
     expect(screen.queryByRole('switch', { name: 'Use as homepage' })).not.toBeInTheDocument();
   });
 
+  test('a new collection item keeps its slug field too', async () => {
+    renderSidebar({ collectionContext: itemContext, isNewFileMode: true });
+    await screen.findByText('Tag selector');
+    expect(screen.getByRole('textbox', { name: 'Page slug' })).toBeInTheDocument();
+    expect(screen.queryByText('Parent picker')).not.toBeInTheDocument();
+  });
+
   test('a new page keeps its slug field and has no parent picker, menu settings or delete', async () => {
     renderSidebar({ isNewFileMode: true });
     await screen.findByText('Layout selector');
