@@ -1,7 +1,7 @@
 import { arrayMove } from '@dnd-kit/sortable';
 import type { StructureNode } from '@/core/types';
 import { findNodeByPath, updatePathsRecursively } from '@/core/services/fileTree.service';
-import { getAddress, type MenuRow } from './menuTree';
+import { getAddress, MAX_MENU_DEPTH, type MenuRow } from './menuTree';
 
 export type MenuDropRefusal = 'homepage' | 'collection' | 'own-descendant' | 'too-deep';
 
@@ -17,8 +17,6 @@ export type MenuDrop =
       to: string;
     }
   | { ok: false; reason: MenuDropRefusal };
-
-const MAX_DEPTH = 2;
 
 export function dropRefusalMessage(reason: MenuDropRefusal): string {
   switch (reason) {
@@ -79,7 +77,7 @@ export function resolveMenuDrop(args: {
   const parentRow = parentPath ? rows.find((r) => r.path === parentPath) : undefined;
   if (parentRow?.isCollection) return { ok: false, reason: 'collection' };
   if (parentRow?.isHomepage) return { ok: false, reason: 'homepage' };
-  if (depth + subtreeHeight(activeNode) > MAX_DEPTH) return { ok: false, reason: 'too-deep' };
+  if (depth + subtreeHeight(activeNode) > MAX_MENU_DEPTH) return { ok: false, reason: 'too-deep' };
 
   const siblings = (parentPath ? findNodeByPath(structure, parentPath)?.children ?? [] : structure)
     .filter((n) => n.path !== activePath);
