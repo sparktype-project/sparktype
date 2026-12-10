@@ -63,14 +63,22 @@ export default function MenusPage() {
     void updateContentFileOnly(siteId, { ...file, frontmatter });
   }, [site, siteId, updateContentFileOnly]);
 
+  const updateMenu = useCallback((path: string, visible: boolean) => {
+    Promise.resolve(setNavVisibility(siteId, path, visible)).catch(() => toast.error("Couldn't update the menu"));
+  }, [siteId, setNavVisibility]);
+
   const handleRemove = useCallback((row: MenuRow) => {
     if (rows.some((r) => r.parentPath === row.path)) setPendingRemove(row);
-    else void setNavVisibility(siteId, row.path, false);
-  }, [rows, siteId, setNavVisibility]);
+    else updateMenu(row.path, false);
+  }, [rows, updateMenu]);
+
+  if (!site) {
+    return <div className="mx-auto max-w-[1000px] p-6 md:p-10"><p className="text-muted-foreground">Loading menus</p></div>;
+  }
 
   return (
     <>
-      <title>{`Menus | ${site?.manifest.title ?? 'Sparktype'}`}</title>
+      <title>{`Menus | ${site.manifest.title}`}</title>
       <div className="mx-auto h-full max-w-[1000px] overflow-y-auto p-6 md:p-10">
         <div className="mb-6 flex items-center justify-between">
           <h1 className="text-3xl font-bold">Menus</h1>
@@ -109,7 +117,7 @@ export default function MenusPage() {
         open={addOpen}
         pages={addable}
         onOpenChange={setAddOpen}
-        onAdd={(path) => { void setNavVisibility(siteId, path, true); setAddOpen(false); }}
+        onAdd={(path) => { updateMenu(path, true); setAddOpen(false); }}
       />
 
       {pendingMove && (
@@ -139,7 +147,7 @@ export default function MenusPage() {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() => { if (pendingRemove) void setNavVisibility(siteId, pendingRemove.path, false); }}
+              onClick={() => { if (pendingRemove) updateMenu(pendingRemove.path, false); }}
             >
               {`Remove ${pendingRemove?.label ?? ''}`}
             </AlertDialogAction>

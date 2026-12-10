@@ -19,7 +19,7 @@ interface MenuRowItemProps {
 export default function MenuRowItem({ row, onRename, onRemove }: MenuRowItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: row.path,
-    disabled: row.isHomepage,
+    disabled: row.isHomepage || row.isDraft,
   });
   const [draft, setDraft] = useState<string | null>(null);
   const renameRequested = useRef(false);
@@ -37,7 +37,7 @@ export default function MenuRowItem({ row, onRename, onRemove }: MenuRowItemProp
       style={{ transform: CSS.Transform.toString(transform), transition, paddingLeft: row.depth * INDENT }}
       className={`flex items-center gap-2 border-b py-2 ${isDragging ? 'opacity-50' : ''}`}
     >
-      {row.isHomepage ? (
+      {row.isHomepage || row.isDraft ? (
         <span className="w-4" aria-hidden="true" />
       ) : (
         <button
@@ -86,7 +86,9 @@ export default function MenuRowItem({ row, onRename, onRemove }: MenuRowItemProp
                 setDraft(row.label);
               }
             }}>
-            <DropdownMenuItem onSelect={() => { renameRequested.current = true; }}>Rename</DropdownMenuItem>
+            {!row.isDraft && (
+              <DropdownMenuItem onSelect={() => { renameRequested.current = true; }}>Rename</DropdownMenuItem>
+            )}
             <DropdownMenuItem onSelect={() => onRemove(row)} className="text-destructive">
               Remove from header
             </DropdownMenuItem>

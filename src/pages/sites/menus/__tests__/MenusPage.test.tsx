@@ -9,6 +9,9 @@ vi.mock('@/core/state/useAppStore', () => ({
   useAppStore: (selector: (state: Record<string, unknown>) => unknown) => selector(storeState),
 }));
 
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+
+import { toast } from 'sonner';
 import MenusPage from '../MenusPage';
 import { applyMenuDrop } from '@/features/menus/applyMenuDrop';
 import { getMenuRows } from '@/features/menus/menuTree';
@@ -114,6 +117,32 @@ describe('MenusPage', () => {
   });
 });
 
+describe('MenusPage deferred fixes', () => {
+  test('shows a loading state until the site is available', () => {
+    storeState.getSiteById = () => undefined;
+    storeState.repositionNode = vi.fn(); storeState.setNavVisibility = vi.fn(); storeState.updateContentFileOnly = vi.fn();
+    render(<MemoryRouter initialEntries={['/sites/s1/menus']}><Routes><Route path="/sites/:siteId/menus" element={<MenusPage />} /></Routes></MemoryRouter>);
+    expect(screen.getByText('Loading menus')).toBeInTheDocument();
+    expect(screen.queryByText('No pages in the header yet')).not.toBeInTheDocument();
+  });
+
+  test('a failed add shows an error', async () => {
+    renderPage(full());
+    storeState.setNavVisibility = vi.fn().mockRejectedValue(new Error('boom'));
+    await userEvent.click(screen.getByRole('button', { name: 'Add to menu' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add Careers' }));
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith("Couldn't update the menu"));
+  });
+
+  test('a draft row is read-only: no drag handle and no rename, but it can be removed', async () => {
+    renderPage(full());
+    expect(screen.queryByRole('button', { name: 'Move Team' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for Team' }));
+    expect(screen.queryByRole('menuitem', { name: 'Rename' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('menuitem', { name: 'Remove from header' })).toBeInTheDocument();
+  });
+});
+
 describe('applyMenuDrop', () => {
   const site = full();
   const rows = getMenuRows(site);
@@ -126,6 +155,14 @@ describe('applyMenuDrop', () => {
     expect(askToConfirm).toHaveBeenCalledWith(expect.objectContaining({
       title: 'Move Team to the top level?', from: '/about/team', to: '/team', parentPath: null,
     }));
+  });
+
+  test('dropping a page back in place with a little sideways drift changes nothing', () => {
+    const reposition = vi.fn(); const askToConfirm = vi.fn(); const refuse = vi.fn();
+    applyMenuDrop({ ...base, activePath: 'content/about.md', overPath: 'content/about.md', offsetX: 5, reposition, askToConfirm, refuse });
+    expect(reposition).not.toHaveBeenCalled();
+    expect(askToConfirm).not.toHaveBeenCalled();
+    expect(refuse).not.toHaveBeenCalled();
   });
 
   test('a refused drop shows the reason and changes nothing', () => {

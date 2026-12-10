@@ -2,6 +2,14 @@ import type { StructureNode } from '@/core/types';
 import type { MenuRow } from './menuTree';
 import { dropRefusalMessage, resolveMenuDrop } from './menuDrop';
 
+function findSiblings(nodes: StructureNode[], path: string): StructureNode[] | undefined {
+  if (nodes.some((n) => n.path === path)) return nodes;
+  for (const n of nodes) {
+    const found = n.children && findSiblings(n.children, path);
+    if (found) return found;
+  }
+}
+
 export interface PendingMove {
   activePath: string;
   parentPath: string | null;
@@ -31,7 +39,12 @@ export function applyMenuDrop(args: {
   const drop = resolveMenuDrop({ structure, rows, activePath, overPath, offsetX });
   if (!drop.ok) return refuse(dropRefusalMessage(drop.reason));
 
-  if (!drop.parentChanged) return reposition(activePath, drop.parentPath, drop.index);
+  if (!drop.parentChanged) {
+    // Dropped back where it was (sideways drift only): nothing to save.
+    const siblings = findSiblings(structure, activePath);
+    if (siblings && siblings.findIndex((n) => n.path === activePath) === drop.index) return;
+    return reposition(activePath, drop.parentPath, drop.index);
+  }
 
   const label = rows.find((r) => r.path === activePath)?.label ?? 'page';
   const parentLabel = rows.find((r) => r.path === drop.parentPath)?.label;

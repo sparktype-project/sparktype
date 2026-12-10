@@ -25,7 +25,7 @@ export function dropRefusalMessage(reason: MenuDropRefusal): string {
     case 'homepage': return "The homepage stays where it is";
     case 'collection': return "A collection page can't have pages under it";
     case 'own-descendant': return "A page can't go under one of its own pages";
-    case 'too-deep': return "Menus can go two levels deep";
+    case 'too-deep': return "Pages can nest two levels under a top-level item";
   }
 }
 
