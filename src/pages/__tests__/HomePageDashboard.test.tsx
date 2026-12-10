@@ -57,4 +57,17 @@ describe('HomePageDashboard', () => {
 
     expect(screen.getByTestId('import-modal')).toHaveTextContent('url');
   });
+
+  test('opening a site goes to its Pages screen, so a site always opens on its pages', () => {
+    mockUseAppStore.mockImplementation(((selector: (state: Record<string, unknown>) => unknown) =>
+      selector({
+        sites: [{ siteId: 'yes-1', manifest: { siteId: 'yes-1', title: 'Studio notes', structure: [] } }],
+        getSiteById: vi.fn(), addSite: vi.fn(), updateSiteSecrets: vi.fn(), loadSite: vi.fn(),
+        deleteSiteAndState: vi.fn(), authenticateForSite: vi.fn(),
+      })) as unknown as typeof useAppStore);
+
+    render(<MemoryRouter><HomePageDashboard /></MemoryRouter>);
+
+    expect(screen.getByRole('link', { name: /Studio notes/ })).toHaveAttribute('href', '/sites/yes-1/pages');
+  });
 });

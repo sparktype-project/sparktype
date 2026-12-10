@@ -127,6 +127,8 @@ export default function App() {
           <Route path="/" element={<HomePageDashboard />} />
           <Route path="/sites/:siteId" element={<SiteLayout />}>
 
+          <Route index element={<RedirectToPages />} />
+
           <Route path="view/*" element={<ViewSitePage />} />
             
           <Route path="edit" element={<RedirectToPages />} />

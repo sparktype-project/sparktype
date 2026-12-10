@@ -65,5 +65,12 @@ test('Pages screen, single-column editor, parent picker and the Menus eye', asyn
   await page.goto(`/#/sites/${siteId}/edit`);
   await expect(page).toHaveURL(/#\/sites\/.+\/pages$/);
 
+  // Opening a site, from its bare address or from the dashboard, lands on Pages.
+  await page.goto(`/#/sites/${siteId}`);
+  await expect(page).toHaveURL(/#\/sites\/.+\/pages$/);
+  await page.goto('/#/');
+  await page.getByRole('link', { name: /^Pages / }).first().click();
+  await expect(page).toHaveURL(/#\/sites\/.+\/pages$/);
+
   expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
 });
