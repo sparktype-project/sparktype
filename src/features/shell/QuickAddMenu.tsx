@@ -20,10 +20,13 @@ interface QuickAddMenuProps {
   siteId: string;
 }
 
+/** One shared empty list: a selector must return the same value each call, or React loops. */
+const NO_COLLECTIONS: never[] = [];
+
 /** The header "New" menu: start a page, an item in any collection, or a collection. */
 export function QuickAddMenu({ siteId }: QuickAddMenuProps) {
   const collections = useAppStore(
-    useCallback((state: AppStore) => state.getSiteById(siteId)?.manifest.collections ?? [], [siteId]),
+    useCallback((state: AppStore) => state.getSiteById(siteId)?.manifest.collections ?? NO_COLLECTIONS, [siteId]),
   );
   const [isPageOpen, setIsPageOpen] = useState(false);
   const [isCollectionOpen, setIsCollectionOpen] = useState(false);
