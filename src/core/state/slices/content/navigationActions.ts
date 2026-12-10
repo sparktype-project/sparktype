@@ -105,7 +105,12 @@ export const createNavigationActions: ContentSliceFragment<
       const target = siblings?.find(n => n.path === path);
       if (!siblings || !target) return;
       if (visible) {
-        if (target.navOrder === undefined) target.navOrder = siblings.indexOf(target);
+        if (target.navOrder === undefined) {
+          // A page added to the menu goes last among its siblings. Same parent, so no file moves.
+          siblings.splice(siblings.indexOf(target), 1);
+          siblings.push(target);
+          target.navOrder = siblings.length - 1;
+        }
       } else {
         delete target.navOrder;
       }

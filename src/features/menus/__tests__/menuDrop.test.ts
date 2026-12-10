@@ -80,3 +80,31 @@ describe('resolveMenuDrop', () => {
     }
   });
 });
+
+describe('resolveMenuDrop with a page that has children', () => {
+  const tree: StructureNode[] = [
+    node('content/index.md', { navOrder: 0 }),
+    node('content/b.md', { navOrder: 1 }),
+    node('content/a.md', { navOrder: 2, children: [node('content/a/a1.md', { navOrder: 1 })] }),
+  ];
+  const treeSite = { siteId: 's', manifest: { siteId: 's', title: 'T', structure: tree }, contentFiles: [] } as unknown as LocalSiteData;
+  const treeRows = getMenuRows(treeSite);
+
+  test('dropping it back where it was, with a little sideways drift, does not nest it', () => {
+    const result = resolveMenuDrop({ structure: tree, rows: treeRows, activePath: 'content/a.md', overPath: 'content/a.md', offsetX: 5 });
+    expect(result).toMatchObject({ ok: true, parentPath: null, parentChanged: false, index: 2 });
+  });
+
+  test('it can be moved out a level by dragging left, even though its own children follow it', () => {
+    const nested: StructureNode[] = [
+      node('content/index.md', { navOrder: 0 }),
+      node('content/p.md', { navOrder: 1, children: [node('content/p/a.md', { navOrder: 1, children: [node('content/p/a/a1.md', { navOrder: 1 })] })] }),
+    ];
+    const nestedSite = { siteId: 's', manifest: { siteId: 's', title: 'T', structure: nested }, contentFiles: [] } as unknown as LocalSiteData;
+    const result = resolveMenuDrop({
+      structure: nested, rows: getMenuRows(nestedSite), activePath: 'content/p/a.md', overPath: 'content/p/a.md', offsetX: -24,
+    });
+    expect(result).toMatchObject({ ok: true, parentPath: null, parentChanged: true, from: '/p/a', to: '/a' });
+  });
+});
+

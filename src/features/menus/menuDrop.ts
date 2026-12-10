@@ -50,21 +50,30 @@ export function resolveMenuDrop(args: {
   if (!active || overIndex < 0 || !activeNode) return { ok: false, reason: 'homepage' };
   if (active.isHomepage) return { ok: false, reason: 'homepage' };
 
-  for (let row = rows[overIndex]; row; row = rows.find((r) => r.path === row.parentPath)!) {
+  // Over one of its own descendants (not over itself) means "put it inside itself".
+  for (let row = overPath === activePath ? undefined : rows[overIndex]; row; row = rows.find((r) => r.path === row!.parentPath)) {
     if (row.path === activePath) return { ok: false, reason: 'own-descendant' };
-    if (!row.parentPath) break;
   }
 
-  const moved = arrayMove(rows, activeIndex, overIndex);
-  const previous = moved[overIndex - 1];
-  const next = moved[overIndex + 1];
+  // The page's own children travel with it, so they must not count as neighbours when projecting.
+  const descendants = new Set<string>();
+  for (const row of rows) {
+    if (row.parentPath === activePath || (row.parentPath && descendants.has(row.parentPath))) descendants.add(row.path);
+  }
+  const flat = rows.filter((r) => !descendants.has(r.path));
+  const flatActive = flat.findIndex((r) => r.path === activePath);
+  const flatOver = flat.findIndex((r) => r.path === overPath);
+  const moved = arrayMove(flat, flatActive, flatOver < 0 ? flatActive : flatOver);
+  const at = flatOver < 0 ? flatActive : flatOver;
+  const previous = moved[at - 1];
+  const next = moved[at + 1];
   const projected = active.depth + Math.round(offsetX / indentWidth);
   const depth = Math.max(next ? next.depth : 0, Math.min(projected, previous ? previous.depth + 1 : 0));
 
   let parentPath: string | null = null;
   if (depth > 0 && previous) {
     if (depth > previous.depth) parentPath = previous.path;
-    else parentPath = [...moved.slice(0, overIndex)].reverse().find((r) => r.depth === depth)?.parentPath ?? null;
+    else parentPath = [...moved.slice(0, at)].reverse().find((r) => r.depth === depth)?.parentPath ?? null;
   }
 
   const parentRow = parentPath ? rows.find((r) => r.path === parentPath) : undefined;
@@ -74,7 +83,7 @@ export function resolveMenuDrop(args: {
 
   const siblings = (parentPath ? findNodeByPath(structure, parentPath)?.children ?? [] : structure)
     .filter((n) => n.path !== activePath);
-  const before = [...moved.slice(0, overIndex)].reverse().find((r) => r.parentPath === parentPath && r.depth === depth);
+  const before = [...moved.slice(0, at)].reverse().find((r) => r.parentPath === parentPath && r.depth === depth);
   let index = before ? siblings.findIndex((n) => n.path === before.path) + 1 : 0;
   if (!parentPath) index = Math.max(index, 1); // the homepage stays first
 

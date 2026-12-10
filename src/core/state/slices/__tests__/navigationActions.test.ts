@@ -44,4 +44,22 @@ describe('setNavVisibility', () => {
     await actions.setNavVisibility('s1', 'content/missing.md', true);
     expect(updateManifest).not.toHaveBeenCalled();
   });
+
+  test('a page added to the header goes last among its siblings, without moving any file', async () => {
+    const manifest = {
+      siteId: 's1',
+      structure: [
+        node('content/index.md', { navOrder: 0 }),
+        node('content/careers.md'),
+        node('content/about.md', { navOrder: 2 }),
+      ],
+    } as unknown as Manifest;
+    const updateManifest = vi.fn(async () => {});
+    const get = () => ({ getSiteById: () => ({ siteId: 's1', manifest }), updateManifest });
+    const actions = createNavigationActions(vi.fn() as never, get as never, {} as never);
+    await actions.setNavVisibility('s1', 'content/careers.md', true);
+    const saved = (updateManifest.mock.calls[0] as unknown as [string, Manifest])[1];
+    expect(saved.structure.map((n) => n.path)).toEqual(['content/index.md', 'content/about.md', 'content/careers.md']);
+    expect(saved.structure[2].navOrder).toBeDefined();
+  });
 });
