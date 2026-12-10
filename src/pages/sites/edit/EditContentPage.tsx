@@ -4,7 +4,6 @@ import { useMemo, useEffect, useRef, useCallback, useState, type ReactNode } fro
 import { useParams } from 'react-router-dom';
 
 // Global State and UI Management
-import { useUIStore } from '@/core/state/uiStore';
 import { useAppStore } from '@/core/state/useAppStore';
 import { type AppStore } from '@/core/state/useAppStore';
 import { type ImageRef, type MarkdownFrontmatter } from '@/core/types';
@@ -13,8 +12,7 @@ import { type ImageRef, type MarkdownFrontmatter } from '@/core/types';
 import { Button } from '@/core/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/core/components/ui/card';
 import { FilePlus } from 'lucide-react';
-import ThreeColumnLayout from '@/core/components/layout/ThreeColumnLayout';
-import LeftSidebar from '@/features/editor/components/LeftSidebar';
+import EditorLayout from '@/core/components/layout/EditorLayout';
 import NewPageDialog from '@/features/editor/components/NewPageDialog';
 
 import { TipTapEditor, type TipTapEditorRef } from '@/components/editor/tiptap/TipTapEditor';
@@ -302,9 +300,7 @@ function EditContentPageInternal() {
     }
   }, [status, filePath, isNewFileMode, initialSavedContent, isCollectionDisplayPage, site?.contentFiles]);
 
-  // --- 2. Manage Sidebars via UI Store ---
-  const { leftSidebarContent, rightSidebarContent, setLeftAvailable, setRightAvailable, setLeftSidebarContent, setRightSidebarContent } = useUIStore(state => state.sidebar);
-
+  // --- 2. The Page settings drawer ---
   const rightSidebarComponent = useMemo(() => {
     if (status !== 'ready' || !frontmatter || !siteId || !siteManifest) {
       return null;
@@ -338,29 +334,6 @@ function EditContentPageInternal() {
     ? frozenRightSidebarComponentRef.current
     : rightSidebarComponent;
 
-  useEffect(() => {
-    setLeftAvailable(true);
-    setLeftSidebarContent(<LeftSidebar />);
-    return () => { setLeftAvailable(false); setLeftSidebarContent(null); };
-  }, [setLeftAvailable, setLeftSidebarContent]);
-
-  useEffect(() => {
-    if (displayedRightSidebarComponent) {
-      setRightAvailable(true);
-      setRightSidebarContent(displayedRightSidebarComponent);
-    } else {
-      setRightAvailable(false);
-      setRightSidebarContent(null);
-    }
-  }, [displayedRightSidebarComponent, setRightAvailable, setRightSidebarContent]);
-
-  useEffect(() => {
-    return () => {
-      setRightAvailable(false);
-      setRightSidebarContent(null);
-    };
-  }, [setRightAvailable, setRightSidebarContent]);
-
   // --- 3. Determine Page State for Rendering ---
   const isSiteEmpty = siteId && siteStructure.length === 0 && (site?.manifest.collections ?? []).length === 0 && !isNewFileMode;
   const hasUpdateForOpenPage =
@@ -378,9 +351,8 @@ function EditContentPageInternal() {
   return (
     <>
       <title>{pageTitle}</title>
-      <ThreeColumnLayout
-        leftSidebar={leftSidebarContent}
-        rightSidebar={isSiteEmpty ? null : rightSidebarContent}
+      <EditorLayout
+        drawer={isSiteEmpty ? null : displayedRightSidebarComponent}
         headerStatus={headerStatus}
       >
         {isSiteEmpty ? (
@@ -401,7 +373,7 @@ function EditContentPageInternal() {
               return <EditorLoadingSkeleton />;
             }
             return (
-              <div className='container mx-auto flex flex-col max-w-[900px] p-4 md:p-6'>
+              <div className='mx-auto flex max-w-[720px] flex-col px-6 pb-16 pt-10 md:pt-14'>
                 {hasUpdateForOpenPage && (
                   <div
                     role="status"
@@ -411,7 +383,8 @@ function EditContentPageInternal() {
                   </div>
                 )}
                 <div className="">
-                  {/* Context Indicator */}
+                  {/* Context indicator: only a collection item needs to say where it lives. */}
+                  {collectionContext.isCollectionItem && (
                   <div className="mb-4">
                     <div className="flex items-center space-x-2">
                       <span className="text-xs uppercase text-muted-foreground font-semibold tracking-wider">
@@ -426,6 +399,7 @@ function EditContentPageInternal() {
                     </div>
 
                   </div>
+                  )}
 
                   <BannerImageRow
                     siteId={siteId}
@@ -476,7 +450,7 @@ function EditContentPageInternal() {
             );
           })()
         )}
-      </ThreeColumnLayout>
+      </EditorLayout>
     </>
   );
 }

@@ -1,0 +1,65 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { useParams } from 'react-router-dom';
+import { X } from 'lucide-react';
+import EditorHeaderContent from '@/core/components/header-content/EditorHeaderContent';
+import { useHeaderContext } from '@/core/contexts/HeaderContext.shared';
+import { Button } from '@/core/components/ui/button';
+
+interface EditorLayoutProps {
+  /** The Page settings content. When null there is no drawer and no toggle. */
+  drawer: ReactNode;
+  /** The page state shown on the left of the editor header. */
+  headerStatus?: ReactNode;
+  children: ReactNode;
+}
+
+/**
+ * The page editor frame: one writing column and a Page settings drawer on the right that starts
+ * closed. There is no page tree; the Pages screen is how a person gets to another page.
+ */
+export default function EditorLayout({ drawer, headerStatus, children }: EditorLayoutProps) {
+  const { siteId = '' } = useParams<{ siteId: string }>();
+  const { setHeaderContent } = useHeaderContext();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const hasDrawer = drawer !== null && drawer !== undefined;
+
+  useEffect(() => {
+    setHeaderContent(
+      <EditorHeaderContent
+        status={headerStatus}
+        backTo={{ to: `/sites/${siteId}/pages`, label: 'Pages' }}
+        onToggleDrawer={hasDrawer ? () => setDrawerOpen((open) => !open) : undefined}
+        drawerOpen={drawerOpen}
+      />,
+    );
+    return () => setHeaderContent(null);
+  }, [setHeaderContent, headerStatus, siteId, hasDrawer, drawerOpen]);
+
+  return (
+    <div className="flex h-full w-full">
+      <main className="min-w-0 flex-1 overflow-y-auto">{children}</main>
+      {hasDrawer && (
+        <aside
+          hidden={!drawerOpen}
+          aria-label="Page settings"
+          className="flex h-full w-80 shrink-0 flex-col border-l bg-background"
+        >
+          <div className="flex items-center justify-between px-4 py-3">
+            <h2 className="text-sm font-semibold">Page settings</h2>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-8 w-8 p-0"
+              aria-label="Close page settings"
+              onClick={() => setDrawerOpen(false)}
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto">{drawer}</div>
+        </aside>
+      )}
+    </div>
+  );
+}
