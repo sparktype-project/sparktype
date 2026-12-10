@@ -44,6 +44,9 @@ test('Pages screen, single-column editor, parent picker and the Menus eye', asyn
   await page.getByRole('option', { name: 'About us' }).click();
   await expect(page.getByText('Move Careers under About us?')).toBeVisible();
   await page.getByRole('button', { name: 'Move Careers' }).click();
+  // The editor follows the page to its new address and stays usable.
+  await expect(page).toHaveURL(/#\/sites\/.+\/edit\/content\/about-us\/careers$/);
+  await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('Careers');
   await page.getByRole('link', { name: 'Pages' }).click();
   await expect(page.getByRole('row', { name: /Careers/ })).toContainText('/about-us/careers');
 

@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { EditorContext, type EditorContextType } from '@/features/editor/contexts/EditorContext';
 import type { LocalSiteData, StructureNode } from '@/core/types';
 
@@ -43,7 +43,7 @@ function renderPicker(filePath: string) {
   return render(
     <MemoryRouter initialEntries={[`/sites/s1/edit/content/${filePath.replace(/^content\//, '').replace(/\.md$/, '')}`]}>
       <EditorContext.Provider value={editor}>
-        <Routes><Route path="*" element={<><ParentPagePicker siteId="s1" filePath={filePath} /><Where /></>} /></Routes>
+        <Routes><Route path="*" element={<><ParentPagePicker siteId="s1" filePath={filePath} /><Link to="/sites/s1/pages">Leave</Link><Where /></>} /></Routes>
       </EditorContext.Provider>
     </MemoryRouter>,
   );
@@ -109,6 +109,19 @@ describe('ParentPagePicker', () => {
     const top = await screen.findByRole('option', { name: /Top level/ });
     expect(top).toHaveAttribute('aria-disabled', 'true');
     expect(top).toHaveTextContent('Another page has that address');
+  });
+
+  test('if the person has already left the editor, the move does not pull them back', async () => {
+    renderPicker('content/careers.md');
+    let finish: () => void = () => {};
+    storeState.repositionNode = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    await userEvent.click(screen.getByRole('combobox', { name: 'Parent page' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'About' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Move Careers' }));
+    await userEvent.click(screen.getByRole('link', { name: 'Leave' }));
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByTestId('where')).toHaveTextContent('/sites/s1/pages');
   });
 
   test('cancel leaves the page where it was', async () => {

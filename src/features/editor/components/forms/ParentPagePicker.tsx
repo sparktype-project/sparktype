@@ -1,5 +1,5 @@
-import { useCallback, useContext, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { EditorContext } from '@/features/editor/contexts/EditorContext';
 import { useAppStore } from '@/core/state/useAppStore';
 import type { AppStore } from '@/core/state/useAppStore';
@@ -23,6 +23,9 @@ export default function ParentPagePicker({ siteId, filePath }: ParentPagePickerP
   const site = useAppStore(useCallback((state: AppStore) => state.getSiteById(siteId), [siteId]));
   const repositionNode = useAppStore((state: AppStore) => state.repositionNode);
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
   // Present in the editor; absent elsewhere, where there is nothing unsaved to flush.
   const editor = useContext(EditorContext);
   const [pending, setPending] = useState<{ plan: MovePlan; title: string } | null>(null);
@@ -83,12 +86,15 @@ export default function ParentPagePicker({ siteId, filePath }: ParentPagePickerP
           onCancel={() => setPending(null)}
           onConfirm={() => {
             const { plan } = pending;
+            const openedAt = pathname;
             setPending(null);
             void (async () => {
               // Unsaved edits would otherwise be written to the old path after the file moves.
               await editor?.triggerSave();
               await repositionNode(siteId, filePath, plan.parentPath, plan.index);
-              // The open address no longer exists; follow the page to its new one.
+              // The open address no longer exists; follow the page to its new one, unless the
+              // person has already gone somewhere else while the move finished.
+              if (pathnameRef.current !== openedAt) return;
               navigate(`/sites/${siteId}/edit/content/${plan.to.replace(/^\//, '')}`, { replace: true });
             })();
           }}
