@@ -84,6 +84,15 @@ describe('getMenuRows', () => {
     expect(rows.filter((r) => r.visible && !r.hiddenByParent).map((r) => [r.label, r.depth])).toEqual(flat(links));
   });
 
+  test('a collection page shows its collection address, not its slug', () => {
+    const s = {
+      siteId: 's',
+      manifest: { siteId: 's', title: 'T', structure: [node('content/index.md', { navOrder: 0 }), node('content/our-news.md', { navOrder: 1 })], collections: [{ id: 'news', name: 'News', contentPath: 'content/news', defaultItemLayout: 'post' }] },
+      contentFiles: [file('content/index.md'), file('content/our-news.md', { collection: 'news' })],
+    } as unknown as LocalSiteData;
+    expect(getMenuRows(s).map((r) => r.address)).toEqual(['/', '/news']);
+  });
+
   test('a site with no menu flags at all lists every page as hidden', () => {
     const bare = { ...site, manifest: { ...site.manifest, structure: [node('content/index.md'), node('content/a.md')] } } as unknown as LocalSiteData;
     expect(getMenuRows(bare).map((r) => r.visible)).toEqual([false, false]);

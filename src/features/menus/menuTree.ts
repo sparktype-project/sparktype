@@ -1,5 +1,6 @@
 import type { LocalSiteData, StructureNode } from '@/core/types';
 import { getItemStatus } from '@/features/collections/collectionData';
+import { getPageAddress } from './pageAddress';
 
 export interface MenuRow {
   path: string;
@@ -56,7 +57,7 @@ export function getMenuRows(site: SiteInput, now: number = Date.now()): MenuRow[
         parentPath,
         depth,
         label: node.menuTitle || node.title,
-        address: getAddress(node.slug, isHomepage),
+        address: isHomepage ? '/' : getPageAddress(node, site),
         isDraft: frontmatter?.published === false,
         isHomepage,
         isCollection,

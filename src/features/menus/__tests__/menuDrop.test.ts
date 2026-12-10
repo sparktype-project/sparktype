@@ -120,4 +120,10 @@ describe('resolveMenuDrop with a page that has children', () => {
       .toEqual({ ok: false, reason: 'taken' });
     expect(dropRefusalMessage('taken')).toBe('A page already has that address');
   });
+
+  test('a collection page keeps its address when it moves', () => {
+    // News is a collection page; moved under About its address is still its collection's.
+    const result = drop('content/news.md', 'content/about/careers.md', 24);
+    expect(result).toMatchObject({ ok: true, from: '/news', to: '/news' });
+  });
 });

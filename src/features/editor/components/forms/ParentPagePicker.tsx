@@ -39,7 +39,7 @@ export default function ParentPagePicker({ siteId, filePath }: ParentPagePickerP
     const taken = new Set<string | null>();
     if (!site) return taken;
     for (const option of options) {
-      const plan = planMove({ structure: site.manifest.structure, activePath: filePath, parentPath: option.path, existingPaths: filePaths });
+      const plan = planMove({ structure: site.manifest.structure, activePath: filePath, parentPath: option.path, existingPaths: filePaths, site });
       if (plan?.taken) taken.add(option.path);
     }
     return taken;
@@ -51,7 +51,7 @@ export default function ParentPagePicker({ siteId, filePath }: ParentPagePickerP
   const handleChange = (value: string) => {
     if (value === current) return;
     const parentPath = value === TOP ? null : value;
-    const plan = planMove({ structure: site.manifest.structure, activePath: filePath, parentPath, existingPaths: filePaths });
+    const plan = planMove({ structure: site.manifest.structure, activePath: filePath, parentPath, existingPaths: filePaths, site });
     if (!plan) return;
     const parentLabel = options.find((o) => o.path === parentPath)?.label;
     setPending({

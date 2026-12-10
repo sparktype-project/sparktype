@@ -1,4 +1,5 @@
 import type { StructureNode } from '@/core/types';
+import type { LocalSiteData } from '@/core/types';
 import { planMove } from '../planMove';
 
 const node = (path: string, extra: Partial<StructureNode> = {}): StructureNode => ({
@@ -59,5 +60,16 @@ describe('planMove', () => {
 
   test('staying under the same parent is never a clash with itself', () => {
     expect(planMove({ structure, activePath: 'content/careers.md', parentPath: null })?.taken).toBe(false);
+  });
+
+  test('a collection page keeps its address when it moves', () => {
+    const site = {
+      siteId: 's',
+      manifest: { siteId: 's', title: 'T', structure, collections: [{ id: 'news', name: 'News', contentPath: 'content/news', defaultItemLayout: 'post' }] },
+      contentFiles: [{ slug: 'careers', path: 'content/careers.md', content: '', frontmatter: { title: 'C', layout: 'page', collection: 'news' } }],
+    } as unknown as LocalSiteData;
+    expect(planMove({ structure, activePath: 'content/careers.md', parentPath: 'content/about.md', site })).toMatchObject({
+      from: '/news', to: '/news', parentChanged: true, taken: false,
+    });
   });
 });

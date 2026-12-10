@@ -1,6 +1,8 @@
 import type { StructureNode } from '@/core/types';
 import { findNodeByPath, updatePathsRecursively } from '@/core/services/fileTree.service';
+import type { LocalSiteData } from '@/core/types';
 import { getAddress } from './menuTree';
+import { getMovedAddress, getPageAddress } from './pageAddress';
 
 export interface MovePlan {
   /** The page to nest under, or null for the top level. */
@@ -51,8 +53,8 @@ export function isMoveTaken(structure: StructureNode[], active: StructureNode, m
  * and its address before and after. Null when the move is not allowed: the homepage, an unknown
  * page, or a parent that is the page itself or one of its own pages.
  */
-export function planMove(args: { structure: StructureNode[]; activePath: string; parentPath: string | null; existingPaths?: Iterable<string> }): MovePlan | null {
-  const { structure, activePath, parentPath, existingPaths } = args;
+export function planMove(args: { structure: StructureNode[]; activePath: string; parentPath: string | null; existingPaths?: Iterable<string>; site?: Pick<LocalSiteData, 'manifest' | 'contentFiles'> }): MovePlan | null {
+  const { structure, activePath, parentPath, existingPaths, site } = args;
   const active = findNodeByPath(structure, activePath);
   const currentParent = findParentPath(structure, activePath);
   if (!active || currentParent === undefined || activePath === structure[0]?.path) return null;
@@ -65,8 +67,9 @@ export function planMove(args: { structure: StructureNode[]; activePath: string;
   return {
     parentPath,
     index: siblings.length,
-    from: getAddress(active.slug, false),
-    to: getAddress(moved.slug, false),
+    // With the site at hand the addresses follow the builder's rules (a collection page keeps its own).
+    from: site ? getPageAddress(active, site) : getAddress(active.slug, false),
+    to: site ? getMovedAddress(active, moved, site) : getAddress(moved.slug, false),
     parentChanged: parentPath !== currentParent,
     taken: isMoveTaken(structure, active, moved, existingPaths),
   };
