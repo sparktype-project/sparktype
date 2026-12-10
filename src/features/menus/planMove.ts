@@ -20,6 +20,8 @@ export interface MovePlan {
   taken: boolean;
   /** How many pages under the page change address with it. */
   affectedCount: number;
+  /** The page's file path after the move. Not always its address (a collection page keeps its own). */
+  newPath: string;
 }
 
 function findParentPath(nodes: StructureNode[], path: string, parentPath: string | null = null): string | null | undefined {
@@ -79,5 +81,6 @@ export function planMove(args: { structure: StructureNode[]; activePath: string;
     parentChanged: parentPath !== currentParent,
     taken: isMoveTaken(structure, active, moved, existingPaths),
     affectedCount: countDescendants(active),
+    newPath: moved.path,
   };
 }

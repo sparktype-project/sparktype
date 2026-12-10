@@ -19,6 +19,7 @@ interface AddressFieldProps {
 }
 
 const NO_FILES: Array<{ path: string }> = [];
+const NO_COLLECTIONS: Array<{ contentPath: string }> = [];
 
 function pathsUnder(nodes: StructureNode[], into: Set<string>) {
   for (const node of nodes) {
@@ -35,7 +36,12 @@ function countDescendants(node: StructureNode): number {
  * A saved page's address: the parent is plain text (the Parent page picker moves a page), the last
  * segment is editable. Changing it renames the page's file and the pages under it, so it asks first.
  */
-export default function AddressField({ siteId, filePath }: AddressFieldProps) {
+/** Keyed by page, so switching pages in the editor shows that page's address, not the last one's. */
+export default function AddressField(props: AddressFieldProps) {
+  return <AddressFieldForPage key={props.filePath} {...props} />;
+}
+
+function AddressFieldForPage({ siteId, filePath }: AddressFieldProps) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const pathnameRef = useRef(pathname);
@@ -66,6 +72,21 @@ export default function AddressField({ siteId, filePath }: AddressFieldProps) {
     return paths;
   }, [site]);
 
+  const collections = site?.manifest.collections ?? NO_COLLECTIONS;
+  // Addresses the built site already serves, other than this page's own.
+  const takenAddresses = useMemo(() => {
+    const taken = new Set<string>();
+    if (!site) return taken;
+    const walk = (nodes: StructureNode[]) => {
+      for (const n of nodes) {
+        if (n.path !== filePath) taken.add(getPageAddress(n, site));
+        if (n.children) walk(n.children);
+      }
+    };
+    walk(site.manifest.structure);
+    return taken;
+  }, [site, filePath]);
+
   if (!site || !node) return null;
 
   if (isHomepage || isCollectionPage) {
@@ -85,7 +106,13 @@ export default function AddressField({ siteId, filePath }: AddressFieldProps) {
     if (!next) { setError("Address can't be empty"); return; }
     if (next === lastSegment) { revert(); return; }
     const fullSlug = parentSlug ? `${parentSlug}/${next}` : next;
-    if (existingPaths.has(`content/${fullSlug}.md`)) { setError('Another page has that address'); return; }
+    const newPath = `content/${fullSlug}.md`;
+    const folder = `content/${fullSlug}`;
+    if (existingPaths.has(newPath) || takenAddresses.has(`/${fullSlug}`)) { setError('Another page has that address'); return; }
+    if (collections.some((c) => c.contentPath === folder || c.contentPath.startsWith(`${folder}/`) || folder.startsWith(`${c.contentPath}/`))) {
+      setError('A collection uses that address');
+      return;
+    }
     setError(null);
     setValue(next);
     setPending({ next, fullSlug });

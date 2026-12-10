@@ -4,7 +4,10 @@ import type { CollectionContext } from '@/core/services/collectionContext.servic
 
 const { storeState } = vi.hoisted(() => ({ storeState: {} as Record<string, unknown> }));
 vi.mock('@/core/state/useAppStore', () => ({
-  useAppStore: (selector: (state: Record<string, unknown>) => unknown) => selector(storeState),
+  useAppStore: Object.assign(
+    (selector: (state: Record<string, unknown>) => unknown) => selector(storeState),
+    { getState: () => storeState },
+  ),
 }));
 vi.mock('@/core/services/config/configHelpers.service', () => ({ getAvailableLayouts: async () => [] }));
 vi.mock('@/features/editor/components/forms/LayoutSelector', () => ({ default: () => <div>Layout selector</div> }));
@@ -60,6 +63,19 @@ describe('FrontmatterSidebar', () => {
     expect(toggle).not.toBeChecked();
     await userEvent.click(toggle);
     expect(storeState.setAsHomepage).toHaveBeenCalledWith('s1', 'content/about.md');
+  });
+
+  test('using a page as the homepage refreshes the open page with the redirect the store just recorded', async () => {
+    const onFrontmatterChange = vi.fn();
+    renderSidebar({ onFrontmatterChange });
+    // The store action records the page's old address in the file's frontmatter.
+    storeState.setAsHomepage = vi.fn(async () => {
+      storeState.getSiteById = () => ({ contentFiles: [{ path: 'content/about.md', frontmatter: { homepage: true, redirect_from: ['/about'] } }] });
+    });
+    await screen.findByText('Layout selector');
+    await userEvent.click(screen.getByRole('switch', { name: 'Use as homepage' }));
+    // Without this the editor's older copy of the frontmatter would erase it on the next save.
+    await vi.waitFor(() => expect(onFrontmatterChange).toHaveBeenCalledWith({ homepage: true, redirect_from: ['/about'] }));
   });
 
   test('delete page asks first, then deletes', async () => {

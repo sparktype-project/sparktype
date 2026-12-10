@@ -170,6 +170,23 @@ describe('applyMenuDrop', () => {
     expect(askToConfirm).toHaveBeenCalledWith(expect.objectContaining({ affectedCount: 1 }));
   });
 
+  test('a collection page dropped under another parent still moves, even at the same index', () => {
+    const collectionSite = makeSite(
+      [
+        node('content/index.md', { title: 'Home', navOrder: 0 }),
+        node('content/news.md', { title: 'News', navOrder: 1 }),
+        node('content/about.md', { title: 'About', navOrder: 2, children: [node('content/about/team.md', { title: 'Team', navOrder: 1 }), node('content/about/careers.md', { title: 'Careers', navOrder: 2 })] }),
+      ],
+      [file('content/index.md'), file('content/about.md'), file('content/about/team.md'), file('content/about/careers.md'), file('content/news.md', { collection: 'news' })],
+    );
+    const rows2 = getMenuRows(collectionSite);
+    const reposition = vi.fn(); const askToConfirm = vi.fn(); const refuse = vi.fn();
+    // News (top-level index 1) dragged down over Team and one indent right becomes About's first-after-Team child, also index 1.
+    applyMenuDrop({ structure: collectionSite.manifest.structure, rows: rows2, activePath: 'content/news.md', overPath: 'content/about/team.md', offsetX: 24, reposition, askToConfirm, refuse });
+    expect(askToConfirm).not.toHaveBeenCalled();
+    expect(reposition).toHaveBeenCalledWith('content/news.md', 'content/about.md', 1);
+  });
+
   test('a refused drop shows the reason and changes nothing', () => {
     const reposition = vi.fn(); const askToConfirm = vi.fn(); const refuse = vi.fn();
     applyMenuDrop({ ...base, activePath: 'content/index.md', overPath: 'content/about.md', offsetX: 0, reposition, askToConfirm, refuse });

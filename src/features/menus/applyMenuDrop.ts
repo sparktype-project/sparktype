@@ -45,13 +45,14 @@ export function applyMenuDrop(args: {
   const drop = resolveMenuDrop({ structure, rows, activePath, overPath, offsetX });
   if (!drop.ok) return refuse(dropRefusalMessage(drop.reason));
 
-  // Same parent, or a move that does not change the address (a collection page): nothing to confirm.
-  if (!drop.parentChanged || drop.from === drop.to) {
-    // Dropped back where it was (sideways drift only): nothing to save.
+  // Dropped back where it was (same parent, same place; sideways drift only): nothing to save.
+  if (!drop.parentChanged) {
     const siblings = findSiblings(structure, activePath);
     if (siblings && siblings.findIndex((n) => n.path === activePath) === drop.index) return;
     return reposition(activePath, drop.parentPath, drop.index);
   }
+  // A move that does not change the address (a collection page) has nothing to confirm.
+  if (drop.from === drop.to) return reposition(activePath, drop.parentPath, drop.index);
 
   const label = rows.find((r) => r.path === activePath)?.label ?? 'page';
   const parentLabel = rows.find((r) => r.path === drop.parentPath)?.label;

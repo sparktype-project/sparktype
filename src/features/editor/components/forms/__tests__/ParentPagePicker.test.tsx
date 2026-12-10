@@ -170,11 +170,13 @@ describe('ParentPagePicker', () => {
     } as unknown as LocalSiteData;
     storeState.getSiteById = () => collectionSite;
     storeState.repositionNode = vi.fn(async () => {});
-    render(<MemoryRouter><ParentPagePicker siteId="s1" filePath="content/our-news.md" /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/sites/s1/edit/content/our-news']}><ParentPagePicker siteId="s1" filePath="content/our-news.md" /><Where /></MemoryRouter>);
     await userEvent.click(screen.getByRole('combobox', { name: 'Parent page' }));
     await userEvent.click(await screen.findByRole('option', { name: 'About' }));
     expect(screen.queryByText(/^Move Our news/)).not.toBeInTheDocument();
     await vi.waitFor(() => expect(storeState.repositionNode).toHaveBeenCalledWith('s1', 'content/our-news.md', 'content/about.md', 0, { keepOldAddress: false }));
+    // The editor follows the moved file, not the collection address it still serves.
+    await vi.waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/sites/s1/edit/content/about/our-news'));
   });
 
   test('cancel leaves the page where it was', async () => {

@@ -59,7 +59,7 @@ export default function ParentPagePicker({ siteId, filePath }: ParentPagePickerP
       // The open address no longer exists; follow the page to its new one, unless the person
       // has already gone somewhere else while the move finished.
       isStillHere: () => pathnameRef.current === openedAt,
-      follow: () => navigate(`/sites/${siteId}/edit/content/${plan.to.replace(/^\//, '')}`, { replace: true }),
+      follow: () => navigate(`/sites/${siteId}/edit/content/${plan.newPath.replace(/^content\//, '').replace(/\.md$/, '')}`, { replace: true }),
     }).catch(() => toast.error("Couldn't move the page"));
   };
 

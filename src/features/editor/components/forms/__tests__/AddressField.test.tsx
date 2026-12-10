@@ -24,7 +24,10 @@ const site = {
   siteId: 's1',
   manifest: {
     siteId: 's1', title: 'T',
-    collections: [{ id: 'news', name: 'News', contentPath: 'content/news', defaultItemLayout: 'post' }],
+    collections: [
+      { id: 'news', name: 'News', contentPath: 'content/news', defaultItemLayout: 'post' },
+      { id: 'blog', name: 'Blog', contentPath: 'content/posts', defaultItemLayout: 'post' },
+    ],
     structure: [
       node('content/index.md', 'Home'),
       node('content/about.md', 'About', { children: [node('content/about/team.md', 'Team', { children: [node('content/about/team/lead.md', 'Lead')] }), node('content/about/careers.md', 'Careers')] }),
@@ -133,6 +136,28 @@ describe('AddressField', () => {
     await typeAndEnter('careers');
     expect(screen.getByRole('alert')).toHaveTextContent('Another page has that address');
     expect(screen.queryByText(/Change the address/)).not.toBeInTheDocument();
+  });
+
+  test('an address that a collection page already serves is refused, though no file has that name', async () => {
+    renderField('content/about.md');
+    await typeAndEnter('news');
+    expect(screen.getByRole('alert')).toHaveTextContent('Another page has that address');
+  });
+
+  test('an address that is a collection folder is refused', async () => {
+    renderField('content/about.md');
+    await typeAndEnter('posts');
+    expect(screen.getByRole('alert')).toHaveTextContent('A collection uses that address');
+  });
+
+  test('switching to another page shows that page, not the last one', () => {
+    storeState.getSiteById = () => site;
+    storeState.renamePageKeepingAddress = vi.fn();
+    const ui = (filePath: string) => <MemoryRouter><AddressField siteId="s1" filePath={filePath} /></MemoryRouter>;
+    const { rerender } = render(ui('content/about/team.md'));
+    expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('team');
+    rerender(ui('content/about.md'));
+    expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('about');
   });
 
   test('an unchanged value does nothing', async () => {

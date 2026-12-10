@@ -71,12 +71,16 @@ export default function FrontmatterSidebar({
     if (checked && !isHomepage) {
       try {
         await setAsHomepage(siteId, filePath);
+        // The store has just written the homepage flag and the redirect for this page's old address.
+        // Bring the open page's own copy up to date, or its next save would erase them.
+        const fresh = useAppStore.getState().getSiteById(siteId)?.contentFiles?.find((f) => f.path === filePath);
+        if (fresh) onFrontmatterChange({ homepage: true, redirect_from: fresh.frontmatter.redirect_from });
       } catch (error) {
         console.error('Failed to set as homepage:', error);
       }
     }
     // Note: We don't handle unchecking because there must always be a homepage
-  }, [setAsHomepage, siteId, filePath, isHomepage]);
+  }, [setAsHomepage, siteId, filePath, isHomepage, onFrontmatterChange]);
 
   useEffect(() => {
     // `isLoading` starts true and is only cleared here, never set again: a refresh after the
