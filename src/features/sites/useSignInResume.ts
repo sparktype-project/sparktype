@@ -59,10 +59,17 @@ export function removeUrlMarkers(names: string[]): void {
   }
 }
 
+/** A move to Sparktype Cloud to pick up again after a sign-in or a payment. */
+export interface MoveResumeRequest {
+  localSiteId: string;
+  slug?: string;
+  resumeCheckout?: boolean;
+}
+
 export interface UseSignInResumeOptions {
   signedIn: boolean;
   onCreateCloud(initial: CreateSiteDialogInitial): void;
-  onMoveToCloud(localSiteId: string): void;
+  onMoveToCloud(request: MoveResumeRequest): void;
   onExpired(email: string | null): void;
 }
 
@@ -90,6 +97,15 @@ export function useSignInResume({
           resumeCheckout: true,
         });
         removeUrlMarkers([CHECKOUT_RETURN_PARAM]);
+      } else if (intent?.type === 'move-to-cloud') {
+        handled.current = true;
+        takeIntent();
+        onMoveToCloud({
+          localSiteId: intent.localSiteId,
+          ...(intent.slug ? { slug: intent.slug } : {}),
+          resumeCheckout: true,
+        });
+        removeUrlMarkers([CHECKOUT_RETURN_PARAM]);
       }
       return;
     }
@@ -105,10 +121,15 @@ export function useSignInResume({
     const intent = peekIntent();
     if (!intent) return;
 
+    // A move waits for the confirmed session too, or its dialog would ask to sign in again.
     if (intent.type === 'move-to-cloud') {
+      if (!signedIn) return;
       handled.current = true;
       takeIntent();
-      onMoveToCloud(intent.localSiteId);
+      onMoveToCloud({
+        localSiteId: intent.localSiteId,
+        ...(intent.slug ? { slug: intent.slug } : {}),
+      });
       return;
     }
 

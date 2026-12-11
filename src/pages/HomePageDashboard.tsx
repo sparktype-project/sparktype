@@ -54,6 +54,8 @@ import UnifiedHeader from '@/core/components/UnifiedHeader';
 import { SignInDialog } from '@/features/sync/SignInDialog';
 import { CreateSiteDialog, type CreateSiteDialogInitial } from '@/features/sites/CreateSiteDialog';
 import { OpenCloudSiteDialog } from '@/features/sites/OpenCloudSiteDialog';
+import { MoveToCloudDialog, type MoveToCloudDialogInitial } from '@/features/sites/MoveToCloudDialog';
+import type { MoveResumeRequest } from '@/features/sites/useSignInResume';
 import { DeleteSiteDialog } from '@/features/sites/DeleteSiteDialog';
 import { BillingBanner, useFixBilling } from '@/features/sites/BillingBanner';
 import { SitesToolbar } from '@/features/sites/SitesToolbar';
@@ -113,10 +115,16 @@ export default function HomePageDashboard() {
   const [activeImportModal, setActiveImportModal] = useState<ImportModalMode | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SiteRow | null>(null);
   const [openTarget, setOpenTarget] = useState<SiteRow | null>(null);
-  // TODO(E7b wiring): hand these rows to MoveToCloudDialog when E7b lands.
-  const [moveTarget, setMoveTarget] = useState<SiteRow | null>(null);
+  // The local site a move to Sparktype Cloud is for. A request can arrive before the rows are
+  // built (a return from sign-in or payment), so the site is looked up from the rows each render.
+  const [moveRequest, setMoveRequest] = useState<
+    ({ localSiteId: string } & MoveToCloudDialogInitial) | null
+  >(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const moveSite = moveRequest
+    ? (rows.find((candidate) => candidate.localSiteId === moveRequest.localSiteId) ?? null)
+    : null;
   const signedIn = accountStatus === 'signed-in';
   const cloudCountKnown = signedIn && remoteSites !== null;
   const cloudCount = cloudSiteCount({ status: accountStatus, billing: billingSummary, remoteSites });
@@ -158,13 +166,9 @@ export default function HomePageDashboard() {
     [openCreateSite],
   );
 
-  const handleResumeMove = useCallback(
-    (localSiteId: string) => {
-      const row = rows.find((candidate) => candidate.localSiteId === localSiteId);
-      if (row) setMoveTarget(row);
-    },
-    [rows],
-  );
+  const handleResumeMove = useCallback((request: MoveResumeRequest) => {
+    setMoveRequest(request);
+  }, []);
 
   const handleResumeExpired = useCallback(
     (email: string | null) => {
@@ -354,10 +358,7 @@ export default function HomePageDashboard() {
   };
 
   const handleMoveToCloud = (row: SiteRow) => {
-    // TODO(E7b wiring): open MoveToCloudDialog with this row once E7b lands.
-    setMoveTarget(row);
-    // Kept deliberately: E7b reads this state to open the dialog.
-    void moveTarget;
+    if (row.localSiteId) setMoveRequest({ localSiteId: row.localSiteId });
   };
 
   const handleExport = (row: SiteRow) => {
@@ -676,6 +677,24 @@ export default function HomePageDashboard() {
         initialState={signInExpired ? 'expired' : undefined}
         initialEmail={signInEmail}
         onSent={rememberLastSignInEmail}
+      />
+
+      <MoveToCloudDialog
+        open={moveSite !== null}
+        onOpenChange={(open) => {
+          if (!open) setMoveRequest(null);
+        }}
+        site={moveSite ? { id: moveSite.localSiteId as string, name: moveSite.name } : null}
+        initial={
+          moveRequest
+            ? { slug: moveRequest.slug, resumeCheckout: moveRequest.resumeCheckout }
+            : undefined
+        }
+        onOpenSite={(siteId) => {
+          setMoveRequest(null);
+          navigate(`/sites/${siteId}/edit`);
+        }}
+        onFixBilling={() => void fixBilling()}
       />
 
       <DeleteSiteDialog

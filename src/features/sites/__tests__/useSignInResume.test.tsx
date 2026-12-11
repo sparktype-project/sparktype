@@ -95,9 +95,45 @@ describe('useSignInResume', () => {
     const handlers = callbacks();
     renderHook(() => useSignInResume({ signedIn: true, ...handlers }));
 
-    expect(handlers.onMoveToCloud).toHaveBeenCalledWith('local-7');
+    expect(handlers.onMoveToCloud).toHaveBeenCalledWith({ localSiteId: 'local-7' });
     expect(handlers.onCreateCloud).not.toHaveBeenCalled();
     expect(peekIntent()).toBeNull();
+  });
+
+  test('a move-to-cloud intent waits for the confirmed session', () => {
+    rememberIntent({ type: 'move-to-cloud', localSiteId: 'local-7', slug: 'garden' });
+
+    const handlers = callbacks();
+    const { rerender } = renderHook(
+      ({ signedIn }) => useSignInResume({ signedIn, ...handlers }),
+      { initialProps: { signedIn: false } },
+    );
+    expect(handlers.onMoveToCloud).not.toHaveBeenCalled();
+    expect(peekIntent()).not.toBeNull();
+
+    rerender({ signedIn: true });
+    expect(handlers.onMoveToCloud).toHaveBeenCalledWith({
+      localSiteId: 'local-7',
+      slug: 'garden',
+    });
+    expect(peekIntent()).toBeNull();
+  });
+
+  test('a checkout return with a move-to-cloud intent resumes the move and confirms payment', () => {
+    rememberIntent({ type: 'move-to-cloud', localSiteId: 'local-7', slug: 'garden' });
+    setUrl('/#/?sparktype_checkout=return');
+
+    const handlers = callbacks();
+    renderHook(() => useSignInResume({ signedIn: false, ...handlers }));
+
+    expect(handlers.onMoveToCloud).toHaveBeenCalledWith({
+      localSiteId: 'local-7',
+      slug: 'garden',
+      resumeCheckout: true,
+    });
+    expect(handlers.onCreateCloud).not.toHaveBeenCalled();
+    expect(peekIntent()).toBeNull();
+    expect(window.location.hash).not.toContain('sparktype_checkout');
   });
 
   test('does nothing without an intent or return marker', () => {

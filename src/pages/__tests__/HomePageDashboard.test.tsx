@@ -190,6 +190,38 @@ vi.mock('@/features/sites/OpenCloudSiteDialog', () => ({
     ) : null,
 }));
 
+vi.mock('@/features/sites/MoveToCloudDialog', () => ({
+  MoveToCloudDialog: ({
+    open,
+    site,
+    initial,
+    onOpenSite,
+    onOpenChange,
+  }: {
+    open: boolean;
+    site: { id: string; name: string } | null;
+    initial?: { slug?: string; resumeCheckout?: boolean };
+    onOpenSite?(siteId: string): void;
+    onOpenChange(open: boolean): void;
+  }) =>
+    open ? (
+      <div
+        data-testid="move-dialog"
+        data-site={site?.id}
+        data-name={site?.name}
+        data-slug={initial?.slug}
+        data-resume={String(Boolean(initial?.resumeCheckout))}
+      >
+        <button type="button" onClick={() => onOpenSite?.('local-1')}>
+          Open moved site
+        </button>
+        <button type="button" onClick={() => onOpenChange(false)}>
+          Close move
+        </button>
+      </div>
+    ) : null,
+}));
+
 vi.mock('@/features/sites/DeleteSiteDialog', () => ({
   DeleteSiteDialog: ({
     open,
@@ -649,6 +681,24 @@ describe('HomePageDashboard', () => {
     const onOpen = h.toastLocalCopyReady.mock.calls[0][0].onOpen as () => void;
     onOpen();
     expect(h.navigate).toHaveBeenCalledWith('/sites/copy-1/edit');
+  });
+
+  test('Move to Sparktype Cloud opens the move dialog for that local site', async () => {
+    const user = userEvent.setup();
+    setRows([localRow()]);
+    renderPage();
+
+    expect(screen.queryByTestId('move-dialog')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /More actions for/ }));
+    await user.click(screen.getByRole('menuitem', { name: 'Move to Sparktype Cloud' }));
+
+    const dialog = screen.getByTestId('move-dialog');
+    expect(dialog).toHaveAttribute('data-site', 'local-1');
+    expect(dialog).toHaveAttribute('data-resume', 'false');
+
+    await user.click(screen.getByRole('button', { name: 'Open moved site' }));
+    expect(h.navigate).toHaveBeenCalledWith('/sites/local-1/edit');
+    expect(screen.queryByTestId('move-dialog')).not.toBeInTheDocument();
   });
 
   test('Settings on a cloud row on this device opens its sync settings', async () => {
