@@ -34,6 +34,7 @@ export type FakeServiceMethod =
   | 'createSite'
   | 'getSite'
   | 'deleteSite'
+  | 'setSiteOnline'
   | 'getBilling'
   | 'startCheckout'
   | 'openPortal'
@@ -145,6 +146,7 @@ export function createFakeServiceClient(): FakeServiceClient {
     createSite: 0,
     getSite: 0,
     deleteSite: 0,
+    setSiteOnline: 0,
     getBilling: 0,
     startCheckout: 0,
     openPortal: 0,
@@ -188,6 +190,8 @@ export function createFakeServiceClient(): FakeServiceClient {
       createdAt: timestamp,
       updatedAt: timestamp,
       url: `https://fake-site-${siteCounter}.sparktype.site`,
+      online: false,
+      onlineAt: null,
     };
     sites.set(site.id, { site, revisions: [] });
     return { ...site };
@@ -305,6 +309,15 @@ export function createFakeServiceClient(): FakeServiceClient {
 
     getSite(id) {
       return invoke('getSite', [id], () => ({ ...findSite(id).site }));
+    },
+
+    setSiteOnline(id, online) {
+      return invoke('setSiteOnline', [id, online], () => {
+        const entry = findSite(id);
+        entry.site.online = online;
+        entry.site.onlineAt = online ? now() : null;
+        return { ...entry.site };
+      });
     },
 
     deleteSite(id) {

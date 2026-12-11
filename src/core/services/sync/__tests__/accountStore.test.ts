@@ -55,6 +55,8 @@ function remoteSite(id: string): RemoteSite {
     slug: 'site',
     currentRevision: 1,
     liveRevision: 1,
+    online: false,
+    onlineAt: null,
     url: 'https://site.sparktype.site',
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',

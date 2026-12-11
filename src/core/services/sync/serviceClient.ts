@@ -29,7 +29,8 @@ export type ServiceErrorCode =
   | 'suspended'
   | 'forbidden'
   | 'slug_taken'
-  | 'slug_invalid';
+  | 'slug_invalid'
+  | 'not_ready';
 
 const ERROR_MESSAGES: Record<ServiceErrorCode, string> = {
   stale: 'The site changed on another device. Syncing again should fix it.',
@@ -46,6 +47,7 @@ const ERROR_MESSAGES: Record<ServiceErrorCode, string> = {
   forbidden: 'You do not have access to do that in Sparktype Services.',
   slug_taken: 'That address is already taken. Try another one.',
   slug_invalid: 'That address cannot be used.',
+  not_ready: 'The site is not ready to go online yet. Try again in a minute.',
 };
 
 export class ServiceError extends Error {
@@ -107,6 +109,10 @@ export interface RemoteSite {
   updatedAt: string;
   /** The site's public URL, custom domain included when one is set. */
   url: string;
+  /** Whether the owner has the site online. New sites start offline. */
+  online: boolean;
+  /** When the site last went online, or `null` while it is offline. */
+  onlineAt: string | null;
 }
 
 export interface PrepareMissing {
@@ -126,6 +132,8 @@ export interface ServiceClient {
   listSites(): Promise<RemoteSite[]>;
   createSite(name: string, slug?: string): Promise<RemoteSite>;
   getSite(id: string): Promise<RemoteSite>;
+  /** Takes a site online or offline. Offline is never refused; online needs a live revision. */
+  setSiteOnline(id: string, online: boolean): Promise<RemoteSite>;
   deleteSite(id: string): Promise<void>;
   getBilling(): Promise<BillingSummary>;
   /** Starts a Stripe checkout. `returnTo` is where the browser comes back to afterwards. */
@@ -209,6 +217,7 @@ export function createServiceClient(options: {
           : new ServiceError('forbidden', status);
       }
       if (status === 409) {
+        if (code === 'not_ready') return new ServiceError('not_ready', status, { message });
         if (code !== 'slug_taken') return new ServiceError('stale', status);
         const suggestion =
           typeof body?.suggestion === 'string' && body.suggestion ? body.suggestion : undefined;
@@ -241,7 +250,7 @@ export function createServiceClient(options: {
 
   async function apiRequest(
     path: string,
-    init: { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown } = {},
+    init: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown } = {},
   ): Promise<unknown> {
     const hasBody = init.body !== undefined;
     let response: Response;
@@ -267,10 +276,19 @@ export function createServiceClient(options: {
 
   function siteFromResponse(body: unknown): RemoteSite {
     const site = requireRecord(requireRecord(body).site);
+    return normaliseSite(site);
+  }
+
+  /** A site as the service sent it, with the online fields defaulted for older responses. */
+  function normaliseSite(site: Record<string, unknown>): RemoteSite {
     if (typeof site.id !== 'string' || typeof site.name !== 'string') {
       throw new ServiceError('invalid');
     }
-    return site as unknown as RemoteSite;
+    return {
+      ...(site as unknown as RemoteSite),
+      online: site.online === true,
+      onlineAt: typeof site.onlineAt === 'string' ? site.onlineAt : null,
+    };
   }
 
   async function downloadBlob(hash: string, url: string): Promise<Uint8Array> {
@@ -308,7 +326,7 @@ export function createServiceClient(options: {
     async listSites() {
       const body = requireRecord(await apiRequest(`${API_PREFIX}/sites`));
       if (!Array.isArray(body.sites)) throw new ServiceError('invalid');
-      return body.sites as RemoteSite[];
+      return body.sites.map((entry) => normaliseSite(requireRecord(entry)));
     },
 
     async createSite(name, slug) {
@@ -321,6 +339,14 @@ export function createServiceClient(options: {
 
     async getSite(id) {
       const body = await apiRequest(`${API_PREFIX}/sites/${encodeURIComponent(id)}`);
+      return siteFromResponse(body);
+    },
+
+    async setSiteOnline(id, online) {
+      const body = await apiRequest(`${API_PREFIX}/sites/${encodeURIComponent(id)}/online`, {
+        method: 'PUT',
+        body: { online },
+      });
       return siteFromResponse(body);
     },
 

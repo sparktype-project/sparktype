@@ -21,6 +21,8 @@ const SITE: RemoteSite = {
   slug: 'my-site',
   currentRevision: 2,
   liveRevision: 2,
+  online: false,
+  onlineAt: null,
   createdAt: '2026-12-01T00:00:00.000Z',
   updatedAt: '2026-12-02T00:00:00.000Z',
   url: 'https://my-site.sparktype.site',
@@ -796,5 +798,55 @@ describe('billing, slug and sign-out calls', () => {
 
     expect(JSON.parse(String(calls[0].init.body))).toEqual({ name: 'My site', slug: 'my-site' });
     expect(JSON.parse(String(calls[1].init.body))).toEqual({ name: 'My site' });
+  });
+});
+
+describe('online and offline calls', () => {
+  test('setSiteOnline puts the flag and returns the site with its online fields', async () => {
+    const { calls } = stubFetch((url, init) => {
+      if (url.endsWith('/v1/sites/site-1/online') && init.method === 'PUT') {
+        return json({ site: { ...SITE, online: true, onlineAt: '2026-12-11T20:00:00.000Z' } });
+      }
+      return new Response(null, { status: 500 });
+    });
+
+    const site = await createServiceClient({ baseUrl: BASE }).setSiteOnline('site-1', true);
+
+    expect(calls[0].init.method).toBe('PUT');
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ online: true });
+    expect(site.online).toBe(true);
+    expect(site.onlineAt).toBe('2026-12-11T20:00:00.000Z');
+  });
+
+  test('a site without online fields reads as offline', async () => {
+    const legacy: Record<string, unknown> = { ...SITE };
+    delete legacy.online;
+    delete legacy.onlineAt;
+    stubFetch(() => json({ sites: [legacy], site: legacy }));
+    const client = createServiceClient({ baseUrl: BASE });
+
+    const [listed] = await client.listSites();
+    const fetched = await client.getSite('site-1');
+
+    expect(listed.online).toBe(false);
+    expect(listed.onlineAt).toBeNull();
+    expect(fetched.online).toBe(false);
+  });
+
+  test('maps not_ready, suspended and missing sites from the online call', async () => {
+    stubFetch(() => json({ error: 'not_ready' }, 409));
+    await expect(createServiceClient({ baseUrl: BASE }).setSiteOnline('site-1', true)).rejects.toMatchObject({
+      code: 'not_ready',
+    });
+
+    stubFetch(() => json({ error: 'site_suspended' }, 403));
+    await expect(createServiceClient({ baseUrl: BASE }).setSiteOnline('site-1', true)).rejects.toMatchObject({
+      code: 'suspended',
+    });
+
+    stubFetch(() => json({ error: 'not_found' }, 404));
+    await expect(createServiceClient({ baseUrl: BASE }).setSiteOnline('site-1', false)).rejects.toMatchObject({
+      code: 'not_found',
+    });
   });
 });

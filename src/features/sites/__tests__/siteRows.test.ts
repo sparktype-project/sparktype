@@ -27,6 +27,8 @@ const remoteSite = (over: Partial<RemoteSite> = {}): RemoteSite => ({
   slug: 'harbour-cafe',
   currentRevision: 3,
   liveRevision: 3,
+  online: false,
+  onlineAt: null,
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-12-11T10:00:00.000Z',
   url: 'https://harbour-cafe.sparktype.site',
@@ -272,6 +274,8 @@ describe('cloud status', () => {
         remoteSites: [
           remoteSite({
             liveRevision: 1,
+            online: false,
+            onlineAt: null,
             updatedAt: new Date(NOW.getTime() - 89_000).toISOString(),
           }),
         ],
@@ -284,6 +288,8 @@ describe('cloud status', () => {
         remoteSites: [
           remoteSite({
             liveRevision: 1,
+            online: false,
+            onlineAt: null,
             updatedAt: new Date(NOW.getTime() - 90_000).toISOString(),
           }),
         ],
@@ -296,6 +302,8 @@ describe('cloud status', () => {
         remoteSites: [
           remoteSite({
             liveRevision: 2,
+            online: false,
+            onlineAt: null,
             updatedAt: new Date(NOW.getTime() - 5_000).toISOString(),
           }),
         ],
@@ -308,6 +316,8 @@ describe('cloud status', () => {
         remoteSites: [
           remoteSite({
             liveRevision: 1,
+            online: false,
+            onlineAt: null,
             updatedAt: new Date(NOW.getTime() - 91_000).toISOString(),
           }),
         ],

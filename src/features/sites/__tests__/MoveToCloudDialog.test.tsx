@@ -229,6 +229,8 @@ describe('MoveToCloudDialog', () => {
         slug: `site-${index}`,
         currentRevision: 1,
         liveRevision: 1,
+        online: false,
+        onlineAt: null,
         createdAt: '2026-12-01T10:00:00Z',
         updatedAt: '2026-12-01T10:00:00Z',
         url: `https://site-${index}.sparktype.site`,
