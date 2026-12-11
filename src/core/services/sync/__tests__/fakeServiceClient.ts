@@ -15,7 +15,14 @@
  * Ids and timestamps are deterministic so runs do not depend on the clock.
  */
 import { ServiceError } from '../serviceClient';
-import type { PrepareMissing, RemoteSite, ServiceClient, Trees } from '../serviceClient';
+import type {
+  BillingSummary,
+  PrepareMissing,
+  RemoteSite,
+  ServiceClient,
+  SlugCheck,
+  Trees,
+} from '../serviceClient';
 import type { TreeIndex } from '../types';
 
 /** Mirrors the service's 5000-file push limit. */
@@ -27,11 +34,31 @@ export type FakeServiceMethod =
   | 'createSite'
   | 'getSite'
   | 'deleteSite'
+  | 'getBilling'
+  | 'startCheckout'
+  | 'openPortal'
+  | 'checkSlug'
+  | 'signOut'
   | 'prepare'
   | 'uploadBlob'
   | 'commit'
   | 'getManifest'
   | 'downloadBlobs';
+
+/** The billing view a fake answers when a test has not set its own. */
+export function defaultBillingSummary(): BillingSummary {
+  return {
+    enforced: false,
+    state: 'none',
+    via: 'none',
+    plan: 'cloud',
+    limits: { maxSites: 10, maxStorageBytes: 5 * 1024 ** 3, maxCustomDomains: 3 },
+    graceUntil: null,
+    currentPeriodEnd: null,
+    canceledAt: null,
+    usage: { storageBytes: 0, siteCount: 0 },
+  };
+}
 
 export interface FakeRevision {
   number: number;
@@ -49,6 +76,22 @@ export interface FakeServiceClient extends ServiceClient {
   uploadedHashes: string[];
   failures: Partial<Record<FakeServiceMethod, (...args: unknown[]) => void | Promise<void>>>;
   sites: Map<string, FakeSite>;
+  /** The summary `getBilling` answers with; replace it to drive billing tests. */
+  billing: BillingSummary;
+  checkoutUrl: string;
+  portalUrl: string;
+  /** The `returnTo` from the most recent `startCheckout`, or null. */
+  readonly lastCheckoutReturnTo: string | null;
+  /** Seeded answers for `checkSlug`, consulted before `slugCallback`. */
+  readonly slugAvailability: Map<string, SlugCheck>;
+  /** Answers `checkSlug` for slugs missing from `slugAvailability`, when set. */
+  slugCallback: ((slug: string) => SlugCheck | Promise<SlugCheck>) | null;
+  /** Every slug passed to `checkSlug`, in order. */
+  readonly slugChecks: string[];
+  /** Every argument set passed to `createSite`, in order. */
+  readonly siteCreations: Array<{ name: string; slug?: string }>;
+  /** Whether `signOut` has been called. */
+  readonly signedOut: boolean;
   /** Creates a remote site with no revisions and returns it. */
   addSite(name: string): RemoteSite;
   /** Stores blob bytes as if they had been uploaded. */
@@ -102,6 +145,11 @@ export function createFakeServiceClient(): FakeServiceClient {
     createSite: 0,
     getSite: 0,
     deleteSite: 0,
+    getBilling: 0,
+    startCheckout: 0,
+    openPortal: 0,
+    checkSlug: 0,
+    signOut: 0,
     prepare: 0,
     uploadBlob: 0,
     commit: 0,
@@ -110,6 +158,16 @@ export function createFakeServiceClient(): FakeServiceClient {
   };
   const uploadedHashes: string[] = [];
   const failures: FakeServiceClient['failures'] = {};
+  const slugAvailability = new Map<string, SlugCheck>();
+  const slugChecks: string[] = [];
+  const siteCreations: Array<{ name: string; slug?: string }> = [];
+
+  let billing = defaultBillingSummary();
+  let checkoutUrl = 'https://checkout.fake.invalid/session';
+  let portalUrl = 'https://portal.fake.invalid/session';
+  let lastCheckoutReturnTo: string | null = null;
+  let slugCallback: FakeServiceClient['slugCallback'] = null;
+  let signedOut = false;
 
   let siteCounter = 0;
   let clock = 0;
@@ -173,6 +231,39 @@ export function createFakeServiceClient(): FakeServiceClient {
     calls,
     uploadedHashes,
     failures,
+    get billing() {
+      return billing;
+    },
+    set billing(next: BillingSummary) {
+      billing = next;
+    },
+    get checkoutUrl() {
+      return checkoutUrl;
+    },
+    set checkoutUrl(next: string) {
+      checkoutUrl = next;
+    },
+    get portalUrl() {
+      return portalUrl;
+    },
+    set portalUrl(next: string) {
+      portalUrl = next;
+    },
+    get lastCheckoutReturnTo() {
+      return lastCheckoutReturnTo;
+    },
+    slugAvailability,
+    get slugCallback() {
+      return slugCallback;
+    },
+    set slugCallback(next: FakeServiceClient['slugCallback']) {
+      slugCallback = next;
+    },
+    slugChecks,
+    siteCreations,
+    get signedOut() {
+      return signedOut;
+    },
     addSite,
     putBlob(hash, bytes) {
       blobs.set(hash, new Uint8Array(bytes));
@@ -202,8 +293,11 @@ export function createFakeServiceClient(): FakeServiceClient {
       return invoke('listSites', [], () => [...sites.values()].map((entry) => ({ ...entry.site })));
     },
 
-    createSite(name) {
-      return invoke('createSite', [name], () => addSite(name));
+    createSite(name, slug) {
+      return invoke('createSite', [name, slug], () => {
+        siteCreations.push(slug === undefined ? { name } : { name, slug });
+        return addSite(name);
+      });
     },
 
     getSite(id) {
@@ -214,6 +308,40 @@ export function createFakeServiceClient(): FakeServiceClient {
       return invoke('deleteSite', [id], () => {
         findSite(id);
         sites.delete(id);
+      });
+    },
+
+    getBilling() {
+      return invoke('getBilling', [], () => {
+        const summary = billing;
+        return { ...summary, limits: { ...summary.limits }, usage: { ...summary.usage } };
+      });
+    },
+
+    startCheckout(options) {
+      return invoke('startCheckout', [options], () => {
+        lastCheckoutReturnTo = options?.returnTo ?? null;
+        return { url: checkoutUrl };
+      });
+    },
+
+    openPortal() {
+      return invoke('openPortal', [], () => ({ url: portalUrl }));
+    },
+
+    async checkSlug(slug) {
+      return invoke('checkSlug', [slug], async () => {
+        slugChecks.push(slug);
+        const seeded = slugAvailability.get(slug);
+        if (seeded) return { ...seeded };
+        if (slugCallback) return slugCallback(slug);
+        return { available: true };
+      });
+    },
+
+    signOut() {
+      return invoke('signOut', [], () => {
+        signedOut = true;
       });
     },
 

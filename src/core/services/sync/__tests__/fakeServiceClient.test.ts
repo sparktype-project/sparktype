@@ -1,0 +1,103 @@
+import { describe, expect, test } from 'vitest';
+import { ServiceError } from '../serviceClient';
+import { createFakeServiceClient } from './fakeServiceClient';
+
+describe('fakeServiceClient billing, slug and sign-out', () => {
+  test('getBilling returns a copy of the configurable summary and counts the call', async () => {
+    const fake = createFakeServiceClient();
+    fake.billing = {
+      ...fake.billing,
+      enforced: true,
+      state: 'active',
+      via: 'subscription',
+      usage: { storageBytes: 42, siteCount: 1 },
+    };
+
+    const summary = await fake.getBilling();
+    summary.limits.maxSites = 999;
+    summary.usage.siteCount = 99;
+
+    expect(fake.calls.getBilling).toBe(1);
+    expect(summary.state).toBe('active');
+    expect(fake.billing.limits.maxSites).not.toBe(999);
+    expect(fake.billing.usage.siteCount).toBe(1);
+  });
+
+  test('startCheckout and openPortal return their configured URLs and record the call', async () => {
+    const fake = createFakeServiceClient();
+    fake.checkoutUrl = 'https://checkout.test/session';
+    fake.portalUrl = 'https://portal.test/session';
+
+    await expect(fake.startCheckout({ returnTo: 'https://editor.test/#/sites' })).resolves.toEqual({
+      url: 'https://checkout.test/session',
+    });
+    await expect(fake.openPortal()).resolves.toEqual({ url: 'https://portal.test/session' });
+
+    expect(fake.calls.startCheckout).toBe(1);
+    expect(fake.calls.openPortal).toBe(1);
+    expect(fake.lastCheckoutReturnTo).toBe('https://editor.test/#/sites');
+  });
+
+  test('checkSlug reads the seeded map, then falls back to the callback, then to available', async () => {
+    const fake = createFakeServiceClient();
+    fake.slugAvailability.set('taken-slug', {
+      available: false,
+      reason: 'taken',
+      suggestion: 'taken-slug-2',
+    });
+
+    await expect(fake.checkSlug('taken-slug')).resolves.toEqual({
+      available: false,
+      reason: 'taken',
+      suggestion: 'taken-slug-2',
+    });
+    await expect(fake.checkSlug('unknown-slug')).resolves.toEqual({ available: true });
+
+    fake.slugCallback = (slug) => ({ available: false, reason: slug === 'short' ? 'too_short' : 'reserved' });
+    await expect(fake.checkSlug('short')).resolves.toEqual({ available: false, reason: 'too_short' });
+
+    expect(fake.slugChecks).toEqual(['taken-slug', 'unknown-slug', 'short']);
+    expect(fake.calls.checkSlug).toBe(3);
+  });
+
+  test('signOut records the call and marks the fake as signed out', async () => {
+    const fake = createFakeServiceClient();
+
+    await expect(fake.signOut()).resolves.toBeUndefined();
+
+    expect(fake.calls.signOut).toBe(1);
+    expect(fake.signedOut).toBe(true);
+  });
+
+  test('createSite records the optional slug and still creates the site', async () => {
+    const fake = createFakeServiceClient();
+
+    const created = await fake.createSite('My site', 'my-site');
+
+    expect(created.name).toBe('My site');
+    expect(fake.siteCreations).toEqual([{ name: 'My site', slug: 'my-site' }]);
+    expect(fake.calls.createSite).toBe(1);
+    await expect(fake.getSite(created.id)).resolves.toMatchObject({ name: 'My site' });
+  });
+
+  test('an injected failure per new method runs after the call is counted', async () => {
+    const fake = createFakeServiceClient();
+    fake.failures.getBilling = () => {
+      throw new ServiceError('unauthorized', 401);
+    };
+    fake.failures.checkSlug = () => {
+      throw new ServiceError('offline');
+    };
+    fake.failures.startCheckout = () => {
+      throw new ServiceError('payment_required', 402);
+    };
+
+    await expect(fake.getBilling()).rejects.toMatchObject({ code: 'unauthorized' });
+    await expect(fake.checkSlug('my-site')).rejects.toMatchObject({ code: 'offline' });
+    await expect(fake.startCheckout()).rejects.toMatchObject({ code: 'payment_required' });
+
+    expect(fake.calls.getBilling).toBe(1);
+    expect(fake.calls.checkSlug).toBe(1);
+    expect(fake.calls.startCheckout).toBe(1);
+  });
+});
