@@ -6,6 +6,9 @@ const { storeState } = vi.hoisted(() => ({ storeState: {} as Record<string, unkn
 vi.mock('@/core/state/useAppStore', () => ({
   useAppStore: (selector: (state: Record<string, unknown>) => unknown) => selector(storeState),
 }));
+vi.mock('@/features/sites/useSiteOnlineState', () => ({
+  useSiteOnlineState: () => ({ kind: 'cloud', online: false, suspended: false, siteUrl: null, goingOnline: false }),
+}));
 vi.mock('@/features/shell/AppHeaderContent', () => ({ default: () => <div>app header</div> }));
 
 import SiteLayout from '../SiteLayout';
