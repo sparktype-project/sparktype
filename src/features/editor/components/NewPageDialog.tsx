@@ -67,6 +67,9 @@ export default function NewPageDialog({ siteId, children, onComplete, open, onOp
       title: title.trim(),
       layout: DEFAULT_PAGE_LAYOUT_PATH,
       date: new Date().toISOString().split('T')[0],
+      // New content starts as a draft; the first page of a new site is made the published
+      // homepage by the content store so the site is never stuck.
+      published: false,
     };
 
     const initialContent = `---\n${yaml.dump(frontmatter)}---\n\nStart writing your content here.\n`;

@@ -12,6 +12,8 @@ const localActions: SiteRowActions = {
   moveToCloud: true,
   export: true,
   delete: true,
+  takeOnline: false,
+  takeOffline: false,
 };
 
 const cloudActions: SiteRowActions = {
@@ -22,6 +24,8 @@ const cloudActions: SiteRowActions = {
   moveToCloud: false,
   export: false,
   delete: false,
+  takeOnline: false,
+  takeOffline: true,
 };
 
 function localRow(over: Partial<SiteRow> = {}): SiteRow {
@@ -48,7 +52,7 @@ function cloudRow(over: Partial<SiteRow> = {}): SiteRow {
       label: 'harbour-cafe.sparktype.site',
       href: 'https://harbour-cafe.sparktype.site',
     },
-    status: { label: 'Live', tone: 'live' },
+    status: { label: 'Online', tone: 'live' },
     updatedText: 'Published 2 hours ago',
     actions: cloudActions,
     ...over,
@@ -63,7 +67,7 @@ function remoteOnlyRow(over: Partial<SiteRow> = {}): SiteRow {
     name: 'Away site',
     address: { label: 'away-site.sparktype.site', href: 'https://away-site.sparktype.site' },
     subline: 'Not on this device yet',
-    status: { label: 'Live', tone: 'live' },
+    status: { label: 'Online', tone: 'live' },
     updatedText: 'Published last week',
     actions: { ...cloudActions, settings: false, downloadLocalCopy: false },
     ...over,
@@ -76,6 +80,9 @@ function renderRow(row: SiteRow, overrides: Partial<Parameters<typeof SiteRowIte
     onOpenRemote: vi.fn(),
     onVisit: vi.fn(),
     onSettings: vi.fn(),
+    onTakeOnline: vi.fn(),
+    onTakeOffline: vi.fn(),
+    onFixBilling: vi.fn(),
     onDownloadLocalCopy: vi.fn(),
     onMoveToCloud: vi.fn(),
     onExport: vi.fn(),
@@ -122,27 +129,23 @@ describe('SiteRowItem', () => {
     expect(link).toHaveAttribute('href', 'https://harbour-cafe.sparktype.site');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(screen.getByText('Live')).toBeInTheDocument();
+    expect(screen.getByText('Online')).toBeInTheDocument();
     expect(screen.getByText('Published 2 hours ago')).toBeInTheDocument();
   });
 
   const statusCases: Array<[string, NonNullable<SiteRow['status']>, string | undefined]> = [
     [
-      'Publishing',
-      { label: 'Publishing', tone: 'progress', note: 'This can take a minute' },
+      'Going online',
+      { label: 'Going online', tone: 'progress', note: 'This can take a minute' },
       'This can take a minute',
-    ],
-    [
-      "Couldn't publish",
-      { label: "Couldn't publish", tone: 'error', note: 'Open the site to see why' },
-      'Open the site to see why',
     ],
     [
       'Suspended',
       { label: 'Suspended', tone: 'error', note: 'Offline. Read only.' },
       'Offline. Read only.',
     ],
-    ['Not published yet', { label: 'Not published yet', tone: 'neutral' }, undefined],
+    ['Offline', { label: 'Offline', tone: 'offline' }, undefined],
+    ['Online', { label: 'Online', tone: 'live' }, undefined],
   ];
 
   test.each(statusCases)('renders the %s status with its word and note', (label, status, note) => {
@@ -150,6 +153,59 @@ describe('SiteRowItem', () => {
 
     expect(screen.getByText(label)).toBeInTheDocument();
     if (note) expect(screen.getByText(note)).toBeInTheDocument();
+  });
+
+  test('an Offline row offers a take-online link under the status', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderRow(
+      cloudRow({
+        status: { label: 'Offline', tone: 'offline' },
+        actions: { ...cloudActions, takeOnline: true, takeOffline: false },
+      }),
+    );
+
+    const link = screen.getByRole('button', { name: 'Take site online' });
+    expect(link).toHaveClass('text-emerald-700');
+    await user.click(link);
+    expect(callbacks.onTakeOnline).toHaveBeenCalledWith(expect.objectContaining({ kind: 'cloud' }));
+  });
+
+  test('an Online row has no take-online link', () => {
+    renderRow(cloudRow());
+    expect(screen.queryByRole('button', { name: 'Take site online' })).not.toBeInTheDocument();
+  });
+
+  test('a Suspended row offers Fix billing under the status', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderRow(
+      cloudRow({ status: { label: 'Suspended', tone: 'error', note: 'Offline. Read only.' } }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Fix billing' }));
+    expect(callbacks.onFixBilling).toHaveBeenCalledTimes(1);
+  });
+
+  test('the row menu offers Take site online for an offline row', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderRow(
+      cloudRow({
+        status: { label: 'Offline', tone: 'offline' },
+        actions: { ...cloudActions, takeOnline: true, takeOffline: false },
+      }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'More actions for Harbour Cafe' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Take site online' }));
+    expect(callbacks.onTakeOnline).toHaveBeenCalledTimes(1);
+  });
+
+  test('the row menu offers Take site offline for an online row', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderRow(cloudRow());
+
+    await user.click(screen.getByRole('button', { name: 'More actions for Harbour Cafe' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Take site offline' }));
+    expect(callbacks.onTakeOffline).toHaveBeenCalledTimes(1);
   });
 
   const syncCases: Array<[string, NonNullable<SiteRow['sync']>['tone'], string]> = [

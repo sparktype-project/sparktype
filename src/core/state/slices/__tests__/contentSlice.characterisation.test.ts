@@ -134,7 +134,7 @@ describe('contentSlice characterisation', () => {
       expect(state.contentFiles?.[0]).toMatchObject({
         path: 'content/home.md',
         slug: 'home',
-        frontmatter: { homepage: true },
+        frontmatter: { homepage: true, published: true },
       });
       expect(state.manifest.structure).toEqual([
         expect.objectContaining({ path: 'content/home.md', slug: 'home', navOrder: 0 }),
@@ -146,6 +146,22 @@ describe('contentSlice characterisation', () => {
       ]);
       const persistedContent = await localSiteFs.getSiteContentFiles(site.siteId);
       expect(persistedContent.map((file) => file.path)).toEqual(['content/home.md']);
+    });
+
+    test('keeps a later page that was created as a draft', async () => {
+      const store = createTestAppStore();
+      const site = createSiteFixture('basicSite', { siteId: 'char-draft-page' });
+      await store.getState().addSite(site);
+
+      await store.getState().addOrUpdateContentFile(
+        site.siteId,
+        'content/about.md',
+        stringifyToMarkdown({ title: 'About', layout: 'page', published: false }, 'About body')
+      );
+
+      const state = store.getState().getSiteById(site.siteId)!;
+      expect(state.contentFiles?.find((file) => file.path === 'content/about.md')?.frontmatter.published)
+        .toBe(false);
     });
 
     test('appends a new page to the navigation structure and stores the file', async () => {

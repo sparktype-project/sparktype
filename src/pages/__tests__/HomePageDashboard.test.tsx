@@ -267,6 +267,8 @@ function localRow(over: Partial<SiteRow> = {}): SiteRow {
       moveToCloud: true,
       export: true,
       delete: true,
+      takeOnline: false,
+      takeOffline: false,
     },
     ...over,
   };
@@ -280,7 +282,7 @@ function cloudRow(over: Partial<SiteRow> = {}): SiteRow {
     remoteSiteId: 'remote-1',
     name: 'Harbour Cafe',
     address: { label: 'harbour-cafe.sparktype.site', href: 'https://harbour-cafe.sparktype.site' },
-    status: { label: 'Live', tone: 'live' },
+    status: { label: 'Online', tone: 'live' },
     updatedText: 'Published 2 hours ago',
     actions: {
       open: true,
@@ -290,6 +292,8 @@ function cloudRow(over: Partial<SiteRow> = {}): SiteRow {
       moveToCloud: false,
       export: false,
       delete: false,
+      takeOnline: false,
+      takeOffline: true,
     },
     ...over,
   };
@@ -303,7 +307,7 @@ function remoteOnlyRow(over: Partial<SiteRow> = {}): SiteRow {
     name: 'Away site',
     address: { label: 'away-site.sparktype.site', href: 'https://away-site.sparktype.site' },
     subline: 'Not on this device yet',
-    status: { label: 'Live', tone: 'live' },
+    status: { label: 'Online', tone: 'live' },
     updatedText: 'Published last week',
     actions: {
       open: true,
@@ -313,6 +317,8 @@ function remoteOnlyRow(over: Partial<SiteRow> = {}): SiteRow {
       moveToCloud: false,
       export: false,
       delete: false,
+      takeOnline: false,
+      takeOffline: true,
     },
     ...over,
   };
@@ -734,6 +740,36 @@ describe('HomePageDashboard', () => {
     await user.click(screen.getByRole('button', { name: 'More actions for Harbour Cafe' }));
     await user.click(screen.getByRole('menuitem', { name: 'Settings' }));
     expect(h.navigate).toHaveBeenCalledWith('/sites/local-1/settings/sync');
+  });
+
+  test('Take site online on an offline row opens the take-online flow', async () => {
+    const user = userEvent.setup();
+    setRows([
+      cloudRow({
+        status: { label: 'Offline', tone: 'offline' },
+        online: false,
+        actions: {
+          ...cloudRow().actions,
+          takeOnline: true,
+          takeOffline: false,
+        },
+      }),
+    ]);
+    renderPage();
+
+    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    expect(h.navigate).toHaveBeenCalledWith('/sites/local-1/publish/site');
+  });
+
+  test('Take site offline on an online row opens the confirmation', async () => {
+    const user = userEvent.setup();
+    setRows([cloudRow()]);
+    renderPage();
+
+    await user.click(screen.getByRole('button', { name: 'More actions for Harbour Cafe' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Take site offline' }));
+
+    expect(await screen.findByText('Take your site offline?')).toBeInTheDocument();
   });
 
   test('Delete asks for confirmation, then deletes the local site', async () => {

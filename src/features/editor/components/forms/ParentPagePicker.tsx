@@ -18,10 +18,12 @@ const TOP = '__top__';
 interface ParentPagePickerProps {
   siteId: string;
   filePath: string;
+  /** When set, a move is refused with this message (held edits would otherwise be published). */
+  blockedReason?: string;
 }
 
 /** Moves a page under another page, or to the top level, asking first because its address changes. */
-export default function ParentPagePicker({ siteId, filePath }: ParentPagePickerProps) {
+export default function ParentPagePicker({ siteId, filePath, blockedReason }: ParentPagePickerProps) {
   const site = useAppStore(useCallback((state: AppStore) => state.getSiteById(siteId), [siteId]));
   const repositionNode = useAppStore((state: AppStore) => state.repositionNode);
   const navigate = useNavigate();
@@ -65,6 +67,10 @@ export default function ParentPagePicker({ siteId, filePath }: ParentPagePickerP
 
   const handleChange = (value: string) => {
     if (value === current) return;
+    if (blockedReason) {
+      toast.info(blockedReason);
+      return;
+    }
     const parentPath = value === TOP ? null : value;
     const plan = planMove({ structure: site.manifest.structure, activePath: filePath, parentPath, existingPaths: filePaths, site });
     if (!plan) return;

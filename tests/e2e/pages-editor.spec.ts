@@ -19,7 +19,7 @@ test('Pages screen, single-column editor, parent picker and the Menus eye', asyn
 
   // The first page of a site is its homepage (and cannot be a parent).
   await newPage(page, 'Welcome', 'Create a page');
-  await page.getByRole('link', { name: 'Pages' }).click();
+  await page.getByRole('link', { name: 'Back to pages' }).click();
   await expect(page).toHaveURL(/#\/sites\/.+\/pages$/);
 
   await newPage(page, 'About us', 'New page');
@@ -32,7 +32,7 @@ test('Pages screen, single-column editor, parent picker and the Menus eye', asyn
   await expect(page.getByRole('textbox', { name: 'Address' })).toHaveValue('about-us');
 
   // Back to Pages: the table lists the page.
-  await page.getByRole('link', { name: 'Pages' }).click();
+  await page.getByRole('link', { name: 'Back to pages' }).click();
   await expect(page).toHaveURL(/#\/sites\/.+\/pages$/);
   await expect(page.getByRole('link', { name: 'About us' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Site' })).toBeVisible();
@@ -47,7 +47,7 @@ test('Pages screen, single-column editor, parent picker and the Menus eye', asyn
   // The editor follows the page to its new address and stays usable.
   await expect(page).toHaveURL(/#\/sites\/.+\/edit\/content\/about-us\/careers$/);
   await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('Careers');
-  await page.getByRole('link', { name: 'Pages' }).click();
+  await page.getByRole('link', { name: 'Back to pages' }).click();
   await expect(page.getByRole('row', { name: /Careers/ })).toContainText('/about-us/careers');
 
   // Menus lists both and the eye hides one.

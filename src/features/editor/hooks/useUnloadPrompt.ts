@@ -1,24 +1,16 @@
 // src/features/editor/hooks/useUnloadPrompt.ts
 
-
 import { useEffect } from 'react';
 
 /**
- * A hook that shows confirmation dialogs when the user attempts to navigate
- * away from the page with unsaved changes.
+ * Asks the browser to confirm closing or reloading the tab when there is something to lose.
  *
- * Handles both:
- * - Browser navigation (page refresh, close tab, external navigation)
- * - In-app navigation (clicking links within the app)
- *
- * Note: This implementation works with HashRouter. For data routers (createBrowserRouter),
- * consider using useBlocker from react-router-dom instead.
+ * In-app navigation is not this hook's job: the HashRouter has no `useBlocker`, so the editor's
+ * own leave guard (`useLeaveGuard`) intercepts a route change and shows the editor's dialog.
  *
  * @param {boolean} shouldPrompt - A flag that determines whether the prompt should be shown.
  */
 export function useUnloadPrompt(shouldPrompt: boolean) {
-
-  // Handle browser navigation (refresh, close, external navigation)
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
       if (shouldPrompt) {
@@ -31,33 +23,8 @@ export function useUnloadPrompt(shouldPrompt: boolean) {
 
     window.addEventListener('beforeunload', handleBeforeUnload);
 
-    // Cleanup the event listener when the component unmounts
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
-    };
-  }, [shouldPrompt]);
-
-  // Handle hash change events for HashRouter navigation
-  // This captures clicks on Links and programmatic navigation
-  useEffect(() => {
-    const handleHashChange = (event: HashChangeEvent) => {
-      if (shouldPrompt) {
-        const userConfirmed = window.confirm(
-          'You have unsaved changes. Are you sure you want to leave? Your changes will be lost.'
-        );
-
-        if (!userConfirmed) {
-          // Prevent navigation by restoring the old hash
-          event.preventDefault();
-          window.history.pushState(null, '', event.oldURL);
-        }
-      }
-    };
-
-    window.addEventListener('hashchange', handleHashChange);
-
-    return () => {
-      window.removeEventListener('hashchange', handleHashChange);
     };
   }, [shouldPrompt]);
 }

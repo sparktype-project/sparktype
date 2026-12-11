@@ -30,9 +30,9 @@ test('moving and renaming a page keep its old addresses working', async ({ page 
   await createUnprotectedSite(page, uniqueName('Keep'));
 
   await newPage(page, 'Welcome', 'Create a page');
-  await page.getByRole('link', { name: 'Pages' }).click();
+  await page.getByRole('link', { name: 'Back to pages' }).click();
   await newPage(page, 'About us', 'New page');
-  await page.getByRole('link', { name: 'Pages' }).click();
+  await page.getByRole('link', { name: 'Back to pages' }).click();
   await newPage(page, 'Careers', 'New page');
 
   // Move it under About us: the box is ticked, so /careers is kept.
