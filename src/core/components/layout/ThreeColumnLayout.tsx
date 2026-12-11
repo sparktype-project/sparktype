@@ -1,37 +1,20 @@
 
 
 import type { ReactNode } from 'react';
-import { useEffect } from 'react';
 import { useUIStore } from '@/core/state/uiStore';
 import { cn } from '@/core/libraries/utils';
-import EditorHeaderContent from '@/core/components/header-content/EditorHeaderContent';
-import { useHeaderContext } from '@/core/contexts/HeaderContext.shared';
 
 interface ThreeColumnLayoutProps {
   leftSidebar: ReactNode;
   rightSidebar: ReactNode;
   children: ReactNode;
-  headerActions?: ReactNode;
-  /** The page state shown on the left of the editor header. */
-  headerStatus?: ReactNode;
 }
 
-export default function ThreeColumnLayout({ leftSidebar, rightSidebar, children, headerActions, headerStatus }: ThreeColumnLayoutProps) {
+export default function ThreeColumnLayout({ leftSidebar, rightSidebar, children }: ThreeColumnLayoutProps) {
   const isLeftOpen = useUIStore((state) => state.sidebar.isLeftOpen);
   const isRightOpen = useUIStore((state) => state.sidebar.isRightOpen);
   const toggleLeftSidebar = useUIStore((state) => state.sidebar.toggleLeftSidebar);
   const toggleRightSidebar = useUIStore((state) => state.sidebar.toggleRightSidebar);
-  const { setHeaderContent } = useHeaderContext();
-
-  // Set the header content when this layout mounts
-  useEffect(() => {
-    setHeaderContent(<EditorHeaderContent actions={headerActions} status={headerStatus} />);
-
-    // Clean up when unmounting
-    return () => {
-      setHeaderContent(null);
-    };
-  }, [headerActions, headerStatus, setHeaderContent]);
 
   return (
     <div className="h-full w-full flex flex-col">
