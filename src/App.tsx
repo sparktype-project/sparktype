@@ -12,6 +12,7 @@ import BackupReminderToast from './features/backup/BackupReminderToast';
 import Loader from './core/components/ui/Loader';
 import { Button } from './core/components/ui/button';
 import { getSyncEngine } from './features/sync/engineInstance';
+import { startAccountSync } from './core/services/sync/accountStore';
 // --- Code-Splitting Page Imports using React.lazy ---
 // This is a best practice to keep the initial bundle size small.
 // Each page component is only loaded when its route is visited.
@@ -62,20 +63,32 @@ export default function App() {
 
   // Start Sparktype Services sync once the store is ready. The engine degrades to offline
   // states when IndexedDB or the network is unavailable, and a failure here must never break
-  // app start or unmount.
+  // app start or unmount. The account refresh runs beside it so cloud screens can read sign-in
+  // and billing state without each asking the service.
   useEffect(() => {
     if (!isInitialized) return;
 
-    let stop: (() => void) | null = null;
+    let stopSync: (() => void) | null = null;
+    let stopAccount: (() => void) | null = null;
     try {
-      stop = getSyncEngine().start();
+      stopSync = getSyncEngine().start();
     } catch {
-      stop = null;
+      stopSync = null;
+    }
+    try {
+      stopAccount = startAccountSync();
+    } catch {
+      stopAccount = null;
     }
 
     return () => {
       try {
-        stop?.();
+        stopSync?.();
+      } catch {
+        // Stopping is best effort.
+      }
+      try {
+        stopAccount?.();
       } catch {
         // Stopping is best effort.
       }
