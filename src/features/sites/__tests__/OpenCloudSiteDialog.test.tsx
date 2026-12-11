@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ServiceError } from '@/core/services/sync/serviceClient';
 import { LocalSiteExistsError } from '@/core/services/sync/syncEngine';
 import { OpenCloudSiteDialog } from '../OpenCloudSiteDialog';
@@ -59,6 +59,11 @@ function renderDialog(onOpenChange = vi.fn(), onOpened = vi.fn()) {
 describe('OpenCloudSiteDialog', () => {
   beforeEach(() => {
     openRemoteMock.mockReset();
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   test('starts the download and shows a real progress bar with file counts', async () => {
@@ -174,5 +179,21 @@ describe('OpenCloudSiteDialog', () => {
     );
 
     expect(openRemoteMock).not.toHaveBeenCalled();
+  });
+
+  test('remembers the email a link was sent to', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 200 })));
+    openRemoteMock.mockRejectedValue(new ServiceError('unauthorized'));
+    renderDialog();
+
+    expect(await screen.findByText('Sign in to open this site')).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+    await user.click(screen.getByRole('button', { name: 'Email me a link' }));
+
+    expect(await screen.findByText('Check your email')).toBeInTheDocument();
+    expect(localStorage.getItem('sparktype:last-signin-email')).toBe('alex@example.com');
   });
 });

@@ -1,12 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ServiceError } from '@/core/services/sync/serviceClient';
 import type { BillingSummary } from '@/core/services/sync/serviceClient';
 import { initialAccountState, useAccountStore } from '@/core/services/sync/accountStore';
 import { defaultBillingSummary } from '@/core/services/sync/__tests__/fakeServiceClient';
-import { SIGN_IN_INTENT_STORAGE_KEY } from '@/features/sync/signInIntent';
+import { rememberIntent, SIGN_IN_INTENT_STORAGE_KEY } from '@/features/sync/signInIntent';
 import { MoveToCloudDialog } from '../MoveToCloudDialog';
 
 const {
@@ -74,6 +74,15 @@ function storedIntent() {
   return raw ? JSON.parse(raw).intent : null;
 }
 
+function spyAccountStore() {
+  return {
+    refresh: vi.spyOn(useAccountStore.getState(), 'refresh').mockResolvedValue(undefined),
+    refreshRemoteSites: vi
+      .spyOn(useAccountStore.getState(), 'refreshRemoteSites')
+      .mockResolvedValue(undefined),
+  };
+}
+
 async function moveWithMockedProgress(
   progress: Array<{ done: number; total: number }> = [],
 ): Promise<{
@@ -110,6 +119,11 @@ async function moveWithMockedProgress(
 }
 
 describe('MoveToCloudDialog', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     checkSlugMock.mockReset();
     startCheckoutMock.mockReset();
@@ -511,5 +525,201 @@ describe('MoveToCloudDialog', () => {
   test('renders nothing without a site', () => {
     const { container } = renderDialog({ site: null });
     expect(container).toBeEmptyDOMElement();
+  });
+
+  test('closing the sign-in dialog without a link leaves no intent behind', async () => {
+    useAccountStore.setState({
+      ...initialAccountState,
+      status: 'signed-out',
+      billing: null,
+      remoteSites: null,
+    });
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.click(screen.getByRole('button', { name: 'Move to Sparktype Cloud' }));
+
+    expect(
+      await screen.findByText('Sign in to move your site to Sparktype Cloud'),
+    ).toBeInTheDocument();
+    expect(storedIntent()).not.toBeNull();
+
+    fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' });
+
+    await waitFor(() => expect(storedIntent()).toBeNull());
+    expect(screen.getByRole('heading', { name: 'Move Harbour café to Sparktype Cloud' })).toBeInTheDocument();
+    expect(onOpenChangeMock).not.toHaveBeenCalledWith(false);
+  });
+
+  test('a sent link marks the intent as waiting on the magic link', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 200 })));
+    useAccountStore.setState({
+      ...initialAccountState,
+      status: 'signed-out',
+      billing: null,
+      remoteSites: null,
+    });
+    const user = userEvent.setup();
+    renderDialog();
+
+    try {
+      await user.click(screen.getByRole('button', { name: 'Move to Sparktype Cloud' }));
+      await screen.findByText('Sign in to move your site to Sparktype Cloud');
+
+      await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+      await user.click(screen.getByRole('button', { name: 'Email me a link' }));
+
+      expect(await screen.findByText('Check your email')).toBeInTheDocument();
+      expect(localStorage.getItem('sparktype:last-signin-email')).toBe('alex@example.com');
+      expect(JSON.parse(localStorage.getItem('sparktype:sign-in-intent') ?? '{}')).toMatchObject({
+        intent: { type: 'move-to-cloud', localSiteId: 'local-1', slug: 'harbour-cafe' },
+        awaiting: 'magic-link',
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('closing the dialog clears an intent it was holding', async () => {
+    rememberIntent({ type: 'move-to-cloud', localSiteId: 'local-1', slug: 'harbour-cafe' });
+    const user = userEvent.setup();
+    renderDialog();
+
+    expect(await screen.findByText(/is available/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(onOpenChangeMock).toHaveBeenCalledWith(false);
+    expect(storedIntent()).toBeNull();
+  });
+
+  test('an unchecked account waits instead of opening sign-in', () => {
+    useAccountStore.setState({
+      ...initialAccountState,
+      status: 'unknown',
+      billing: null,
+      remoteSites: null,
+    });
+    renderDialog();
+
+    const primary = screen.getByRole('button', { name: 'Checking your account' });
+    expect(primary).toBeDisabled();
+
+    fireEvent.click(primary);
+
+    expect(
+      screen.queryByText('Sign in to move your site to Sparktype Cloud'),
+    ).not.toBeInTheDocument();
+    expect(storedIntent()).toBeNull();
+    expect(connectMock).not.toHaveBeenCalled();
+  });
+
+  test('an unreachable service explains itself and keeps the entries', async () => {
+    useAccountStore.setState({
+      ...initialAccountState,
+      status: 'unreachable',
+      billing: null,
+      remoteSites: null,
+    });
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.click(screen.getByRole('button', { name: 'Move to Sparktype Cloud' }));
+
+    expect(
+      await screen.findByText(
+        "We couldn't reach Sparktype Cloud. Check your connection and try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Sign in to move your site to Sparktype Cloud')).not.toBeInTheDocument();
+    expect(storedIntent()).toBeNull();
+    expect(connectMock).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Address')).toHaveValue('harbour-cafe');
+  });
+
+  test('slug_invalid returns to the address with the service message, not the upload failure', async () => {
+    connectMock.mockRejectedValue(
+      new ServiceError('slug_invalid', 422, { message: 'That address is reserved.' }),
+    );
+    const user = userEvent.setup();
+    renderDialog();
+
+    expect(await screen.findByText(/is available/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Move to Sparktype Cloud' }));
+
+    expect(await screen.findByText('That address is reserved.')).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Move Harbour café to Sparktype Cloud' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/The upload stopped at/)).not.toBeInTheDocument();
+  });
+
+  test('forbidden is explained as a permission problem, not an upload failure', async () => {
+    connectMock.mockRejectedValue(new ServiceError('forbidden', 403));
+    const user = userEvent.setup();
+    renderDialog();
+
+    expect(await screen.findByText(/is available/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Move to Sparktype Cloud' }));
+
+    expect(
+      await screen.findByText("You don't have permission to do that with this account."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/The upload stopped at/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: "Couldn't move Harbour café" }),
+    ).not.toBeInTheDocument();
+  });
+
+  test('the cloud site list is refreshed after a move', async () => {
+    const { refreshRemoteSites } = spyAccountStore();
+    const user = userEvent.setup();
+    renderDialog();
+
+    expect(await screen.findByText(/is available/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Move to Sparktype Cloud' }));
+
+    await screen.findByRole('heading', { name: 'Harbour café is on Sparktype Cloud' });
+    expect(refreshRemoteSites).toHaveBeenCalledTimes(1);
+  });
+
+  test('the account is refreshed before the upload after payment', async () => {
+    const { refresh } = spyAccountStore();
+    getBillingMock.mockResolvedValue(billing({ enforced: true, state: 'active' }));
+    renderDialog({ initial: { slug: 'harbour-cafe', resumeCheckout: true } });
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('heading', { name: 'Harbour café is on Sparktype Cloud' }),
+      ).toBeInTheDocument(),
+    );
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh.mock.invocationCallOrder[0]).toBeLessThan(
+      connectMock.mock.invocationCallOrder[0],
+    );
+  });
+
+  test('a return where every billing check failed asks the person to try again', async () => {
+    vi.useFakeTimers();
+    getBillingMock.mockRejectedValue(new Error('offline'));
+
+    try {
+      renderDialog({ initial: { slug: 'harbour-cafe', resumeCheckout: true } });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(16_000);
+      });
+
+      expect(
+        screen.getByText(
+          "We couldn't confirm your payment. If you paid, try again in a moment.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
+      expect(
+        screen.queryByText("Payment cancelled. You weren't charged."),
+      ).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -412,7 +412,10 @@ describe('HomePageDashboard', () => {
   });
 
   test('a checkout return reopens the cloud step with the payment check', () => {
-    rememberIntent({ type: 'create-cloud', name: 'Harbour Cafe', slug: 'harbour-cafe' });
+    rememberIntent(
+      { type: 'create-cloud', name: 'Harbour Cafe', slug: 'harbour-cafe' },
+      { awaiting: 'checkout' },
+    );
     window.history.replaceState({}, '', '/#/?sparktype_checkout=return');
 
     renderPage();
@@ -429,7 +432,10 @@ describe('HomePageDashboard', () => {
   });
 
   test('a magic-link return resumes the cloud step once signed in', () => {
-    rememberIntent({ type: 'create-cloud', name: 'Harbour Cafe', slug: 'harbour-cafe' });
+    rememberIntent(
+      { type: 'create-cloud', name: 'Harbour Cafe', slug: 'harbour-cafe' },
+      { awaiting: 'magic-link' },
+    );
 
     renderPage();
 

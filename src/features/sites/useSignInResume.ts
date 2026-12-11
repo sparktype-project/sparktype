@@ -3,14 +3,18 @@
  *
  * The markers live in the URL and the intent lives in `localStorage`. Both are read once on
  * mount (and again when a late account refresh settles on "signed in") so a returning tab opens
- * the dialog it was using. A checkout return is recognised before a magic-link return, and a
- * move-to-cloud intent only records its target here: the move dialog belongs to another task.
+ * the dialog it was using. Only an intent that says what it is waiting on is resumed: a
+ * magic-link return needs `awaiting: 'magic-link'` and a signed-in account, a checkout return
+ * needs `awaiting: 'checkout'`. Plain dialog state is left for its dialog to clear. A checkout
+ * marker is always consumed on a return, and with no intent to resume the account is refreshed
+ * so a return from the billing portal clears the banner.
  */
 import { useEffect, useRef } from 'react';
 import type { CreateSiteDialogInitial } from './CreateSiteDialog';
 import { parseCheckoutReturn, CHECKOUT_RETURN_PARAM } from './checkoutReturn';
 import { parseSignInReturn, SIGN_IN_EXPIRED_PARAM } from '@/features/sync/signInReturn';
-import { peekIntent, takeIntent } from '@/features/sync/signInIntent';
+import { peekPendingIntent, takeIntent } from '@/features/sync/signInIntent';
+import { useAccountStore } from '@/core/services/sync/accountStore';
 
 export const LAST_SIGN_IN_EMAIL_KEY = 'sparktype:last-signin-email';
 
@@ -84,9 +88,15 @@ export function useSignInResume({
   useEffect(() => {
     if (handled.current) return;
 
-    // (a) Back from Stripe: rebuild the cloud step and let it confirm the payment.
+    // (a) Back from Stripe: rebuild the cloud step and let it confirm the payment. The marker
+    // goes whether or not an intent matches; a return from the billing portal has no intent,
+    // and the account has to be asked again so its banner reflects the new billing state.
     if (parseCheckoutReturn(window.location).returning) {
-      const intent = peekIntent();
+      removeUrlMarkers([CHECKOUT_RETURN_PARAM]);
+
+      const pending = peekPendingIntent();
+      const intent = pending?.awaiting === 'checkout' ? pending.intent : null;
+
       if (intent?.type === 'create-cloud') {
         handled.current = true;
         onCreateCloud({
@@ -96,7 +106,6 @@ export function useSignInResume({
           ...(intent.slug ? { slug: intent.slug } : {}),
           resumeCheckout: true,
         });
-        removeUrlMarkers([CHECKOUT_RETURN_PARAM]);
       } else if (intent?.type === 'move-to-cloud') {
         handled.current = true;
         takeIntent();
@@ -105,12 +114,14 @@ export function useSignInResume({
           ...(intent.slug ? { slug: intent.slug } : {}),
           resumeCheckout: true,
         });
-        removeUrlMarkers([CHECKOUT_RETURN_PARAM]);
+      } else {
+        handled.current = true;
+        void useAccountStore.getState().refresh();
       }
       return;
     }
 
-    // (c) A magic link that could not be used opens the expired state with the same address.
+    // (b) A magic link that could not be used opens the expired state with the same address.
     if (parseSignInReturn(window.location).expired) {
       handled.current = true;
       onExpired(readLastSignInEmail());
@@ -118,14 +129,18 @@ export function useSignInResume({
       return;
     }
 
-    const intent = peekIntent();
-    if (!intent) return;
+    // (c) Back from the magic link on the way to creating or moving a cloud site. Only a record
+    // that was marked as waiting on a link can be a return; plain dialog state must never be
+    // replayed. The dialog waits for the confirmed session too, otherwise it would ask to sign
+    // in again.
+    const pending = peekPendingIntent();
+    if (pending?.awaiting !== 'magic-link' || !signedIn) return;
 
-    // A move waits for the confirmed session too, or its dialog would ask to sign in again.
+    const intent = pending.intent;
+    handled.current = true;
+    takeIntent();
+
     if (intent.type === 'move-to-cloud') {
-      if (!signedIn) return;
-      handled.current = true;
-      takeIntent();
       onMoveToCloud({
         localSiteId: intent.localSiteId,
         ...(intent.slug ? { slug: intent.slug } : {}),
@@ -133,17 +148,11 @@ export function useSignInResume({
       return;
     }
 
-    // (b) Back from the magic link on the way to creating a cloud site. Wait until the account
-    // store confirms the session, otherwise the create step would ask the person to sign in again.
-    if (signedIn) {
-      handled.current = true;
-      takeIntent();
-      onCreateCloud({
-        step: 2,
-        kind: 'cloud',
-        ...(intent.name ? { name: intent.name } : {}),
-        ...(intent.slug ? { slug: intent.slug } : {}),
-      });
-    }
+    onCreateCloud({
+      step: 2,
+      kind: 'cloud',
+      ...(intent.name ? { name: intent.name } : {}),
+      ...(intent.slug ? { slug: intent.slug } : {}),
+    });
   }, [signedIn, onCreateCloud, onExpired, onMoveToCloud]);
 }

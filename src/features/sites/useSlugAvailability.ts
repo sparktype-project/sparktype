@@ -23,6 +23,8 @@ export type SlugAvailabilityState =
 export interface SlugAvailability {
   state: SlugAvailabilityState;
   suggestion?: string;
+  /** The service's own wording for a refused address, shown instead of the generic line. */
+  message?: string;
 }
 
 export const SLUG_CHECK_DEBOUNCE_MS = 400;

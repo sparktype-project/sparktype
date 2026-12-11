@@ -3,15 +3,18 @@
  *
  * The service sends the browser back with one marker whether the person paid or cancelled, so
  * the only way to know is the billing state: poll it for a short window after the return, then
- * say nothing was charged if it never becomes active. `checkAgain` lets someone who finished
- * paying late retry without reloading.
+ * say nothing was charged if it never becomes active. A window in which every check failed is
+ * not a cancellation: offline, a 401 or a server problem could hide a real payment, so it gets
+ * its own `unconfirmed` phase. `checkAgain` lets someone who finished paying late retry without
+ * reloading.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BillingSummary, ServiceClient } from '@/core/services/sync/serviceClient';
+import { useAccountStore } from '@/core/services/sync/accountStore';
 import { getServiceClient } from '@/features/sync/engineInstance';
 import { buildCheckoutReturnUrl } from './checkoutReturn';
 
-export type CheckoutResumePhase = 'idle' | 'confirming' | 'cancelled';
+export type CheckoutResumePhase = 'idle' | 'confirming' | 'cancelled' | 'unconfirmed';
 
 export const CHECKOUT_POLL_INTERVAL_MS = 2_000;
 export const CHECKOUT_POLL_TIMEOUT_MS = 15_000;
@@ -72,6 +75,9 @@ export function useCheckoutResume({
     setPhase('confirming');
 
     const startedAt = Date.now();
+    // One clean answer is enough to trust a non-active state; a window of nothing but failures
+    // cannot tell a cancellation from a lost connection.
+    let heardFromService = false;
 
     for (let first = true; ; first = false) {
       if (!first && Date.now() - startedAt >= CHECKOUT_POLL_TIMEOUT_MS) break;
@@ -79,6 +85,7 @@ export function useCheckoutResume({
       let summary: BillingSummary | null = null;
       try {
         summary = await (clientRef.current ?? getServiceClient()).getBilling();
+        heardFromService = true;
       } catch {
         // A failed check is not proof of cancellation; keep trying inside the window.
         summary = null;
@@ -88,6 +95,13 @@ export function useCheckoutResume({
 
       if (summary?.state === 'active') {
         setPhase('idle');
+        // Before the caller decides what to do next, make the account store agree that the
+        // person is paid up: `canCreateCloudSite` and `needsPayment` read it.
+        try {
+          await useAccountStore.getState().refresh();
+        } catch {
+          // The payment is confirmed either way; a failed refresh just leaves older data.
+        }
         try {
           await onActiveRef.current();
         } catch {
@@ -100,7 +114,7 @@ export function useCheckoutResume({
       if (token !== attempt.current) return;
     }
 
-    setPhase('cancelled');
+    setPhase(heardFromService ? 'cancelled' : 'unconfirmed');
   }, []);
 
   useEffect(() => {

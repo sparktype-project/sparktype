@@ -69,7 +69,13 @@ export function AddressField({ value, onChange, availability, disabled }: Addres
         >
           <StatusIcon state={state} />
           <span>
-            <StatusText state={state} slug={value} suggestion={suggestion} onChange={onChange} />
+            <StatusText
+              state={state}
+              slug={value}
+              suggestion={suggestion}
+              message={availability.message}
+              onChange={onChange}
+            />
           </span>
         </p>
       )}
@@ -97,11 +103,13 @@ function StatusText({
   state,
   slug,
   suggestion,
+  message,
   onChange,
 }: {
   state: SlugAvailabilityState;
   slug: string;
   suggestion?: string;
+  message?: string;
   onChange: (value: string) => void;
 }) {
   switch (state) {
@@ -131,7 +139,7 @@ function StatusText({
     case 'too_short':
       return <>Use at least 3 characters.</>;
     case 'invalid':
-      return <>Use lowercase letters, numbers and hyphens.</>;
+      return message ? <>{message}</> : <>Use lowercase letters, numbers and hyphens.</>;
     case 'reserved':
       return <>That address isn&apos;t available.</>;
     case 'error':

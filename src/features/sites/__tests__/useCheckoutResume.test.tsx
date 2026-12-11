@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { BillingSummary } from '@/core/services/sync/serviceClient';
+import { useAccountStore } from '@/core/services/sync/accountStore';
 import { defaultBillingSummary } from '@/core/services/sync/__tests__/fakeServiceClient';
 import { beginCheckout, useCheckoutResume } from '../useCheckoutResume';
 
@@ -18,15 +19,22 @@ function deferred<T>() {
 
 describe('useCheckoutResume', () => {
   const getBilling = vi.fn<() => Promise<BillingSummary>>();
+  const refreshAccount = vi.fn<() => Promise<void>>();
   const client = { getBilling };
 
   beforeEach(() => {
     getBilling.mockReset();
     getBilling.mockResolvedValue(billing());
+
+    refreshAccount.mockReset();
+    refreshAccount.mockResolvedValue(undefined);
+    // Confirming a payment refreshes the account store; these tests never touch the service.
+    vi.spyOn(useAccountStore.getState(), 'refresh').mockImplementation(refreshAccount);
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   test('does nothing until it is active', async () => {
@@ -129,6 +137,116 @@ describe('useCheckoutResume', () => {
     });
 
     expect(onActive).toHaveBeenCalledTimes(1);
+  });
+
+  test('refreshes the account store before reporting a confirmed payment', async () => {
+    const pendingRefresh = deferred<void>();
+    refreshAccount.mockReturnValue(pendingRefresh.promise);
+    getBilling.mockResolvedValue(billing({ enforced: true, state: 'active' }));
+    const onActive = vi.fn();
+
+    const { result } = renderHook(() =>
+      useCheckoutResume({ active: true, onActive, client }),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(refreshAccount).toHaveBeenCalledTimes(1);
+    expect(onActive).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pendingRefresh.resolve();
+      await Promise.resolve();
+    });
+
+    expect(onActive).toHaveBeenCalledTimes(1);
+    expect(result.current.phase).toBe('idle');
+    expect(refreshAccount.mock.invocationCallOrder[0]).toBeLessThan(
+      onActive.mock.invocationCallOrder[0],
+    );
+  });
+
+  test('a failed account refresh does not stop the confirmed payment', async () => {
+    vi.useFakeTimers();
+    refreshAccount.mockRejectedValue(new Error('offline'));
+    getBilling.mockResolvedValue(billing({ enforced: true, state: 'active' }));
+    const onActive = vi.fn();
+
+    renderHook(() => useCheckoutResume({ active: true, onActive, client }));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+
+    expect(onActive).toHaveBeenCalledTimes(1);
+  });
+
+  test('every check failing is reported as unconfirmed, not a cancellation', async () => {
+    vi.useFakeTimers();
+    getBilling.mockRejectedValue(new Error('offline'));
+    const onActive = vi.fn();
+
+    const { result } = renderHook(() =>
+      useCheckoutResume({ active: true, onActive, client }),
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(16_000);
+    });
+
+    expect(getBilling).toHaveBeenCalledTimes(8);
+    expect(onActive).not.toHaveBeenCalled();
+    expect(result.current.phase).toBe('unconfirmed');
+  });
+
+  test('one clean answer among failures is enough to trust a cancellation', async () => {
+    vi.useFakeTimers();
+    getBilling
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('unauthorized'))
+      .mockResolvedValue(billing({ enforced: true, state: 'none' }));
+    const onActive = vi.fn();
+
+    const { result } = renderHook(() =>
+      useCheckoutResume({ active: true, onActive, client }),
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(16_000);
+    });
+
+    expect(result.current.phase).toBe('cancelled');
+  });
+
+  test('checkAgain recovers an unconfirmed return', async () => {
+    vi.useFakeTimers();
+    getBilling.mockRejectedValue(new Error('offline'));
+    const onActive = vi.fn();
+
+    const { result } = renderHook(() =>
+      useCheckoutResume({ active: true, onActive, client }),
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(16_000);
+    });
+    expect(result.current.phase).toBe('unconfirmed');
+
+    getBilling.mockResolvedValue(billing({ enforced: true, state: 'active' }));
+
+    act(() => {
+      result.current.checkAgain();
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+
+    expect(onActive).toHaveBeenCalledTimes(1);
+    expect(result.current.phase).toBe('idle');
   });
 
   test('reset stops the poll and returns to idle', async () => {

@@ -26,11 +26,17 @@ import {
 import { canCreateCloudSite, useAccountStore } from '@/core/services/sync/accountStore';
 import { ServiceError } from '@/core/services/sync/serviceClient';
 import { getSyncEngine } from '@/features/sync/engineInstance';
-import { rememberIntent } from '@/features/sync/signInIntent';
+import {
+  clearIntent,
+  markIntentAwaiting,
+  rememberIntent,
+  takeIntent,
+} from '@/features/sync/signInIntent';
 import { SignInDialog } from '@/features/sync/SignInDialog';
 import { AddressField } from './AddressField';
 import { CLOUD_DOMAIN, CLOUD_PRICE_LABEL, slugFromName } from './siteAddress';
 import { beginCheckout, useCheckoutResume } from './useCheckoutResume';
+import { rememberLastSignInEmail } from './useSignInResume';
 import { useSlugAvailability, type SlugAvailability } from './useSlugAvailability';
 
 export interface MoveToCloudSite {
@@ -63,6 +69,8 @@ interface Progress {
 
 const ALREADY_CONNECTED = 'Site is already connected';
 const PAYMENT_START_ERROR = "We couldn't start the checkout. Check your connection and try again.";
+const ACCOUNT_UNREACHABLE = "We couldn't reach Sparktype Cloud. Check your connection and try again.";
+const FORBIDDEN_ERROR = "You don't have permission to do that with this account.";
 
 function defaultNavigate(url: string) {
   window.location.assign(url);
@@ -95,6 +103,7 @@ export function MoveToCloudDialog({
 
   const initialRef = useRef(initial);
   const attemptRef = useRef(0);
+  const signInSentRef = useRef(false);
   const siteId = site?.id ?? null;
   const siteName = site?.name ?? '';
 
@@ -140,6 +149,14 @@ export function MoveToCloudDialog({
   const startUpload = useCallback(async () => {
     if (!siteId || !slug) return;
 
+    // An unchecked or unreachable account cannot be signed in or out; asking the engine would
+    // only turn a connection problem into the upload's own failure view.
+    if (accountStatus === 'unknown') return;
+    if (accountStatus === 'unreachable') {
+      setInlineError(ACCOUNT_UNREACHABLE);
+      return;
+    }
+
     const attempt = ++attemptRef.current;
     const isCurrent = () => attempt === attemptRef.current;
 
@@ -155,6 +172,9 @@ export function MoveToCloudDialog({
         },
       });
       if (!isCurrent()) return;
+      // The sites page should show this site as a cloud row without a reload. The done state
+      // does not wait for the list, and a failed refresh changes nothing about the move.
+      void useAccountStore.getState().refreshRemoteSites().catch(() => {});
       setView('done');
     } catch (error) {
       if (!isCurrent()) return;
@@ -172,6 +192,15 @@ export function MoveToCloudDialog({
               state: 'taken',
               ...(error.suggestion ? { suggestion: error.suggestion } : {}),
             });
+            setView('choose');
+            return;
+          case 'slug_invalid':
+            // Back to the address step with the service's own wording, not an upload failure.
+            setAvailabilityOverride({ state: 'invalid', message: error.message });
+            setView('choose');
+            return;
+          case 'forbidden':
+            setInlineError(FORBIDDEN_ERROR);
             setView('choose');
             return;
           case 'site_limit_reached':
@@ -198,10 +227,11 @@ export function MoveToCloudDialog({
 
       setView('failed');
     }
-  }, [siteId, slug]);
+  }, [accountStatus, siteId, slug]);
 
   const completeCheckout = useCallback(async () => {
     setResumeCheckout(false);
+    takeIntent();
     await startUpload();
   }, [startUpload]);
 
@@ -220,7 +250,7 @@ export function MoveToCloudDialog({
     setStartingPayment(true);
     setInlineError(null);
     resetCheckout();
-    rememberIntent({ type: 'move-to-cloud', localSiteId: siteId, slug });
+    rememberIntent({ type: 'move-to-cloud', localSiteId: siteId, slug }, { awaiting: 'checkout' });
 
     try {
       await beginCheckout({
@@ -242,13 +272,37 @@ export function MoveToCloudDialog({
       attemptRef.current += 1;
       resetCheckout();
       setIsSignInOpen(false);
+      // Nothing is left to resume: the person is done with this attempt.
+      clearIntent();
     }
 
     onOpenChange(next);
   };
 
+  // A dismissed sign-in dialog that never asked for a link leaves no intent behind.
+  const handleSignInOpenChange = useCallback((next: boolean) => {
+    if (next) {
+      signInSentRef.current = false;
+    } else if (!signInSentRef.current) {
+      clearIntent();
+    }
+    setIsSignInOpen(next);
+  }, []);
+
+  const handleSignInSent = useCallback((email: string) => {
+    signInSentRef.current = true;
+    rememberLastSignInEmail(email);
+    markIntentAwaiting('magic-link');
+  }, []);
+
   const handlePrimary = () => {
     if (view !== 'choose' || startingPayment || phase === 'confirming') return;
+
+    if (accountStatus === 'unknown') return;
+    if (accountStatus === 'unreachable') {
+      setInlineError(ACCOUNT_UNREACHABLE);
+      return;
+    }
 
     if (signedOut) {
       if (!siteId) return;
@@ -274,9 +328,11 @@ export function MoveToCloudDialog({
   if (!site) return null;
 
   const availableForMove = availability.state === 'available' || availability.state === 'error';
+  const checkingAccount = accountStatus === 'unknown';
   const primaryDisabled =
     startingPayment ||
     phase === 'confirming' ||
+    checkingAccount ||
     !slug ||
     (!signedOut && !availableForMove);
 
@@ -364,6 +420,20 @@ export function MoveToCloudDialog({
                   onClick={checkAgain}
                 >
                   Already paid? Check again
+                </button>
+              </div>
+            )}
+
+            {phase === 'unconfirmed' && (
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-muted px-3 py-2 text-sm text-foreground">
+                <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>We couldn&apos;t confirm your payment. If you paid, try again in a moment.</span>
+                <button
+                  type="button"
+                  className="font-medium underline underline-offset-4"
+                  onClick={checkAgain}
+                >
+                  Check again
                 </button>
               </div>
             )}
@@ -464,6 +534,8 @@ export function MoveToCloudDialog({
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                     Starting payment...
                   </>
+                ) : checkingAccount ? (
+                  'Checking your account'
                 ) : needsPayment ? (
                   'Continue to payment'
                 ) : (
@@ -504,8 +576,9 @@ export function MoveToCloudDialog({
 
         <SignInDialog
           open={isSignInOpen}
-          onOpenChange={setIsSignInOpen}
+          onOpenChange={handleSignInOpenChange}
           reason="move-to-cloud"
+          onSent={handleSignInSent}
         />
       </DialogContent>
     </Dialog>
