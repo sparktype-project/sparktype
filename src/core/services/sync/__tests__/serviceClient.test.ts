@@ -18,9 +18,12 @@ interface FetchCall {
 const SITE: RemoteSite = {
   id: 'site-1',
   name: 'My site',
+  slug: 'my-site',
   currentRevision: 2,
+  liveRevision: 2,
   createdAt: '2026-12-01T00:00:00.000Z',
   updatedAt: '2026-12-02T00:00:00.000Z',
+  url: 'https://my-site.sparktype.site',
 };
 
 function json(body: unknown, status = 200): Response {
@@ -241,7 +244,7 @@ describe('createServiceClient', () => {
     [401, 'unauthorized', ''],
     [404, 'not_found', ''],
     [400, 'invalid', ''],
-    [403, 'invalid', 'forbidden'],
+    [403, 'forbidden', 'forbidden'],
     [500, 'server', '<html>bad gateway</html>'],
     [503, 'server', ''],
   ])('maps HTTP %i to ServiceError(%s) without throwing a parse error', async (status, code, body) => {
@@ -427,5 +430,371 @@ describe('createServiceClient', () => {
       expect(message).not.toContain('api.sparktype.org');
       expect(message.length).toBeGreaterThan(0);
     }
+  });
+
+  test('a service message replaces the fixed text only when it is present', async () => {
+    stubFetch(() => json({ error: 'site_suspended', message: 'This site is suspended.' }, 403));
+
+    const error = (await createServiceClient({ baseUrl: BASE })
+      .getSite('site-1')
+      .catch((caught: unknown) => caught)) as ServiceError;
+
+    expect(error.code).toBe('suspended');
+    expect(error.message).toBe('This site is suspended.');
+  });
+
+  test('a missing service message falls back to the fixed text', () => {
+    expect(new ServiceError('suspended').message).toBe(
+      'This account or site is suspended in Sparktype Services.',
+    );
+    expect(new ServiceError('payment_required').message.length).toBeGreaterThan(0);
+    expect(new ServiceError('site_limit_reached').message.length).toBeGreaterThan(0);
+    expect(new ServiceError('slug_taken').message.length).toBeGreaterThan(0);
+    expect(new ServiceError('slug_invalid').message.length).toBeGreaterThan(0);
+    expect(new ServiceError('forbidden').message.length).toBeGreaterThan(0);
+  });
+});
+
+describe('service error mappings', () => {
+  async function errorFor(status: number, body: unknown): Promise<ServiceError> {
+    stubFetch(() => json(body, status));
+    return (await createServiceClient({ baseUrl: BASE })
+      .createSite('My site')
+      .catch((caught: unknown) => caught)) as ServiceError;
+  }
+
+  test('402 subscription_required becomes payment_required', async () => {
+    const error = await errorFor(402, {
+      error: 'subscription_required',
+      message: 'A Sparktype Cloud subscription is required.',
+    });
+
+    expect(error).toMatchObject({
+      code: 'payment_required',
+      status: 402,
+      message: 'A Sparktype Cloud subscription is required.',
+    });
+  });
+
+  test('402 site_limit_reached becomes site_limit_reached', async () => {
+    const error = await errorFor(402, {
+      error: 'site_limit_reached',
+      message: 'This plan allows 10 sites. Delete one to create another.',
+    });
+
+    expect(error).toMatchObject({
+      code: 'site_limit_reached',
+      status: 402,
+      message: 'This plan allows 10 sites. Delete one to create another.',
+    });
+  });
+
+  test('any other 402 becomes payment_required', async () => {
+    const error = await errorFor(402, { error: 'something_else' });
+
+    expect(error).toMatchObject({ code: 'payment_required', status: 402 });
+  });
+
+  test('403 account_suspended becomes suspended and keeps the message', async () => {
+    const error = await errorFor(403, {
+      error: 'account_suspended',
+      message: 'This account is suspended.',
+    });
+
+    expect(error).toMatchObject({
+      code: 'suspended',
+      status: 403,
+      message: 'This account is suspended.',
+    });
+  });
+
+  test('403 site_suspended becomes suspended and keeps the message', async () => {
+    const error = await errorFor(403, {
+      error: 'site_suspended',
+      message: 'This site is suspended.',
+    });
+
+    expect(error).toMatchObject({
+      code: 'suspended',
+      status: 403,
+      message: 'This site is suspended.',
+    });
+  });
+
+  test('any other 403 becomes forbidden', async () => {
+    const error = await errorFor(403, { error: 'not_your_site' });
+
+    expect(error).toMatchObject({ code: 'forbidden', status: 403 });
+  });
+
+  test('409 slug_taken becomes slug_taken and carries the suggestion', async () => {
+    const error = await errorFor(409, {
+      error: 'slug_taken',
+      message: 'That address is taken.',
+      suggestion: 'my-site-2',
+    });
+
+    expect(error).toMatchObject({
+      code: 'slug_taken',
+      status: 409,
+      message: 'That address is taken.',
+      suggestion: 'my-site-2',
+    });
+  });
+
+  test('409 without the slug_taken code still becomes stale', async () => {
+    const error = await errorFor(409, { error: 'stale' });
+
+    expect(error.code).toBe('stale');
+  });
+
+  test('422 slug_invalid becomes slug_invalid and carries the message', async () => {
+    const error = await errorFor(422, {
+      error: 'slug_invalid',
+      message: 'Use lower-case letters, numbers and hyphens.',
+    });
+
+    expect(error).toMatchObject({
+      code: 'slug_invalid',
+      status: 422,
+      message: 'Use lower-case letters, numbers and hyphens.',
+    });
+  });
+
+  test('a 403 on blob upload still means missing_blobs', async () => {
+    stubFetch(() => new Response(null, { status: 403 }));
+    const missing: PrepareMissing = {
+      hash: 'hash-a',
+      size: 1,
+      uploadUrl: 'https://bucket.example/object',
+      headers: {},
+    };
+
+    const error = (await createServiceClient({ baseUrl: BASE })
+      .uploadBlob(missing, new Uint8Array([1]))
+      .catch((caught: unknown) => caught)) as ServiceError;
+
+    expect(error.code).toBe('missing_blobs');
+  });
+});
+
+describe('billing, slug and sign-out calls', () => {
+  const BILLING = {
+    enforced: true,
+    state: 'past_due',
+    via: 'subscription',
+    plan: 'cloud',
+    limits: { maxSites: 10, maxStorageBytes: 5 * 1024 ** 3, maxCustomDomains: 3 },
+    graceUntil: '2026-12-18T00:00:00.000Z',
+    currentPeriodEnd: '2026-12-20T00:00:00.000Z',
+    canceledAt: null,
+    usage: { storageBytes: 1234, siteCount: 2 },
+  };
+
+  function pathOf(call: FetchCall): string {
+    return new URL(call.url).pathname;
+  }
+
+  test('getBilling GETs /v1/billing with cookies and returns the summary', async () => {
+    const { calls } = stubFetch(() => json(BILLING));
+    const client = createServiceClient({ baseUrl: BASE, getToken: () => 'tok' });
+
+    const summary = await client.getBilling();
+
+    expect(summary).toEqual(BILLING);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`${BASE}/v1/billing`);
+    expect(calls[0].init.method).toBe('GET');
+    expect(calls[0].init.credentials).toBe('include');
+    expect(headersOf(calls[0]).Authorization).toBe('Bearer tok');
+  });
+
+  test('getBilling surfaces a 402 as payment_required', async () => {
+    stubFetch(() => json({ error: 'subscription_required' }, 402));
+
+    await expect(createServiceClient({ baseUrl: BASE }).getBilling()).rejects.toMatchObject({
+      code: 'payment_required',
+      status: 402,
+    });
+  });
+
+  test('startCheckout POSTs the returnTo and returns the URL', async () => {
+    const { calls } = stubFetch(() => json({ url: 'https://checkout.stripe.test/session' }));
+
+    const result = await createServiceClient({ baseUrl: BASE }).startCheckout({
+      returnTo: 'https://editor.test/#/sites?checkout=success',
+    });
+
+    expect(result).toEqual({ url: 'https://checkout.stripe.test/session' });
+    expect(calls[0].init.method).toBe('POST');
+    expect(pathOf(calls[0])).toBe('/v1/billing/checkout');
+    expect(calls[0].init.credentials).toBe('include');
+    expect(headersOf(calls[0])['Content-Type']).toBe('application/json');
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({
+      returnTo: 'https://editor.test/#/sites?checkout=success',
+    });
+  });
+
+  test('startCheckout without options sends no body', async () => {
+    const { calls } = stubFetch(() => json({ url: 'https://checkout.stripe.test/session' }));
+
+    await createServiceClient({ baseUrl: BASE }).startCheckout();
+
+    expect(calls[0].init.method).toBe('POST');
+    expect(calls[0].init.body).toBeUndefined();
+    expect(headersOf(calls[0])).not.toHaveProperty('Content-Type');
+  });
+
+  test('startCheckout rejects a response without a URL and surfaces errors', async () => {
+    stubFetch(() => json({}));
+    await expect(createServiceClient({ baseUrl: BASE }).startCheckout()).rejects.toMatchObject({
+      code: 'invalid',
+    });
+
+    stubFetch(() => json({ error: 'already_subscribed' }, 409));
+    await expect(createServiceClient({ baseUrl: BASE }).startCheckout()).rejects.toMatchObject({
+      code: 'stale',
+      status: 409,
+    });
+  });
+
+  const unsafeUrls: Array<[string, string]> = [
+    ['a javascript URL', 'javascript:alert(1)'],
+    ['a data URL', 'data:text/html,<script>alert(1)</script>'],
+    ['a protocol-relative URL', '//evil.test/portal'],
+    ['a relative URL', '/billing/portal'],
+    ['a malformed URL', 'https://'],
+    ['plain http to the internet', 'http://evil.test/portal'],
+    ['a bare host', 'billing.stripe.test/portal'],
+  ];
+
+  test.each(unsafeUrls)('startCheckout rejects %s from the service', async (_name, url) => {
+    stubFetch(() => json({ url }));
+
+    await expect(createServiceClient({ baseUrl: BASE }).startCheckout()).rejects.toMatchObject({
+      code: 'invalid',
+    });
+  });
+
+  test('startCheckout accepts http to a local service', async () => {
+    stubFetch(() => json({ url: 'http://localhost:3000/billing/checkout' }));
+
+    const result = await createServiceClient({ baseUrl: BASE }).startCheckout();
+
+    expect(result).toEqual({ url: 'http://localhost:3000/billing/checkout' });
+  });
+
+  test('startCheckout accepts http to 127.0.0.1', async () => {
+    stubFetch(() => json({ url: 'http://127.0.0.1:8787/billing/checkout' }));
+
+    const result = await createServiceClient({ baseUrl: BASE }).startCheckout();
+
+    expect(result).toEqual({ url: 'http://127.0.0.1:8787/billing/checkout' });
+  });
+
+  test('openPortal rejects an unsafe URL too', async () => {
+    stubFetch(() => json({ url: 'javascript:alert(1)' }));
+
+    await expect(createServiceClient({ baseUrl: BASE }).openPortal()).rejects.toMatchObject({
+      code: 'invalid',
+    });
+  });
+
+  test('openPortal POSTs /v1/billing/portal and returns the URL', async () => {
+    const { calls } = stubFetch(() => json({ url: 'https://billing.stripe.test/portal' }));
+
+    const result = await createServiceClient({ baseUrl: BASE }).openPortal();
+
+    expect(result).toEqual({ url: 'https://billing.stripe.test/portal' });
+    expect(calls[0].init.method).toBe('POST');
+    expect(pathOf(calls[0])).toBe('/v1/billing/portal');
+    expect(calls[0].init.credentials).toBe('include');
+    expect(calls[0].init.body).toBeUndefined();
+  });
+
+  test('openPortal surfaces a 404 as not_found', async () => {
+    stubFetch(() => json({ error: 'no_customer' }, 404));
+
+    await expect(createServiceClient({ baseUrl: BASE }).openPortal()).rejects.toMatchObject({
+      code: 'not_found',
+      status: 404,
+    });
+  });
+
+  test('checkSlug GETs an encoded /v1/slugs/:slug and returns the contract', async () => {
+    const { calls } = stubFetch(() =>
+      json({ available: false, reason: 'taken', suggestion: 'my-site-2' }),
+    );
+
+    const result = await createServiceClient({ baseUrl: BASE }).checkSlug('my site/one');
+
+    expect(result).toEqual({ available: false, reason: 'taken', suggestion: 'my-site-2' });
+    expect(calls[0].url).toBe(`${BASE}/v1/slugs/my%20site%2Fone`);
+    expect(calls[0].init.method).toBe('GET');
+    expect(calls[0].init.credentials).toBe('include');
+  });
+
+  test('checkSlug returns an available result with no extra fields', async () => {
+    stubFetch(() => json({ available: true }));
+
+    await expect(createServiceClient({ baseUrl: BASE }).checkSlug('my-site')).resolves.toEqual({
+      available: true,
+    });
+  });
+
+  test('checkSlug rejects a malformed body as invalid', async () => {
+    stubFetch(() => json({ reason: 'taken' }));
+
+    await expect(createServiceClient({ baseUrl: BASE }).checkSlug('my-site')).rejects.toMatchObject({
+      code: 'invalid',
+    });
+  });
+
+  test('checkSlug surfaces a 404 and a network failure as the usual errors', async () => {
+    stubFetch(() => json({ error: 'not_found' }, 404));
+    await expect(createServiceClient({ baseUrl: BASE }).checkSlug('my-site')).rejects.toMatchObject({
+      code: 'not_found',
+      status: 404,
+    });
+
+    stubFetch(() => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(createServiceClient({ baseUrl: BASE }).checkSlug('my-site')).rejects.toMatchObject({
+      code: 'offline',
+    });
+  });
+
+  test('signOut POSTs /api/auth/sign-out with cookies and no body', async () => {
+    const { calls } = stubFetch(() => json({ success: true }));
+
+    await expect(createServiceClient({ baseUrl: BASE }).signOut()).resolves.toBeUndefined();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`${BASE}/api/auth/sign-out`);
+    expect(calls[0].init.method).toBe('POST');
+    expect(calls[0].init.credentials).toBe('include');
+    expect(calls[0].init.body).toBeUndefined();
+  });
+
+  test('signOut tolerates an empty success response and surfaces failures', async () => {
+    stubFetch(() => new Response(null, { status: 200 }));
+    await expect(createServiceClient({ baseUrl: BASE }).signOut()).resolves.toBeUndefined();
+
+    stubFetch(() => new Response(null, { status: 500 }));
+    await expect(createServiceClient({ baseUrl: BASE }).signOut()).rejects.toMatchObject({
+      code: 'server',
+    });
+  });
+
+  test('createSite sends an optional slug only when given', async () => {
+    const { calls } = stubFetch(() => json({ site: SITE }, 201));
+    const client = createServiceClient({ baseUrl: BASE });
+
+    await client.createSite('My site', 'my-site');
+    await client.createSite('My site');
+
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ name: 'My site', slug: 'my-site' });
+    expect(JSON.parse(String(calls[1].init.body))).toEqual({ name: 'My site' });
   });
 });

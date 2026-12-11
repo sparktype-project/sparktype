@@ -27,7 +27,7 @@ import type { RemoteSite, ServiceClient } from './serviceClient';
 import { useServicesSyncStore } from './servicesSyncStore';
 import { MissingLocalBytesError, pullRevision, pushSnapshot } from './syncOps';
 import type { BuiltTreeInput } from './syncOps';
-import { servicesSyncState } from './syncState';
+import { servicesSyncState, pendingRemoteDeletes } from './syncState';
 import type { ServicesSyncState, SyncStatus } from './syncState';
 import type { SkippedFile } from './treeMapper';
 import { sourceTreeToSite } from './treeMapper';
@@ -57,13 +57,32 @@ export interface EditorHooks {
 }
 
 export interface SyncEngine {
-  /** Create the remote site (name from the manifest title), push revision 1 and store the state. */
-  connect(siteId: string): Promise<void>;
+  /**
+   * Create the remote site (name from the manifest title), push revision 1 and store the state.
+   * `slug` is the address the person chose; without it the service picks one from the name.
+   * `onProgress` counts the files the initial push had to upload, out of those the service was
+   * missing, and reports after each one.
+   */
+  connect(
+    siteId: string,
+    options?: {
+      slug?: string;
+      onProgress?(progress: { done: number; total: number }): void;
+    },
+  ): Promise<void>;
   /** New device: pull the latest revision, create the local site and store the state. */
-  openRemote(remoteSiteId: string): Promise<{ siteId: string }>;
+  openRemote(
+    remoteSiteId: string,
+    options?: { onProgress?(progress: { done: number; total: number }): void },
+  ): Promise<{ siteId: string }>;
   /** Clear the sync state and status only; the remote site is untouched. */
   disconnect(siteId: string): Promise<void>;
   syncNow(siteId: string): Promise<void>;
+  /**
+   * Delete the remote sites an earlier connect could not clean up after a failed first upload.
+   * Sites that are gone (`not_found`) count as deleted; the rest stay queued for a later try.
+   */
+  retryPendingRemoteDeletes(): Promise<void>;
   /** Subscribe to local changes, window focus and the online event; returns stop. */
   start(): () => void;
   /** The editor calls this when a site loads: pull and merge if the site is connected. */
@@ -80,6 +99,12 @@ const DEFAULT_BACKOFF_MAX_MS = 600_000;
 const MAX_STALE_ATTEMPTS = 5;
 /** A focus event no more often than this per site; `online` and app start always run. */
 const FOCUS_THROTTLE_MS = 15_000;
+/**
+ * Attempts to delete a remote site whose first upload failed. The usual failure is a network
+ * loss, which breaks the first attempt too, so a couple of short retries recover most of them.
+ */
+const CLEANUP_DELETE_ATTEMPTS = 3;
+const CLEANUP_RETRY_DELAY_MS = 200;
 
 const MANIFEST_PATH = 'manifest.json';
 const CONTENT_PREFIX = 'content/';
@@ -286,6 +311,8 @@ class SyncEngineInstance implements SyncEngine {
   private readonly debounceMs: number;
   private readonly backoffStartMs: number;
   private readonly backoffMaxMs: number;
+  private readonly cleanupRetryDelayMs: number;
+  private readonly cleanupDelay: (ms: number) => Promise<void>;
 
   private readonly generation = new Map<string, number>();
   /** Change count at which the last cycle settled with nothing pending for the site. */
@@ -302,6 +329,8 @@ class SyncEngineInstance implements SyncEngine {
   >();
 
   private stopSubscriptions: (() => void) | null = null;
+  /** One pending-cleanup pass at a time; app start and a sign-in can both ask for one. */
+  private pendingCleanupRun: Promise<void> | null = null;
 
   constructor(deps: {
     client: ServiceClient;
@@ -309,6 +338,10 @@ class SyncEngineInstance implements SyncEngine {
     debounceMs?: number;
     backoffStartMs?: number;
     backoffMaxMs?: number;
+    /** Base wait between cleanup delete attempts; tests pass 0 or a fake delay. */
+    cleanupRetryDelayMs?: number;
+    /** How the cleanup waits; replaceable so a test never really sleeps. */
+    cleanupDelay?: (ms: number) => Promise<void>;
   }) {
     this.client = deps.client;
     this.hooks = deps.hooks ?? {
@@ -318,11 +351,20 @@ class SyncEngineInstance implements SyncEngine {
     this.debounceMs = deps.debounceMs ?? DEFAULT_DEBOUNCE_MS;
     this.backoffStartMs = deps.backoffStartMs ?? DEFAULT_BACKOFF_START_MS;
     this.backoffMaxMs = deps.backoffMaxMs ?? DEFAULT_BACKOFF_MAX_MS;
+    this.cleanupRetryDelayMs = deps.cleanupRetryDelayMs ?? CLEANUP_RETRY_DELAY_MS;
+    this.cleanupDelay =
+      deps.cleanupDelay ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
   // --- public surface -------------------------------------------------------------------
 
-  async connect(siteId: string): Promise<void> {
+  async connect(
+    siteId: string,
+    options: {
+      slug?: string;
+      onProgress?(progress: { done: number; total: number }): void;
+    } = {},
+  ): Promise<void> {
     await withSiteSyncLock(siteId, async () => {
       if (await servicesSyncState.get(siteId)) {
         throw new Error('Site is already connected');
@@ -330,7 +372,7 @@ class SyncEngineInstance implements SyncEngine {
 
       const { site, snapshot, skipped } = await loadLocalSnapshot(siteId);
       const name = site.manifest.title?.trim() || siteId;
-      const remote = await this.client.createSite(name);
+      const remote = await this.client.createSite(name, options.slug);
 
       let pushed: { revision: number; plan: BuiltPlan; detail?: string };
       try {
@@ -343,11 +385,12 @@ class SyncEngineInstance implements SyncEngine {
           plan,
           carryIndex: null,
           priorPublicHash: null,
+          onProgress: options.onProgress,
         });
       } catch (error) {
         // The site was created but its first revision never landed. Remove the empty remote site
-        // best-effort so connecting again starts clean; the original error is what the user sees.
-        await this.client.deleteSite(remote.id).catch(() => undefined);
+        // so connecting again starts clean; the original error is what the user sees.
+        await this.cleanupRemoteAfterFailedConnect(remote.id);
         throw error;
       }
 
@@ -378,13 +421,18 @@ class SyncEngineInstance implements SyncEngine {
     });
   }
 
-  async openRemote(remoteSiteId: string): Promise<{ siteId: string }> {
+  async openRemote(
+    remoteSiteId: string,
+    options: { onProgress?(progress: { done: number; total: number }): void } = {},
+  ): Promise<{ siteId: string }> {
     // The local site id lives inside the pulled manifest, so the network read happens before the
     // local lock can be taken on the right site. Nothing is written until the lock is held.
     const remote = await this.client.getSite(remoteSiteId);
     if (remote.currentRevision === null) throw new ServiceError('invalid');
 
-    const pulled = await pullRevision(this.client, remoteSiteId, remote.currentRevision);
+    const pulled = await pullRevision(this.client, remoteSiteId, remote.currentRevision, undefined, {
+      onProgress: options.onProgress,
+    });
     const { site: pulledSite } = sourceTreeToSite(pulled.files);
     const siteId = pulledSite.siteId;
 
@@ -454,8 +502,23 @@ class SyncEngineInstance implements SyncEngine {
     return this.runLockedCycle(siteId);
   }
 
+  retryPendingRemoteDeletes(): Promise<void> {
+    if (this.pendingCleanupRun) return this.pendingCleanupRun;
+
+    const run = this.deletePendingRemotes().finally(() => {
+      if (this.pendingCleanupRun === run) this.pendingCleanupRun = null;
+    });
+
+    this.pendingCleanupRun = run;
+    return run;
+  }
+
   start(): () => void {
     if (this.stopSubscriptions) return this.stopSubscriptions;
+
+    // A connect whose cleanup failed left an invisible remote site behind; app start is the
+    // first moment it can be tried again without the person doing anything.
+    void this.retryPendingRemoteDeletes();
 
     const unsubscribe = onSiteChange((siteId) => {
       void this.onLocalChange(siteId);
@@ -1054,14 +1117,16 @@ class SyncEngineInstance implements SyncEngine {
     plan: BuiltPlan;
     carryIndex: TreeIndex | null;
     priorPublicHash: string | null;
+    onProgress?(progress: { done: number; total: number }): void;
   }): Promise<{ revision: number; plan: BuiltPlan; detail?: string }> {
-    const { remoteSiteId, baseRevision, source, site, plan } = args;
+    const { remoteSiteId, baseRevision, source, site, plan, onProgress } = args;
 
     try {
       const result = await pushSnapshot(this.client, remoteSiteId, {
         baseRevision,
         source,
         built: plan.built,
+        onProgress,
       });
       return { revision: result.revision, plan };
     } catch (error) {
@@ -1079,6 +1144,7 @@ class SyncEngineInstance implements SyncEngine {
           const retried = await pushSnapshot(this.client, remoteSiteId, {
             baseRevision,
             source,
+            onProgress,
           });
 
           return {
@@ -1099,6 +1165,7 @@ class SyncEngineInstance implements SyncEngine {
           baseRevision,
           source,
           built: rebuilt.snapshot,
+          onProgress,
         });
 
         return {
@@ -1124,6 +1191,7 @@ class SyncEngineInstance implements SyncEngine {
           baseRevision,
           source,
           built: carried,
+          onProgress,
         });
 
         return {
@@ -1421,6 +1489,63 @@ class SyncEngineInstance implements SyncEngine {
     return this.generation.get(siteId) ?? 0;
   }
 
+  // --- remote cleanup ----------------------------------------------------------------
+
+  /**
+   * Removes the remote site a failed connect created. Retries cover the common case (the first
+   * upload fell over because the network did); a site that still will not delete is queued in
+   * the metadata store and retried on app start and after signing in.
+   */
+  private async cleanupRemoteAfterFailedConnect(remoteSiteId: string): Promise<void> {
+    if (await this.deleteRemoteSite(remoteSiteId)) return;
+
+    try {
+      await pendingRemoteDeletes.add(remoteSiteId);
+    } catch {
+      // Storage being unavailable is no worse than the orphan it would have recorded.
+    }
+  }
+
+  private async deletePendingRemotes(): Promise<void> {
+    let remoteSiteIds: string[];
+    try {
+      remoteSiteIds = await pendingRemoteDeletes.list();
+    } catch {
+      return;
+    }
+
+    for (const remoteSiteId of remoteSiteIds) {
+      if (!(await this.deleteRemoteSite(remoteSiteId))) continue;
+
+      try {
+        await pendingRemoteDeletes.remove(remoteSiteId);
+      } catch {
+        // The delete worked; a stale entry only costs one `not_found` on the next pass.
+      }
+    }
+  }
+
+  /**
+   * Deletes one remote site, trying a few times with a short backoff. True when the site is
+   * gone: deleted now, or answered `not_found` because an earlier attempt already got through.
+   */
+  private async deleteRemoteSite(remoteSiteId: string): Promise<boolean> {
+    for (let attempt = 0; attempt < CLEANUP_DELETE_ATTEMPTS; attempt += 1) {
+      try {
+        await this.client.deleteSite(remoteSiteId);
+        return true;
+      } catch (error) {
+        if (error instanceof ServiceError && error.code === 'not_found') return true;
+        if (attempt === CLEANUP_DELETE_ATTEMPTS - 1) return false;
+
+        const delay = this.cleanupRetryDelayMs * 2 ** attempt;
+        if (delay > 0) await this.cleanupDelay(delay);
+      }
+    }
+
+    return false;
+  }
+
   // --- status and failures --------------------------------------------------------------
 
   private publishStatus(siteId: string, patch: StatusPatch): void {
@@ -1498,6 +1623,8 @@ export function createSyncEngine(deps: {
   debounceMs?: number;
   backoffStartMs?: number;
   backoffMaxMs?: number;
+  cleanupRetryDelayMs?: number;
+  cleanupDelay?: (ms: number) => Promise<void>;
 }): SyncEngine {
   return new SyncEngineInstance(deps);
 }

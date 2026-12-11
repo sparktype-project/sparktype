@@ -95,3 +95,41 @@ export const syncToken = {
     await removeMetadata(AUTH_STORE, TOKEN_KEY);
   },
 };
+
+/**
+ * Remote sites whose deletion failed after the first upload of a connect failed too.
+ *
+ * A remote site with no revision is invisible but still counts against the account, so it must
+ * be deleted eventually. It lives in its own metadata store (not under a site id in
+ * `servicesSyncState`, where `listSiteIds` would read it as a connected site) and holds one list.
+ */
+const PENDING_DELETES_STORE = 'servicesSyncPendingDeletes';
+const PENDING_DELETES_KEY = 'pendingRemoteDeletes';
+
+export const pendingRemoteDeletes = {
+  async list(): Promise<string[]> {
+    const stored = await readMetadata<string[]>(PENDING_DELETES_STORE, PENDING_DELETES_KEY);
+    return Array.isArray(stored) ? stored.filter((id) => typeof id === 'string' && id) : [];
+  },
+
+  async save(remoteSiteIds: string[]): Promise<void> {
+    const unique = [...new Set(remoteSiteIds.filter((id) => typeof id === 'string' && id))];
+    if (unique.length === 0) {
+      await removeMetadata(PENDING_DELETES_STORE, PENDING_DELETES_KEY);
+      return;
+    }
+    await writeMetadata(PENDING_DELETES_STORE, PENDING_DELETES_KEY, unique);
+  },
+
+  async add(remoteSiteId: string): Promise<void> {
+    const current = await pendingRemoteDeletes.list();
+    if (current.includes(remoteSiteId)) return;
+    await pendingRemoteDeletes.save([...current, remoteSiteId]);
+  },
+
+  async remove(remoteSiteId: string): Promise<void> {
+    const current = await pendingRemoteDeletes.list();
+    if (!current.includes(remoteSiteId)) return;
+    await pendingRemoteDeletes.save(current.filter((id) => id !== remoteSiteId));
+  },
+};

@@ -39,7 +39,7 @@ import { buildPublicTree, treeIndexHash } from '@/core/services/sync/builtTree';
 import { ServiceError } from '@/core/services/sync/serviceClient';
 import { pullRevision, pushSnapshot } from '@/core/services/sync/syncOps';
 import { MAX_FILE_BYTES, siteToSourceTree, sourceTreeToSite } from '@/core/services/sync/treeMapper';
-import { servicesSyncState, type ServicesSyncState } from '@/core/services/sync/syncState';
+import { servicesSyncState, pendingRemoteDeletes, type ServicesSyncState } from '@/core/services/sync/syncState';
 import { useServicesSyncStore } from '@/core/services/sync/servicesSyncStore';
 import { gitSyncService } from '@/core/services/publishing/gitSync.service';
 import { buildSiteBundle } from '@/core/services/siteBuilder.service';
@@ -462,6 +462,42 @@ describe('sync engine', () => {
     expect(storedStatus('connect-site')).toBe('synced');
   });
 
+  test('connect reports upload progress for the files the service was missing', async () => {
+    const fake = createFakeServiceClient();
+    const engine = createSyncEngine({ client: fake });
+    await saveSite(createSiteFixture('basicSite', { siteId: 'progress-site' }));
+
+    const progress: Array<{ done: number; total: number }> = [];
+    await engine.connect('progress-site', {
+      slug: 'progress-address',
+      onProgress: (next) => progress.push({ ...next }),
+    });
+
+    // A fresh site has nothing stored, so every file in both trees is uploaded exactly once.
+    const total = fake.uploadedHashes.length;
+    expect(total).toBeGreaterThan(0);
+    expect(progress[0]).toEqual({ done: 0, total });
+    expect(progress[progress.length - 1]).toEqual({ done: total, total });
+    expect(progress.map((entry) => entry.done)).toEqual(
+      Array.from({ length: total + 1 }, (_, index) => index),
+    );
+    expect(progress.every((entry) => entry.total === total)).toBe(true);
+  });
+
+  test('connect passes the chosen address to the service, and none when it is not given', async () => {
+    const fake = createFakeServiceClient();
+    const createSite = vi.spyOn(fake, 'createSite');
+    const engine = createSyncEngine({ client: fake });
+    await saveSite(createSiteFixture('basicSite', { siteId: 'slug-site' }));
+    await saveSite(createSiteFixture('basicSite', { siteId: 'no-slug-site' }));
+
+    await engine.connect('slug-site', { slug: 'my-address' });
+    await engine.connect('no-slug-site');
+
+    expect(createSite).toHaveBeenNthCalledWith(1, 'Basic Site', 'my-address');
+    expect(createSite).toHaveBeenNthCalledWith(2, 'Basic Site', undefined);
+  });
+
   test('a content change pushes once after the debounce, not per change', async () => {
     const { fake, engine, remoteSiteId } = await connectEngine(
       'debounce-site',
@@ -510,6 +546,28 @@ describe('sync engine', () => {
       status: 'synced',
     });
     expect(storedStatus('remote-origin')).toBe('synced');
+  });
+
+  test('openRemote reports each downloaded file through onProgress', async () => {
+    const fake = createFakeServiceClient();
+    const origin = createSiteFixture('basicSite', { siteId: 'progress-origin' });
+    const remote = fake.addSite('Progress Origin');
+    const { snapshot } = await siteToSourceTree(origin, {});
+    await pushSnapshot(fake, remote.id, { baseRevision: null, source: snapshot });
+
+    const progress: Array<{ done: number; total: number }> = [];
+    const engine = createSyncEngine({ client: fake });
+    await engine.openRemote(remote.id, {
+      onProgress: (next) => progress.push({ ...next }),
+    });
+
+    const total = Object.keys(snapshot.index).length;
+    expect(progress.length).toBe(total + 1);
+    expect(progress[0]).toEqual({ done: 0, total });
+    expect(progress[progress.length - 1]).toEqual({ done: total, total });
+    expect(progress.map((entry) => entry.done)).toEqual(
+      Array.from({ length: total + 1 }, (_, index) => index),
+    );
   });
 
   test('openRemote refuses when the local site already exists', async () => {
@@ -1828,12 +1886,120 @@ describe('sync engine', () => {
     fake.failures.deleteSite = () => {
       throw new ServiceError('offline');
     };
-    const engine = createSyncEngine({ client: fake });
+    const engine = createSyncEngine({ client: fake, cleanupDelay: async () => {} });
     await saveSite(lineSite(siteId));
 
     const error = await engine.connect(siteId).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ServiceError);
     expect((error as ServiceError).code).toBe('server');
+
+    // The orphan is queued for a later pass; clear it so the file's shared database stays clean.
+    await pendingRemoteDeletes.save([]);
+  });
+
+  test('a delete that only needs one more try leaves no orphan and no pending cleanup', async () => {
+    const siteId = 'connect-cleanup-retry';
+    const fake = createFakeServiceClient();
+    fake.failures.commit = () => {
+      throw new ServiceError('offline');
+    };
+    let attempts = 0;
+    fake.failures.deleteSite = () => {
+      attempts += 1;
+      // The network is back for the second attempt, as it usually is within a second.
+      if (attempts === 1) throw new ServiceError('offline');
+    };
+    const engine = createSyncEngine({ client: fake, cleanupDelay: async () => {} });
+    await saveSite(lineSite(siteId));
+
+    await expect(engine.connect(siteId)).rejects.toBeInstanceOf(ServiceError);
+
+    expect(fake.calls.deleteSite).toBe(2);
+    expect(fake.sites.size).toBe(0);
+    await expect(pendingRemoteDeletes.list()).resolves.toEqual([]);
+  });
+
+  test('a failed upload and a failed delete leave a pending cleanup that the next retry clears', async () => {
+    const siteId = 'connect-orphan';
+    const fake = createFakeServiceClient();
+    fake.failures.commit = () => {
+      throw new ServiceError('offline');
+    };
+    fake.failures.deleteSite = () => {
+      throw new ServiceError('offline');
+    };
+    const engine = createSyncEngine({ client: fake, cleanupDelay: async () => {} });
+    await saveSite(lineSite(siteId));
+
+    await expect(engine.connect(siteId)).rejects.toBeInstanceOf(ServiceError);
+
+    // Three attempts, then the orphan is recorded in the real metadata store.
+    expect(fake.calls.deleteSite).toBe(3);
+    expect(fake.sites.size).toBe(1);
+    const [remoteSiteId] = [...fake.sites.keys()];
+    await expect(pendingRemoteDeletes.list()).resolves.toEqual([remoteSiteId]);
+    await expect(storedState(siteId)).resolves.toBeNull();
+
+    // The network comes back: the next pass deletes it and forgets it.
+    delete fake.failures.deleteSite;
+    await engine.retryPendingRemoteDeletes();
+
+    expect(fake.sites.size).toBe(0);
+    await expect(pendingRemoteDeletes.list()).resolves.toEqual([]);
+  });
+
+  test('a pending cleanup the service says is gone is dropped, one that still fails is kept', async () => {
+    const fake = createFakeServiceClient();
+    const gone = fake.addSite('Already deleted');
+    const failing = fake.addSite('Still unreachable');
+    await pendingRemoteDeletes.save([gone.id, failing.id]);
+
+    // `gone` is not in the store at all, so the service answers not_found for it.
+    fake.sites.delete(gone.id);
+    fake.failures.deleteSite = (id: unknown) => {
+      if (id === failing.id) throw new ServiceError('offline');
+    };
+
+    const engine = createSyncEngine({ client: fake, cleanupDelay: async () => {} });
+    await engine.retryPendingRemoteDeletes();
+
+    expect(fake.sites.has(failing.id)).toBe(true);
+    await expect(pendingRemoteDeletes.list()).resolves.toEqual([failing.id]);
+  });
+
+  test('start retries a pending cleanup', async () => {
+    const fake = createFakeServiceClient();
+    const orphan = fake.addSite('Orphan');
+    await pendingRemoteDeletes.save([orphan.id]);
+
+    const engine = createSyncEngine({ client: fake, cleanupDelay: async () => {} });
+    const stop = engine.start();
+
+    try {
+      // Wait for the whole pass: the delete lands before the entry is removed.
+      await flushUntil(
+        async () =>
+          !fake.sites.has(orphan.id) && (await pendingRemoteDeletes.list()).length === 0,
+        'the pending cleanup',
+      );
+
+      expect(fake.calls.deleteSite).toBe(1);
+      await expect(pendingRemoteDeletes.list()).resolves.toEqual([]);
+    } finally {
+      stop();
+    }
+  });
+
+  test('a pending cleanup pass is shared, so two callers do not delete twice', async () => {
+    const fake = createFakeServiceClient();
+    const orphan = fake.addSite('Orphan');
+    await pendingRemoteDeletes.save([orphan.id]);
+
+    const engine = createSyncEngine({ client: fake, cleanupDelay: async () => {} });
+    await Promise.all([engine.retryPendingRemoteDeletes(), engine.retryPendingRemoteDeletes()]);
+
+    expect(fake.calls.deleteSite).toBe(1);
+    await expect(pendingRemoteDeletes.list()).resolves.toEqual([]);
   });
 
   // --- Task 7: the built tree follows the public snapshot ---------------------------------
