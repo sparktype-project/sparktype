@@ -17,6 +17,29 @@ type ZipEntryWithInternalData = JSZip.JSZipObject & {
   _data?: ZipEntryInternalData;
 };
 
+type ThemeFileContent = string | Blob;
+
+/** Files that are images, so they are read as bytes. Reading them as text would corrupt them. */
+const BINARY_EXTENSIONS: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+};
+
+function binaryTypeOf(path: string): string | undefined {
+  const dot = path.lastIndexOf('.');
+  return dot === -1 ? undefined : BINARY_EXTENSIONS[path.slice(dot).toLowerCase()];
+}
+
+/** Reads a zip entry: an image as bytes, anything else as text. */
+async function readZipEntry(zipEntry: JSZip.JSZipObject, path: string): Promise<ThemeFileContent> {
+  const binaryType = binaryTypeOf(path);
+  if (!binaryType) return zipEntry.async('string');
+  return new Blob([await zipEntry.async('uint8array') as BlobPart], { type: binaryType });
+}
+
 /**
  * Result of a theme import operation.
  */
@@ -33,8 +56,8 @@ export interface ThemeImportResult {
  * - with files at archive root (theme.json, base.hbs, ...)
  * - or inside a single top-level directory (my-theme/theme.json, ...)
  */
-function normalizeThemePackagePaths(files: Map<string, string>): Map<string, string> {
-  const cleaned = new Map<string, string>();
+function normalizeThemePackagePaths(files: Map<string, ThemeFileContent>): Map<string, ThemeFileContent> {
+  const cleaned = new Map<string, ThemeFileContent>();
 
   // Remove common metadata files/folders from archives.
   for (const [path, content] of files.entries()) {
@@ -55,7 +78,7 @@ function normalizeThemePackagePaths(files: Map<string, string>): Map<string, str
   if (uniqueRoots.length !== 1) return cleaned;
 
   const rootPrefix = uniqueRoots[0];
-  const normalized = new Map<string, string>();
+  const normalized = new Map<string, ThemeFileContent>();
 
   for (const [path, content] of cleaned.entries()) {
     if (!path.startsWith(rootPrefix)) continue;
@@ -135,7 +158,7 @@ export async function importThemeFromZip(
     console.log(`[Theme Import] ZIP contains ${fileCount} files`);
 
     // 3. Extract files to Map
-    const files = new Map<string, string>();
+    const files = new Map<string, ThemeFileContent>();
     let totalSize = 0;
 
     for (const [path, zipEntry] of Object.entries(zip.files)) {
@@ -162,9 +185,8 @@ export async function importThemeFromZip(
         }
       }
 
-      // Extract file content
-      const content = await zipEntry.async('string');
-      const fileSize = content.length;
+      const content = await readZipEntry(zipEntry, path);
+      const fileSize = typeof content === 'string' ? content.length : content.size;
 
       // Check per-file size limit
       if (fileSize > SECURITY_CONFIG.THEME_IMPORT_LIMITS.MAX_FILE_SIZE) {
@@ -225,7 +247,7 @@ export async function importThemeFromZip(
     // 6. Sanitize CSS files
     console.log('[Theme Import] Sanitizing CSS files...');
     for (const [path, content] of normalizedFiles.entries()) {
-      if (path.endsWith('.css')) {
+      if (path.endsWith('.css') && typeof content === 'string') {
         const sanitized = sanitizeCSS(content);
         if (sanitized !== content) {
           console.log(`[Theme Import] Sanitized CSS: ${path}`);
@@ -251,8 +273,11 @@ export async function importThemeFromZip(
 
     // 8. Save to storage
     console.log('[Theme Import] Saving to storage...');
-    const fileMap: Record<string, string> = {};
+    // Save the sanitised files, leaving out a thumbnail that validation dropped.
+    const kept = validation.files ?? normalizedFiles;
+    const fileMap: Record<string, ThemeFileContent> = {};
     normalizedFiles.forEach((content, path) => {
+      if (!kept.has(path)) return;
       fileMap[path] = content;
     });
 
@@ -339,13 +364,10 @@ export async function validateThemeZip(file: File): Promise<ThemeImportResult> {
     if ('errors' in opened) return { success: false, errors: opened.errors };
     const zip = opened.zip;
 
-    // Extract files
-    const files = new Map<string, string>();
+    // Extract files: images as bytes, everything else as text.
+    const files = new Map<string, ThemeFileContent>();
     for (const [path, zipEntry] of Object.entries(zip.files)) {
-      if (!zipEntry.dir) {
-        const content = await zipEntry.async('string');
-        files.set(path, content);
-      }
+      if (!zipEntry.dir) files.set(path, await readZipEntry(zipEntry, path));
     }
 
     // Validate

@@ -1,5 +1,6 @@
 // src/pages/sites/settings/ThemeSettingsPage.tsx
 
+import ThemePreviewCard from '@/features/themes/ThemePreviewCard';
 import { useEffect, useState, useCallback, type ChangeEvent } from 'react';
 import { useParams } from 'react-router-dom';
 
@@ -242,6 +243,13 @@ export default function ThemeSettingsPage() {
                 ))}
               </SelectContent>
             </Select>
+            <div className="mt-3 w-64">
+              <ThemePreviewCard
+                siteId={siteId}
+                themeId={selectedTheme}
+                name={availableThemes.find((theme) => theme.path === selectedTheme)?.name ?? selectedTheme}
+              />
+            </div>
           </div>
 
           <div>
