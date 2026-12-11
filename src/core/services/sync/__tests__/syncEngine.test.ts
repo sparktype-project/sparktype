@@ -462,6 +462,20 @@ describe('sync engine', () => {
     expect(storedStatus('connect-site')).toBe('synced');
   });
 
+  test('connect passes the chosen address to the service, and none when it is not given', async () => {
+    const fake = createFakeServiceClient();
+    const createSite = vi.spyOn(fake, 'createSite');
+    const engine = createSyncEngine({ client: fake });
+    await saveSite(createSiteFixture('basicSite', { siteId: 'slug-site' }));
+    await saveSite(createSiteFixture('basicSite', { siteId: 'no-slug-site' }));
+
+    await engine.connect('slug-site', { slug: 'my-address' });
+    await engine.connect('no-slug-site');
+
+    expect(createSite).toHaveBeenNthCalledWith(1, 'Basic Site', 'my-address');
+    expect(createSite).toHaveBeenNthCalledWith(2, 'Basic Site', undefined);
+  });
+
   test('a content change pushes once after the debounce, not per change', async () => {
     const { fake, engine, remoteSiteId } = await connectEngine(
       'debounce-site',

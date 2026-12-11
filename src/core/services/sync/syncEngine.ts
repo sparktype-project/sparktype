@@ -57,8 +57,11 @@ export interface EditorHooks {
 }
 
 export interface SyncEngine {
-  /** Create the remote site (name from the manifest title), push revision 1 and store the state. */
-  connect(siteId: string): Promise<void>;
+  /**
+   * Create the remote site (name from the manifest title), push revision 1 and store the state.
+   * `slug` is the address the person chose; without it the service picks one from the name.
+   */
+  connect(siteId: string, options?: { slug?: string }): Promise<void>;
   /** New device: pull the latest revision, create the local site and store the state. */
   openRemote(remoteSiteId: string): Promise<{ siteId: string }>;
   /** Clear the sync state and status only; the remote site is untouched. */
@@ -322,7 +325,7 @@ class SyncEngineInstance implements SyncEngine {
 
   // --- public surface -------------------------------------------------------------------
 
-  async connect(siteId: string): Promise<void> {
+  async connect(siteId: string, options: { slug?: string } = {}): Promise<void> {
     await withSiteSyncLock(siteId, async () => {
       if (await servicesSyncState.get(siteId)) {
         throw new Error('Site is already connected');
@@ -330,7 +333,7 @@ class SyncEngineInstance implements SyncEngine {
 
       const { site, snapshot, skipped } = await loadLocalSnapshot(siteId);
       const name = site.manifest.title?.trim() || siteId;
-      const remote = await this.client.createSite(name);
+      const remote = await this.client.createSite(name, options.slug);
 
       let pushed: { revision: number; plan: BuiltPlan; detail?: string };
       try {
