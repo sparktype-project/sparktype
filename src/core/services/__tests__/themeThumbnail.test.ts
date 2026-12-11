@@ -125,3 +125,13 @@ describe('checkThemeThumbnail', () => {
     expect(result.warnings[0]).toMatch(/800 x 800.*1200 x 900/);
   });
 });
+
+describe('checkThemeThumbnail memory', () => {
+  test('a file that is too big is turned down from its size, without reading it', async () => {
+    const readBytes = vi.fn(async () => new ArrayBuffer(0));
+    const huge = { size: THUMBNAIL_MAX_BYTES + 1, arrayBuffer: readBytes } as unknown as Blob;
+    const result = await checkThemeThumbnail('thumbnail.png', new Map([['thumbnail.png', huge]]));
+    expect(result.path).toBeUndefined();
+    expect(readBytes).not.toHaveBeenCalled();
+  });
+});

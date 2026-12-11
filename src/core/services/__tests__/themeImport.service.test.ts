@@ -4,6 +4,11 @@ import { buildZipFile, MINIMAL_THEME, type ZipEntries } from '@/test/support/zip
 
 const { saveCustomThemeBundleMock } = vi.hoisted(() => ({ saveCustomThemeBundleMock: vi.fn() }));
 vi.mock('../assetStorage.service', () => ({ saveCustomThemeBundle: saveCustomThemeBundleMock }));
+vi.mock('../themeValidation.service', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../themeValidation.service')>();
+  // Marks what it changed, so a test can tell the saved CSS is the sanitised CSS.
+  return { ...actual, sanitizeCSS: (css: string) => (css.includes('SANITISE-ME') ? css.replace('SANITISE-ME', 'sanitised') : css) };
+});
 
 import { importThemeFromZip } from '../themeImport.service';
 
@@ -215,5 +220,46 @@ describe('importThemeFromZip thumbnails', () => {
     const stored = (await bundleOf())['assets/logo.png'];
     expect(stored).toBeInstanceOf(Blob);
     expect(await bytesOfBlob(stored as Blob)).toEqual(Array.from(png));
+  });
+});
+
+describe('importThemeFromZip thumbnail edge cases', () => {
+  beforeEach(() => saveCustomThemeBundleMock.mockReset());
+
+  it('a thumbnail field that names a required file does not remove that file', async () => {
+    const result = await importThemeFromZip(await buildZipFile(themeWithThumbnail({}, 'base.hbs')), 'site-1');
+
+    expect(result.success).toBe(true);
+    expect(Object.keys(await bundleOf()).sort()).toEqual(['base.hbs', 'theme.json']);
+    expect(result.warnings?.join('\n')).toMatch(/PNG, JPG or WebP/);
+  });
+
+  it('a thumbnail field that names the manifest does not remove it either', async () => {
+    const result = await importThemeFromZip(await buildZipFile(themeWithThumbnail({}, 'theme.json')), 'site-1');
+    expect(result.success).toBe(true);
+    expect(Object.keys(await bundleOf())).toContain('theme.json');
+  });
+
+  it('an over-size image the theme itself declares is kept, not dropped as a thumbnail', async () => {
+    const manifest = JSON.parse(MINIMAL_THEME['theme.json'] as string);
+    manifest.files.push({ path: 'hero.png', type: 'asset' });
+    manifest.thumbnail = 'hero.png';
+    const big = pngBytes(1200, 900, 600 * 1024);
+    const result = await importThemeFromZip(
+      await buildZipFile({ ...MINIMAL_THEME, 'theme.json': JSON.stringify(manifest), 'hero.png': big }), 'site-1');
+
+    expect(result.success).toBe(true);
+    expect(Object.keys(await bundleOf())).toContain('hero.png');
+  });
+
+  it('saves the sanitised stylesheet, not the one as uploaded', async () => {
+    const manifest = JSON.parse(MINIMAL_THEME['theme.json'] as string);
+    manifest.files.push({ path: 'styles.css', type: 'stylesheet' });
+    const result = await importThemeFromZip(
+      await buildZipFile({ ...MINIMAL_THEME, 'theme.json': JSON.stringify(manifest), 'styles.css': 'body { color: red; } /* SANITISE-ME */' }),
+      'site-1');
+
+    expect(result.success).toBe(true);
+    expect((await bundleOf())['styles.css']).toBe('body { color: red; } /* sanitised */');
   });
 });

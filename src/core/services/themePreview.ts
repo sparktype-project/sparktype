@@ -23,7 +23,7 @@ export async function loadThemePreview(siteId: string, themeId: string): Promise
   if (!manifest) return null;
 
   const palette = buildThemePalette(manifest);
-  const thumbnail = typeof manifest.thumbnail === 'string' ? manifest.thumbnail.replace(/^\/+/, '') : undefined;
+  const thumbnail = typeof manifest.thumbnail === 'string' ? manifest.thumbnail : undefined;
   let thumbnailUrl: string | undefined;
   let dispose = () => {};
 

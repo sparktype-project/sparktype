@@ -3,7 +3,7 @@
 import Handlebars from 'handlebars';
 import { SECURITY_CONFIG } from '@/config/editorConfig';
 import type { ThemeManifest } from '@/core/types';
-import { checkThemeThumbnail } from '@/core/services/themeThumbnail';
+import { checkThemeThumbnail, hasThumbnailExtension } from '@/core/services/themeThumbnail';
 
 interface ExternalScriptDefinition {
   src?: string;
@@ -547,7 +547,17 @@ export async function validateThemePackage(
   const thumbnail = await checkThemeThumbnail(manifest.thumbnail, files);
   allWarnings.push(...thumbnail.warnings);
   const usableFiles = new Map(files);
-  if (typeof manifest.thumbnail === 'string' && !thumbnail.path) usableFiles.delete(manifest.thumbnail);
+  // Only an image that nothing else needs is dropped. A path that names a template, the manifest or
+  // an image the theme lists in `files` is left alone: it is not a thumbnail, just a wrong field.
+  const declaredFiles = new Set((manifest.files ?? []).map((file) => file.path));
+  if (
+    typeof manifest.thumbnail === 'string' &&
+    !thumbnail.path &&
+    hasThumbnailExtension(manifest.thumbnail) &&
+    !declaredFiles.has(manifest.thumbnail)
+  ) {
+    usableFiles.delete(manifest.thumbnail);
+  }
 
   // 3. Validate each file
   for (const [path, content] of usableFiles.entries()) {

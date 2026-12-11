@@ -33,6 +33,13 @@ function binaryTypeOf(path: string): string | undefined {
   return dot === -1 ? undefined : BINARY_EXTENSIONS[path.slice(dot).toLowerCase()];
 }
 
+/** Reads a zip entry: an image as bytes, anything else as text. */
+async function readZipEntry(zipEntry: JSZip.JSZipObject, path: string): Promise<ThemeFileContent> {
+  const binaryType = binaryTypeOf(path);
+  if (!binaryType) return zipEntry.async('string');
+  return new Blob([await zipEntry.async('uint8array') as BlobPart], { type: binaryType });
+}
+
 /**
  * Result of a theme import operation.
  */
@@ -178,11 +185,7 @@ export async function importThemeFromZip(
         }
       }
 
-      // Extract file content: images as bytes, everything else as text.
-      const binaryType = binaryTypeOf(path);
-      const content: ThemeFileContent = binaryType
-        ? new Blob([await zipEntry.async('uint8array') as BlobPart], { type: binaryType })
-        : await zipEntry.async('string');
+      const content = await readZipEntry(zipEntry, path);
       const fileSize = typeof content === 'string' ? content.length : content.size;
 
       // Check per-file size limit
@@ -270,9 +273,11 @@ export async function importThemeFromZip(
 
     // 8. Save to storage
     console.log('[Theme Import] Saving to storage...');
-    // `validation.files` leaves out a thumbnail that was dropped.
+    // Save the sanitised files, leaving out a thumbnail that validation dropped.
+    const kept = validation.files ?? normalizedFiles;
     const fileMap: Record<string, ThemeFileContent> = {};
-    (validation.files ?? normalizedFiles).forEach((content, path) => {
+    normalizedFiles.forEach((content, path) => {
+      if (!kept.has(path)) return;
       fileMap[path] = content;
     });
 
@@ -359,13 +364,10 @@ export async function validateThemeZip(file: File): Promise<ThemeImportResult> {
     if ('errors' in opened) return { success: false, errors: opened.errors };
     const zip = opened.zip;
 
-    // Extract files
-    const files = new Map<string, string>();
+    // Extract files: images as bytes, everything else as text.
+    const files = new Map<string, ThemeFileContent>();
     for (const [path, zipEntry] of Object.entries(zip.files)) {
-      if (!zipEntry.dir) {
-        const content = await zipEntry.async('string');
-        files.set(path, content);
-      }
+      if (!zipEntry.dir) files.set(path, await readZipEntry(zipEntry, path));
     }
 
     // Validate

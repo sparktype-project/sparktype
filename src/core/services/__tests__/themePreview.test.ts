@@ -51,6 +51,12 @@ describe('loadThemePreview', () => {
     expect((await loadThemePreview('site-1', 'journal'))?.thumbnailUrl).toBeUndefined();
   });
 
+  test('an uploaded theme whose thumbnail path starts with a slash is not looked up', async () => {
+    getJsonAsset.mockResolvedValue({ ...sparksite, thumbnail: '/thumbnail.png' });
+    getAllCustomThemeFiles.mockResolvedValue({ 'thumbnail.png': new Blob([new Uint8Array([1])]), '/thumbnail.png': undefined });
+    expect((await loadThemePreview('site-1', 'journal'))?.thumbnailUrl).toBeUndefined();
+  });
+
   test('a theme that cannot be read gives nothing', async () => {
     getJsonAsset.mockResolvedValue(null);
     expect(await loadThemePreview('site-1', 'gone')).toBeNull();
