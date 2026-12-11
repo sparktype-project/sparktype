@@ -5,7 +5,7 @@ Running log of Axo bugs, limitations and suggestions hit while designing Sparkty
 Each entry says what happened, what I expected, the workaround and how bad it is.
 Severity: **blocker** (stopped the work), **costly** (wasted many calls or tokens), **minor** (small annoyance).
 
-Last updated: 2026-12-08 (session: editor, site tree and view redesign)
+Last updated: 2026-12-11 (session: publishing and online state boards)
 
 ---
 
@@ -70,6 +70,28 @@ Last updated: 2026-12-08 (session: editor, site tree and view redesign)
 ### 1.9 Tool list is partly hidden and inconsistent — minor
 - `find_tools` says `list_skills` is loadable, but `ToolSearch select:mcp__axo__list_skills` did not return its schema, and calling it by name failed with "No such tool available".
 - Argument shapes differ between sibling tools: `update_styles` takes `updates[].nodeIds`, `set_text_content` takes `updates[].{ nodeId, textContent }`, `rename_nodes` takes `updates[].{ nodeId, name }`, `delete_nodes` takes `nodeIds`. I hit one avoidable schema error from this.
+
+
+### 1.10 Slash-path targets only resolve on the page being viewed — minor (2026-12-11)
+- `write_html` with `targetNodeId: "Board name / Editor header"` failed with "not found" for a board on another page (create_page does not switch the view). Ids work on any page. Use `get_children` on the board, then pass ids.
+
+### 1.11 `fit: "content"` on an artboard shrinks it — minor (2026-12-11)
+- `write_html fit: content` on a 1440x900 artboard resized it to 249px high. Reset the height with `update_styles` afterwards, or skip `fit` on artboards.
+
+### 1.12 Duplicating one board N times in one call works if you then position them — minor (2026-12-11)
+- `duplicate_nodes` with the same id repeated 9 times returned 9 copies, all stacked. One `update_styles` call with `left`/`top` per copy laid them out in a grid. `create_page` + `create_artboard` with `pageId` is the way to build on a new page.
+
+### 1.13 A page created through MCP does not appear in the UI until the editor reloads — costly (2026-12-11)
+- **What happened.** `create_page` succeeds and returns the page, and later calls can use its id, but the Pages panel does not list it until the editor is reloaded.
+- **Likely cause (not confirmed).** In `web/editor-handlers-comments.js`, `create_page` does `app.mutate(() => doc.pages.push(page))`, an in-place push onto the existing array. The panel's own New Page (`addPage` in `web/editor-commands-document.js`) assigns a new array: `doc.pages = made.pages`. If the panel re-renders on a changed array reference, the push is invisible to it. `update_pages` calls `UI.refresh()` explicitly, which `create_page` does not.
+- **Workaround.** Reload the editor. Work on the page by id in the meantime.
+- **Suggestion.** Build the new array the way `addPage` does, or call `UI.refresh()` after the push. Add a test that `create_page` shows up in the panel's rows.
+
+### 1.14 Agents keep writing raw values where a token exists or should exist — minor (2026-12-11)
+- **What happens.** A colour, spacing or radius value is written as a literal (`#1f2937`, `13px`) and repeated many times across a design, instead of using the nearest token, or creating one when none is close.
+- **What Axo does today.** Exact matches only: `snapTokens: true` on `write_html` and `update_styles`, and the `snap_tokens` tool, rewrite a raw value that equals a token. `review_design` reports each such match as a `token-match` hint, which is mostly noise (see 2.5). Both are opt-in, so an agent that does not pass the flag gets nothing.
+- **Gaps.** No nearest-token match for a value that is close but not equal. No reuse threshold: a value used once and a value used 40 times are treated alike. No way to create a token from a repeated value. Not on by default.
+- **Suggestion.** When a raw value repeats more than about three times in a write or on a page, `review_design` and the write result should name the nearest token (by colour distance, or the nearest step on the spacing and radius scale) with a ready `apply_ops` fix, or offer a new token when none is close. Make snapping of exact matches the default, with `snapTokens: false` to opt out. Say so in the `core-design` skill, which only says "a token wherever one exists".
 
 ---
 
