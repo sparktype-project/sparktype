@@ -182,9 +182,12 @@ export function createFakeServiceClient(): FakeServiceClient {
     const site: RemoteSite = {
       id: `fake-site-${siteCounter}`,
       name,
+      slug: `fake-site-${siteCounter}`,
       currentRevision: null,
+      liveRevision: null,
       createdAt: timestamp,
       updatedAt: timestamp,
+      url: `https://fake-site-${siteCounter}.sparktype.site`,
     };
     sites.set(site.id, { site, revisions: [] });
     return { ...site };

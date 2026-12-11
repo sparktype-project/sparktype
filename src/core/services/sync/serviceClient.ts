@@ -97,9 +97,15 @@ export interface SlugCheck {
 export interface RemoteSite {
   id: string;
   name: string;
+  /** The address label, without a protocol or the cloud domain. */
+  slug: string;
   currentRevision: number | null;
+  /** The revision being served now; `null` until the first publish goes live. */
+  liveRevision: number | null;
   createdAt: string;
   updatedAt: string;
+  /** The site's public URL, custom domain included when one is set. */
+  url: string;
 }
 
 export interface PrepareMissing {

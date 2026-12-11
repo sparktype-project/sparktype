@@ -7,6 +7,7 @@
  * inputs below, and passes `now`, so every rule here is table-testable.
  */
 
+import type { RemoteSite } from '@/core/services/sync/serviceClient';
 import type { SyncStatus } from '@/core/services/sync/syncState';
 
 /** What the page needs to know about a site stored in this browser. */
@@ -29,23 +30,8 @@ export interface SiteSyncState {
   lastError?: string;
 }
 
-/**
- * A site from `GET /v1/sites`. The services API carries `slug` and `live_revision`; the editor's
- * current `RemoteSite` in `serviceClient.ts` does not yet, so the mapping happens at the call site.
- */
-export interface RemoteSite {
-  id: string;
-  name: string;
-  /** The address label, without a protocol. */
-  slug: string;
-  currentRevision: number | null;
-  /** The revision being served now; `null` until the first publish goes live. */
-  liveRevision: number | null;
-  createdAt: string;
-  updatedAt: string;
-  /** The site's public URL, custom domain included when one is set. */
-  url: string;
-}
+/** A site from `GET /v1/sites`, as the service client returns it. */
+export type { RemoteSite };
 
 export interface AccountSummary {
   status: 'unknown' | 'signed-out' | 'signed-in' | 'unreachable';

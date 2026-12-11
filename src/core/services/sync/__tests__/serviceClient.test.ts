@@ -18,9 +18,12 @@ interface FetchCall {
 const SITE: RemoteSite = {
   id: 'site-1',
   name: 'My site',
+  slug: 'my-site',
   currentRevision: 2,
+  liveRevision: 2,
   createdAt: '2026-12-01T00:00:00.000Z',
   updatedAt: '2026-12-02T00:00:00.000Z',
+  url: 'https://my-site.sparktype.site',
 };
 
 function json(body: unknown, status = 200): Response {
