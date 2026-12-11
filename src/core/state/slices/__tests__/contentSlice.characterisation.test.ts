@@ -104,6 +104,7 @@ describe('contentSlice characterisation', () => {
       'deleteTagGroup',
       'getApplicableTagGroups',
       'getTagsForGroup',
+      'renamePageKeepingAddress',
       'repositionNode',
       'setAsHomepage',
       'setNavVisibility',

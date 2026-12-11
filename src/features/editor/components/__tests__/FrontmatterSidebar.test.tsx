@@ -4,7 +4,10 @@ import type { CollectionContext } from '@/core/services/collectionContext.servic
 
 const { storeState } = vi.hoisted(() => ({ storeState: {} as Record<string, unknown> }));
 vi.mock('@/core/state/useAppStore', () => ({
-  useAppStore: (selector: (state: Record<string, unknown>) => unknown) => selector(storeState),
+  useAppStore: Object.assign(
+    (selector: (state: Record<string, unknown>) => unknown) => selector(storeState),
+    { getState: () => storeState },
+  ),
 }));
 vi.mock('@/core/services/config/configHelpers.service', () => ({ getAvailableLayouts: async () => [] }));
 vi.mock('@/features/editor/components/forms/LayoutSelector', () => ({ default: () => <div>Layout selector</div> }));
@@ -12,6 +15,7 @@ vi.mock('@/features/editor/components/forms/PageMetaDataForm', () => ({
   default: ({ hiddenFields }: { hiddenFields?: string[] }) => <div>Details form hiding {(hiddenFields ?? []).join(',')}</div>,
 }));
 vi.mock('@/features/editor/components/forms/SeoSettingsForm', () => ({ default: () => <div>SEO form</div> }));
+vi.mock('@/features/editor/components/forms/AddressField', () => ({ default: () => <div>Address field</div> }));
 vi.mock('@/features/editor/components/forms/ParentPagePicker', () => ({ default: () => <div>Parent picker</div> }));
 vi.mock('@/features/editor/components/forms/MenuSettings', () => ({ default: () => <div>Menu settings</div> }));
 vi.mock('@/features/editor/components/TagSelector', () => ({ MultiTagSelector: () => <div>Tag selector</div> }));
@@ -33,11 +37,10 @@ function renderSidebar(overrides: Record<string, unknown> = {}) {
 }
 
 describe('FrontmatterSidebar', () => {
-  test('a page shows layout, a read-only address, parent, menu settings and details without a second menu title', async () => {
+  test('a page shows layout, an editable address, parent, menu settings and details without a second menu title', async () => {
     renderSidebar();
     expect(await screen.findByText('Layout selector')).toBeInTheDocument();
-    expect(screen.getByTestId('page-address')).toHaveTextContent('/about');
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByText('Address field')).toBeInTheDocument();
     expect(screen.getByText('Parent picker')).toBeInTheDocument();
     expect(screen.getByText('Menu settings')).toBeInTheDocument();
     expect(screen.getByText('Details form hiding menuTitle')).toBeInTheDocument();
@@ -62,6 +65,19 @@ describe('FrontmatterSidebar', () => {
     expect(storeState.setAsHomepage).toHaveBeenCalledWith('s1', 'content/about.md');
   });
 
+  test('using a page as the homepage refreshes the open page with the redirect the store just recorded', async () => {
+    const onFrontmatterChange = vi.fn();
+    renderSidebar({ onFrontmatterChange });
+    // The store action records the page's old address in the file's frontmatter.
+    storeState.setAsHomepage = vi.fn(async () => {
+      storeState.getSiteById = () => ({ contentFiles: [{ path: 'content/about.md', frontmatter: { homepage: true, redirect_from: ['/about'] } }] });
+    });
+    await screen.findByText('Layout selector');
+    await userEvent.click(screen.getByRole('switch', { name: 'Use as homepage' }));
+    // Without this the editor's older copy of the frontmatter would erase it on the next save.
+    await vi.waitFor(() => expect(onFrontmatterChange).toHaveBeenCalledWith({ homepage: true, redirect_from: ['/about'] }));
+  });
+
   test('delete page asks first, then deletes', async () => {
     const onDelete = vi.fn();
     renderSidebar({ onDelete });
@@ -77,7 +93,7 @@ describe('FrontmatterSidebar', () => {
     renderSidebar({ collectionContext: itemContext });
     expect(await screen.findByText('Tag selector')).toBeInTheDocument();
     expect(screen.queryByText('Layout selector')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('page-address')).not.toBeInTheDocument();
+    expect(screen.queryByText('Address field')).not.toBeInTheDocument();
     expect(screen.queryByText('Parent picker')).not.toBeInTheDocument();
     expect(screen.queryByText('Menu settings')).not.toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: 'Use as homepage' })).not.toBeInTheDocument();

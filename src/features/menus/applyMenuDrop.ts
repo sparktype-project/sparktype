@@ -1,6 +1,11 @@
 import type { StructureNode } from '@/core/types';
 import type { MenuRow } from './menuTree';
 import { dropRefusalMessage, resolveMenuDrop } from './menuDrop';
+import { findNodeByPath } from '@/core/services/fileTree.service';
+
+function countDescendants(node: StructureNode | undefined | null): number {
+  return (node?.children ?? []).reduce((total, child) => total + 1 + countDescendants(child), 0);
+}
 
 function findSiblings(nodes: StructureNode[], path: string): StructureNode[] | undefined {
   if (nodes.some((n) => n.path === path)) return nodes;
@@ -18,6 +23,7 @@ export interface PendingMove {
   from: string;
   to: string;
   confirmLabel: string;
+  affectedCount: number;
 }
 
 /**
@@ -39,12 +45,14 @@ export function applyMenuDrop(args: {
   const drop = resolveMenuDrop({ structure, rows, activePath, overPath, offsetX });
   if (!drop.ok) return refuse(dropRefusalMessage(drop.reason));
 
+  // Dropped back where it was (same parent, same place; sideways drift only): nothing to save.
   if (!drop.parentChanged) {
-    // Dropped back where it was (sideways drift only): nothing to save.
     const siblings = findSiblings(structure, activePath);
     if (siblings && siblings.findIndex((n) => n.path === activePath) === drop.index) return;
     return reposition(activePath, drop.parentPath, drop.index);
   }
+  // A move that does not change the address (a collection page) has nothing to confirm.
+  if (drop.from === drop.to) return reposition(activePath, drop.parentPath, drop.index);
 
   const label = rows.find((r) => r.path === activePath)?.label ?? 'page';
   const parentLabel = rows.find((r) => r.path === drop.parentPath)?.label;
@@ -56,5 +64,6 @@ export function applyMenuDrop(args: {
     from: drop.from,
     to: drop.to,
     confirmLabel: `Move ${label}`,
+    affectedCount: countDescendants(findNodeByPath(structure, activePath)),
   });
 }

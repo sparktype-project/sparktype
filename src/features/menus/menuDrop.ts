@@ -95,7 +95,8 @@ export function resolveMenuDrop(args: {
     parentPath,
     index,
     parentChanged: parentPath !== active.parentPath,
-    from: getAddress(activeNode.slug, false),
-    to: getAddress(moves.slug, false),
+    // A collection page is its collection's address wherever it sits, so a move does not change it.
+    from: active.address,
+    to: active.isCollection ? active.address : getAddress(moves.slug, false),
   };
 }
