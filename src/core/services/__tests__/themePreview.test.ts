@@ -28,7 +28,9 @@ describe('loadThemePreview', () => {
   });
 
   test('a theme with no thumbnail has a palette and no url', async () => {
-    getJsonAsset.mockResolvedValue(sparksite);
+    const withoutThumbnail: Record<string, unknown> = { ...sparksite };
+    delete withoutThumbnail.thumbnail;
+    getJsonAsset.mockResolvedValue(withoutThumbnail);
     const preview = await loadThemePreview('site-1', 'sparksite');
     expect(preview?.thumbnailUrl).toBeUndefined();
     expect(preview?.palette.swatches.length).toBe(4);
@@ -46,6 +48,12 @@ describe('loadThemePreview', () => {
   test('an uploaded theme whose thumbnail is missing from storage has no url', async () => {
     getJsonAsset.mockResolvedValue({ ...sparksite, thumbnail: 'thumbnail.png' });
     getAllCustomThemeFiles.mockResolvedValue({});
+    expect((await loadThemePreview('site-1', 'journal'))?.thumbnailUrl).toBeUndefined();
+  });
+
+  test('an uploaded theme whose thumbnail path starts with a slash is not looked up', async () => {
+    getJsonAsset.mockResolvedValue({ ...sparksite, thumbnail: '/thumbnail.png' });
+    getAllCustomThemeFiles.mockResolvedValue({ 'thumbnail.png': new Blob([new Uint8Array([1])]), '/thumbnail.png': undefined });
     expect((await loadThemePreview('site-1', 'journal'))?.thumbnailUrl).toBeUndefined();
   });
 

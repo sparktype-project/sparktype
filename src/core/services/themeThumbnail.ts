@@ -65,6 +65,12 @@ export function readImageDimensions(bytes: Uint8Array): ImageDimensions | null {
   return null;
 }
 
+/** True for a path with a thumbnail extension (PNG, JPG or WebP), whatever its case. */
+export function hasThumbnailExtension(path: string): boolean {
+  const extension = path.slice(path.lastIndexOf('.')).toLowerCase();
+  return (THUMBNAIL_EXTENSIONS as readonly string[]).includes(extension);
+}
+
 async function bytesOf(content: string | Blob): Promise<Uint8Array> {
   if (typeof content === 'string') return new TextEncoder().encode(content);
   return new Uint8Array(await content.arrayBuffer());
@@ -89,14 +95,16 @@ export async function checkThemeThumbnail(
 
   if (!validateFilePath(path).valid) return drop('the path is not allowed.');
 
-  const extension = path.slice(path.lastIndexOf('.')).toLowerCase();
-  if (!(THUMBNAIL_EXTENSIONS as readonly string[]).includes(extension)) return drop('it must be a PNG, JPG or WebP.');
+  if (!hasThumbnailExtension(path)) return drop('it must be a PNG, JPG or WebP.');
 
   const content = files.get(path);
   if (content === undefined) return drop('the file is not in the theme.');
 
+  // The size is known before the file is read, so a big file is never loaded into memory.
+  const size = typeof content === 'string' ? content.length : content.size;
+  if (size > THUMBNAIL_MAX_BYTES) return drop('it is larger than 500 KB.');
+
   const bytes = await bytesOf(content);
-  if (bytes.length > THUMBNAIL_MAX_BYTES) return drop('it is larger than 500 KB.');
 
   const dimensions = readImageDimensions(bytes);
   if (!dimensions) return drop("it isn't a valid image.");
