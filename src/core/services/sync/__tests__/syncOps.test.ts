@@ -66,6 +66,99 @@ describe('pushSnapshot', () => {
     expect(stored?.built).toEqual(built.index);
   });
 
+  test('reports progress only for the blobs the service asked for, ending at the total', async () => {
+    const fake = createFakeServiceClient();
+    const remote = fake.addSite('Site');
+    const source = await snapshot({ 'manifest.json': '{"siteId":"s"}', 'content/home.md': '# Home' });
+    const built = await snapshot({ 'index.html': '<html></html>' });
+
+    // One source blob is already stored, so the server does not ask for it.
+    const manifestHash = source.index['manifest.json'].hash;
+    fake.putBlob(manifestHash, source.files.get('manifest.json')!);
+
+    const progress: Array<{ done: number; total: number }> = [];
+    await pushSnapshot(fake, remote.id, {
+      baseRevision: null,
+      source,
+      built,
+      onProgress: (next) => progress.push({ ...next }),
+    });
+
+    const total = Object.keys(source.index).length + Object.keys(built.index).length - 1;
+    expect(progress[0]).toEqual({ done: 0, total });
+    expect(progress[progress.length - 1]).toEqual({ done: total, total });
+    expect(progress.map((entry) => entry.done)).toEqual(
+      Array.from({ length: total + 1 }, (_, index) => index),
+    );
+    expect(progress.every((entry) => entry.total === total)).toBe(true);
+    expect(fake.calls.uploadBlob).toBe(total);
+  });
+
+  test('keeps done correct while uploads run in parallel', async () => {
+    const fake = createFakeServiceClient();
+    const remote = fake.addSite('Site');
+    const files: Record<string, string> = {};
+    for (let index = 0; index < 9; index += 1) {
+      files[`content/${index}.md`] = `# ${index}`;
+    }
+    const source = await snapshot(files);
+
+    const originalUpload = fake.uploadBlob.bind(fake);
+    fake.uploadBlob = async (missing, bytes) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return originalUpload(missing, bytes);
+    };
+
+    const progress: Array<{ done: number; total: number }> = [];
+    await pushSnapshot(fake, remote.id, {
+      baseRevision: null,
+      source,
+      onProgress: (next) => progress.push({ ...next }),
+    });
+
+    expect(progress[progress.length - 1]).toEqual({ done: 9, total: 9 });
+    expect(progress.map((entry) => entry.done)).toEqual(
+      Array.from({ length: 10 }, (_, index) => index),
+    );
+    expect(progress.every((entry) => entry.total === 9)).toBe(true);
+  });
+
+  test('progress does not go backwards when a missing blob is uploaded again', async () => {
+    const fake = createFakeServiceClient();
+    const remote = fake.addSite('Site');
+    const source = await snapshot({ 'content/home.md': '# Home' });
+    const hash = source.index['content/home.md'].hash;
+    let firstCommit = true;
+
+    fake.failures.commit = () => {
+      if (!firstCommit) return;
+      firstCommit = false;
+      fake.removeBlob(hash);
+      throw new ServiceError('missing_blobs', 422);
+    };
+
+    const progress: Array<{ done: number; total: number }> = [];
+    await pushSnapshot(fake, remote.id, {
+      baseRevision: null,
+      source,
+      onProgress: (next) => progress.push({ ...next }),
+    });
+
+    expect(progress[0]).toEqual({ done: 0, total: 1 });
+    expect(progress[progress.length - 1]).toEqual({ done: 1, total: 1 });
+    expect(progress.map((entry) => entry.done)).toEqual([0, 1, 1]);
+  });
+
+  test('works unchanged when no progress callback is given', async () => {
+    const fake = createFakeServiceClient();
+    const remote = fake.addSite('Site');
+    const source = await snapshot({ 'content/home.md': '# Home' });
+
+    await expect(
+      pushSnapshot(fake, remote.id, { baseRevision: null, source }),
+    ).resolves.toEqual({ revision: 1 });
+  });
+
   test('a second push of an unchanged tree uploads nothing', async () => {
     const fake = createFakeServiceClient();
     const remote = fake.addSite('Site');

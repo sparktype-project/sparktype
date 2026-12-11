@@ -462,6 +462,28 @@ describe('sync engine', () => {
     expect(storedStatus('connect-site')).toBe('synced');
   });
 
+  test('connect reports upload progress for the files the service was missing', async () => {
+    const fake = createFakeServiceClient();
+    const engine = createSyncEngine({ client: fake });
+    await saveSite(createSiteFixture('basicSite', { siteId: 'progress-site' }));
+
+    const progress: Array<{ done: number; total: number }> = [];
+    await engine.connect('progress-site', {
+      slug: 'progress-address',
+      onProgress: (next) => progress.push({ ...next }),
+    });
+
+    // A fresh site has nothing stored, so every file in both trees is uploaded exactly once.
+    const total = fake.uploadedHashes.length;
+    expect(total).toBeGreaterThan(0);
+    expect(progress[0]).toEqual({ done: 0, total });
+    expect(progress[progress.length - 1]).toEqual({ done: total, total });
+    expect(progress.map((entry) => entry.done)).toEqual(
+      Array.from({ length: total + 1 }, (_, index) => index),
+    );
+    expect(progress.every((entry) => entry.total === total)).toBe(true);
+  });
+
   test('connect passes the chosen address to the service, and none when it is not given', async () => {
     const fake = createFakeServiceClient();
     const createSite = vi.spyOn(fake, 'createSite');

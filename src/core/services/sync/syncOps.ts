@@ -37,6 +37,14 @@ export class MissingLocalBytesError extends Error {
   }
 }
 
+/** Reports files uploaded so far out of the files that had to be uploaded. */
+export interface UploadProgress {
+  done: number;
+  total: number;
+}
+
+export type UploadProgressHandler = (progress: UploadProgress) => void;
+
 /**
  * Counts the files a push carries.
  *
@@ -92,6 +100,8 @@ export async function pushSnapshot(
     source: SourceSnapshot;
     built?: BuiltTreeInput;
     message?: string;
+    /** Called with the count of files the service asked for, then after each one is uploaded. */
+    onProgress?: UploadProgressHandler;
   },
 ): Promise<{ revision: number }> {
   const trees: Trees = { source: args.source.index };
@@ -106,11 +116,19 @@ export async function pushSnapshot(
     if (!localBytes.has(hash)) localBytes.set(hash, bytes);
   }
 
+  // Progress counts distinct hashes the service reported missing. A hash whose upload is retried
+  // after `missing_blobs` is not counted twice, so `done` never goes backwards or exceeds `total`.
+  const counted = new Set<string>();
+  let done = 0;
+  let total = 0;
+
   const upload = async (missing: PrepareMissing[]): Promise<void> => {
     // The service answers with one entry per missing hash. Dedupe defensively so a hash
     // shared by two paths is uploaded once.
     const byHash = new Map(missing.map((entry) => [entry.hash, entry]));
     const entries = [...byHash.values()];
+    total += entries.filter((entry) => !counted.has(entry.hash)).length;
+    args.onProgress?.({ done, total });
 
     await forEachWithConcurrency(entries, UPLOAD_CONCURRENCY, async (entry) => {
       const bytes = localBytes.get(entry.hash);
@@ -120,6 +138,12 @@ export async function pushSnapshot(
         throw new MissingLocalBytesError();
       }
       await client.uploadBlob(entry, bytes);
+
+      if (!counted.has(entry.hash)) {
+        counted.add(entry.hash);
+        done += 1;
+        args.onProgress?.({ done, total });
+      }
     });
   };
 

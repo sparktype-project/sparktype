@@ -60,8 +60,16 @@ export interface SyncEngine {
   /**
    * Create the remote site (name from the manifest title), push revision 1 and store the state.
    * `slug` is the address the person chose; without it the service picks one from the name.
+   * `onProgress` counts the files the initial push had to upload, out of those the service was
+   * missing, and reports after each one.
    */
-  connect(siteId: string, options?: { slug?: string }): Promise<void>;
+  connect(
+    siteId: string,
+    options?: {
+      slug?: string;
+      onProgress?(progress: { done: number; total: number }): void;
+    },
+  ): Promise<void>;
   /** New device: pull the latest revision, create the local site and store the state. */
   openRemote(
     remoteSiteId: string,
@@ -328,7 +336,13 @@ class SyncEngineInstance implements SyncEngine {
 
   // --- public surface -------------------------------------------------------------------
 
-  async connect(siteId: string, options: { slug?: string } = {}): Promise<void> {
+  async connect(
+    siteId: string,
+    options: {
+      slug?: string;
+      onProgress?(progress: { done: number; total: number }): void;
+    } = {},
+  ): Promise<void> {
     await withSiteSyncLock(siteId, async () => {
       if (await servicesSyncState.get(siteId)) {
         throw new Error('Site is already connected');
@@ -349,6 +363,7 @@ class SyncEngineInstance implements SyncEngine {
           plan,
           carryIndex: null,
           priorPublicHash: null,
+          onProgress: options.onProgress,
         });
       } catch (error) {
         // The site was created but its first revision never landed. Remove the empty remote site
@@ -1065,14 +1080,16 @@ class SyncEngineInstance implements SyncEngine {
     plan: BuiltPlan;
     carryIndex: TreeIndex | null;
     priorPublicHash: string | null;
+    onProgress?(progress: { done: number; total: number }): void;
   }): Promise<{ revision: number; plan: BuiltPlan; detail?: string }> {
-    const { remoteSiteId, baseRevision, source, site, plan } = args;
+    const { remoteSiteId, baseRevision, source, site, plan, onProgress } = args;
 
     try {
       const result = await pushSnapshot(this.client, remoteSiteId, {
         baseRevision,
         source,
         built: plan.built,
+        onProgress,
       });
       return { revision: result.revision, plan };
     } catch (error) {
@@ -1090,6 +1107,7 @@ class SyncEngineInstance implements SyncEngine {
           const retried = await pushSnapshot(this.client, remoteSiteId, {
             baseRevision,
             source,
+            onProgress,
           });
 
           return {
@@ -1110,6 +1128,7 @@ class SyncEngineInstance implements SyncEngine {
           baseRevision,
           source,
           built: rebuilt.snapshot,
+          onProgress,
         });
 
         return {
@@ -1135,6 +1154,7 @@ class SyncEngineInstance implements SyncEngine {
           baseRevision,
           source,
           built: carried,
+          onProgress,
         });
 
         return {

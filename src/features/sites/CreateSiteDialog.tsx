@@ -29,14 +29,13 @@ import {
 import { useAppStore } from '@/core/state/useAppStore';
 import { canCreateCloudSite, useAccountStore } from '@/core/services/sync/accountStore';
 import { ServiceError } from '@/core/services/sync/serviceClient';
-import type { BillingSummary } from '@/core/services/sync/serviceClient';
-import { getServiceClient, getSyncEngine } from '@/features/sync/engineInstance';
+import { getSyncEngine } from '@/features/sync/engineInstance';
 import { rememberIntent, takeIntent } from '@/features/sync/signInIntent';
 import { SignInDialog } from '@/features/sync/SignInDialog';
 import { AddressField } from './AddressField';
-import { buildCheckoutReturnUrl } from './checkoutReturn';
 import { createLocalSite } from './createLocalSite';
 import { CLOUD_DOMAIN, CLOUD_PRICE_LABEL, slugFromName } from './siteAddress';
+import { beginCheckout, useCheckoutResume } from './useCheckoutResume';
 import { useSlugAvailability, type SlugAvailability } from './useSlugAvailability';
 
 export interface CreateSiteDialogInitial {
@@ -62,12 +61,9 @@ interface CreateSiteDialogProps {
 
 type SiteKind = 'local' | 'cloud';
 type Step = 1 | 2;
-type CheckoutPhase = 'editing' | 'confirming' | 'cancelled';
 
 const CLOUD_CREATE_ERROR = "We couldn't create your site. Check your connection and try again.";
 const LOCAL_CREATE_ERROR = "We couldn't create your site. Try again.";
-const CHECKOUT_POLL_INTERVAL_MS = 2_000;
-const CHECKOUT_POLL_TIMEOUT_MS = 15_000;
 
 function defaultNavigate(url: string) {
   window.location.assign(url);
@@ -97,7 +93,6 @@ export function CreateSiteDialog({
   const [inlineError, setInlineError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [startingPayment, setStartingPayment] = useState(false);
-  const [phase, setPhase] = useState<CheckoutPhase>('editing');
   const [resumeCheckout, setResumeCheckout] = useState(false);
   const [forcedLimit, setForcedLimit] = useState(false);
   const [forcedSuspended, setForcedSuspended] = useState(false);
@@ -109,8 +104,6 @@ export function CreateSiteDialog({
   const cloudCardRef = useRef<HTMLDivElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const creatingRef = useRef(false);
-  const resumeStarted = useRef(false);
-  const pollToken = useRef(0);
 
   useEffect(() => {
     initialRef.current = initial;
@@ -118,10 +111,7 @@ export function CreateSiteDialog({
 
   // Each opening starts from the caller's request; a parent re-render cannot reset the entries.
   useEffect(() => {
-    if (!open) {
-      pollToken.current += 1;
-      return;
-    }
+    if (!open) return;
 
     const start = initialRef.current;
     const resuming = Boolean(start?.resumeCheckout && start.name && start.slug);
@@ -134,13 +124,11 @@ export function CreateSiteDialog({
     setInlineError(null);
     setCreating(false);
     setStartingPayment(false);
-    setPhase('editing');
     setForcedLimit(false);
     setForcedSuspended(false);
     setForcedPayment(false);
     setAvailabilityOverride(null);
     setResumeCheckout(Boolean(start?.resumeCheckout && start.name && start.slug));
-    resumeStarted.current = false;
     creatingRef.current = false;
   }, [open]);
 
@@ -149,12 +137,6 @@ export function CreateSiteDialog({
     if (step === 1) localCardRef.current?.focus();
     else nameInputRef.current?.focus();
   }, [open, step]);
-
-  useEffect(() => {
-    return () => {
-      pollToken.current += 1;
-    };
-  }, []);
 
   const account = { status: accountStatus, billing, remoteSites };
   const refusal = canCreateCloudSite(account);
@@ -166,11 +148,6 @@ export function CreateSiteDialog({
   const cloudDisabled = limitReached || lapsed;
   const needsPayment =
     forcedPayment || (billing?.enforced === true && billing.state === 'none');
-
-  const checkedAvailability = useSlugAvailability(slug, {
-    enabled: open && step === 2 && kind === 'cloud' && !signedOut && phase !== 'confirming',
-  });
-  const availability = availabilityOverride ?? checkedAvailability;
 
   const handleNameChange = (value: string) => {
     setName(value);
@@ -189,7 +166,7 @@ export function CreateSiteDialog({
   const handleOpenChange = (next: boolean) => {
     if (!next && creatingRef.current) return;
     if (!next) {
-      pollToken.current += 1;
+      resetCheckout();
       setIsSignInOpen(false);
     }
     onOpenChange(next);
@@ -274,8 +251,7 @@ export function CreateSiteDialog({
         onOpenChange(false);
         navigate(`/sites/${siteId}/edit`);
       } catch (error) {
-        // Leave the confirming state so a failed create never traps the person in a busy step.
-        setPhase('editing');
+        // The hook already left the confirming state, so a failed create never traps the person.
 
         // The local site was made for this attempt; never leave it behind if the cloud refused.
         if (siteId) {
@@ -325,67 +301,46 @@ export function CreateSiteDialog({
     [accountStatus, deleteSiteAndState, name, navigate, onOpenChange, slug],
   );
 
+  const completeCheckout = useCallback(async () => {
+    setResumeCheckout(false);
+    takeIntent();
+    await createCloudSite({ skipSignInGate: true });
+  }, [createCloudSite]);
+
+  const {
+    phase,
+    checkAgain,
+    reset: resetCheckout,
+  } = useCheckoutResume({
+    active: open && resumeCheckout,
+    onActive: completeCheckout,
+  });
+
+  const checkedAvailability = useSlugAvailability(slug, {
+    enabled: open && step === 2 && kind === 'cloud' && !signedOut && phase !== 'confirming',
+  });
+  const availability = availabilityOverride ?? checkedAvailability;
+
   const startPayment = useCallback(async () => {
     const title = name.trim();
     if (!title || !slug || startingPayment) return;
 
     setStartingPayment(true);
     setInlineError(null);
-    setPhase('editing');
+    resetCheckout();
     rememberIntent({ type: 'create-cloud', name: title, slug });
 
     try {
-      const { url } = await getServiceClient().startCheckout({
-        returnTo: buildCheckoutReturnUrl(window.location.origin),
+      await beginCheckout({
+        returnTo: window.location.origin,
+        navigate: onNavigate,
       });
-      onNavigate(url);
     } catch {
       setInlineError(CLOUD_CREATE_ERROR);
     } finally {
       setStartingPayment(false);
     }
-  }, [name, onNavigate, slug, startingPayment]);
-
-  const pollBilling = useCallback(async () => {
-    const token = ++pollToken.current;
-    resumeStarted.current = true;
-    setPhase('confirming');
-    setInlineError(null);
-
-    const startedAt = Date.now();
-    let first = true;
-
-    for (;;) {
-      if (!first && Date.now() - startedAt >= CHECKOUT_POLL_TIMEOUT_MS) break;
-      first = false;
-
-      try {
-        const summary: BillingSummary = await getServiceClient().getBilling();
-        if (token !== pollToken.current) return;
-
-        if (summary.state === 'active') {
-          takeIntent();
-          await createCloudSite({ skipSignInGate: true });
-          return;
-        }
-      } catch {
-        if (token !== pollToken.current) return;
-      }
-
-      if (token !== pollToken.current) return;
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, CHECKOUT_POLL_INTERVAL_MS);
-      });
-      if (token !== pollToken.current) return;
-    }
-
-    setPhase('cancelled');
-  }, [createCloudSite]);
-
-  useEffect(() => {
-    if (!open || !resumeCheckout || resumeStarted.current) return;
-    void pollBilling();
-  }, [open, resumeCheckout, pollBilling]);
+  }, [name, onNavigate, resetCheckout, slug, startingPayment]);
 
   const handleCloudPrimary = () => {
     if (creating || phase === 'confirming') return;
@@ -633,17 +588,14 @@ export function CreateSiteDialog({
                 <button
                   type="button"
                   className="font-medium underline underline-offset-4"
-                  onClick={() => {
-                    resumeStarted.current = false;
-                    void pollBilling();
-                  }}
+                  onClick={checkAgain}
                 >
                   Already paid? Check again
                 </button>
               </div>
             )}
 
-            {needsPayment && phase === 'editing' && (
+            {needsPayment && phase === 'idle' && (
               <div className="flex items-start gap-2 rounded-md bg-muted px-3 py-2 text-sm text-foreground">
                 <CreditCard className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <p>
