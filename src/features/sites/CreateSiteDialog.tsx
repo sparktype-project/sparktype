@@ -41,7 +41,6 @@ import { AddressField } from './AddressField';
 import { createLocalSite } from './createLocalSite';
 import { CLOUD_DOMAIN, CLOUD_PRICE_LABEL, slugFromName } from './siteAddress';
 import { NEW_FILE_SLUG_MARKER } from '@/config/editorConfig';
-import { withoutPersistenceWarning } from '@/core/services/storage/storagePersistence.service';
 import { beginCheckout, useCheckoutResume } from './useCheckoutResume';
 import { rememberLastSignInEmail } from './useSignInResume';
 import { useSlugAvailability, type SlugAvailability } from './useSlugAvailability';
@@ -285,10 +284,8 @@ export function CreateSiteDialog({
       let siteId: string | null = null;
 
       try {
-        await withoutPersistenceWarning(async () => {
-          ({ siteId } = await createLocalSite({ title }));
-          await getSyncEngine().connect(siteId as string, { slug });
-        });
+        ({ siteId } = await createLocalSite({ title }));
+        await getSyncEngine().connect(siteId, { slug });
         // The sites page should show the new cloud site next time without a reload. Navigation
         // does not wait for it, and a failed list refresh changes nothing here.
         void useAccountStore.getState().refreshRemoteSites().catch(() => {});

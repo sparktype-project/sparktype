@@ -4,15 +4,9 @@ import {
   getStoragePersistenceStatus,
   requestStoragePersistence,
   resetStoragePersistenceForTests,
-  withoutPersistenceWarning,
+  subscribeToPersistenceRefusal,
+  wasPersistenceRefused,
 } from '../storagePersistence.service';
-import { servicesSyncState } from '@/core/services/sync/syncState';
-
-const { toastWarning } = vi.hoisted(() => ({ toastWarning: vi.fn() }));
-vi.mock('sonner', () => ({ toast: { warning: toastWarning } }));
-vi.mock('@/core/services/sync/syncState', () => ({ servicesSyncState: { get: vi.fn() } }));
-
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function stubStorage(storage: Partial<StorageManager> | undefined) {
   Object.defineProperty(navigator, 'storage', { value: storage, configurable: true });
@@ -21,8 +15,7 @@ function stubStorage(storage: Partial<StorageManager> | undefined) {
 describe('storagePersistence.service', () => {
   beforeEach(() => {
     resetStoragePersistenceForTests();
-    toastWarning.mockClear();
-    vi.mocked(servicesSyncState.get).mockReset().mockResolvedValue(null);
+    localStorage.clear();
   });
   afterEach(() => stubStorage(undefined));
 
@@ -84,45 +77,36 @@ describe('storagePersistence.service', () => {
     await expect(getStoragePersistenceStatus()).resolves.toBe('best-effort');
   });
 
-  describe('ensureStoragePersistence warning', () => {
-    function refuse() {
-      stubStorage({ persist: vi.fn().mockResolvedValue(false), persisted: vi.fn().mockResolvedValue(false) });
-    }
+  it('remembers a refusal across reloads and tells subscribers', async () => {
+    stubStorage({ persist: vi.fn().mockResolvedValue(false), persisted: vi.fn().mockResolvedValue(false) });
+    const listener = vi.fn();
+    const unsubscribe = subscribeToPersistenceRefusal(listener);
 
-    it('warns once when the browser refuses and the site only lives on this device', async () => {
-      refuse();
-      ensureStoragePersistence('local-site');
-      ensureStoragePersistence('local-site');
-      await flush();
-      expect(toastWarning).toHaveBeenCalledTimes(1);
-    });
+    expect(wasPersistenceRefused()).toBe(false);
+    await requestStoragePersistence(vi.fn());
 
-    it('stays quiet for a site that syncs to the cloud', async () => {
-      refuse();
-      vi.mocked(servicesSyncState.get).mockResolvedValue({ siteId: 'cloud-site' } as never);
-      ensureStoragePersistence('cloud-site');
-      await flush();
-      expect(toastWarning).not.toHaveBeenCalled();
-    });
+    expect(wasPersistenceRefused()).toBe(true);
+    expect(listener).toHaveBeenCalled();
+    unsubscribe();
+  });
 
-    it('stays quiet while a cloud site is being created, then warns for a later local save', async () => {
-      refuse();
-      await withoutPersistenceWarning(async () => {
-        ensureStoragePersistence('new-cloud-site');
-        await flush();
-      });
-      expect(toastWarning).not.toHaveBeenCalled();
+  it('forgets the refusal once the browser grants persistence', async () => {
+    localStorage.setItem('sparktype:storage-persistence-refused', '1');
+    stubStorage({ persist: vi.fn().mockResolvedValue(true), persisted: vi.fn().mockResolvedValue(false) });
 
-      ensureStoragePersistence('local-site');
-      await flush();
-      expect(toastWarning).toHaveBeenCalledTimes(1);
-    });
+    await requestStoragePersistence(vi.fn());
 
-    it('stays quiet when the browser grants persistence', async () => {
-      stubStorage({ persist: vi.fn().mockResolvedValue(true), persisted: vi.fn().mockResolvedValue(false) });
-      ensureStoragePersistence('local-site');
-      await flush();
-      expect(toastWarning).not.toHaveBeenCalled();
-    });
+    expect(wasPersistenceRefused()).toBe(false);
+  });
+
+  it('shows no toast: a refusal is reported through the notice, not a warning', async () => {
+    stubStorage({ persist: vi.fn().mockResolvedValue(false), persisted: vi.fn().mockResolvedValue(false) });
+    const { toast } = await import('sonner');
+    const warning = vi.spyOn(toast, 'warning');
+
+    ensureStoragePersistence();
+    await requestStoragePersistence(vi.fn());
+
+    expect(warning).not.toHaveBeenCalled();
   });
 });

@@ -34,7 +34,7 @@ import {
 } from '@/features/sync/signInIntent';
 import { SignInDialog } from '@/features/sync/SignInDialog';
 import { AddressField } from './AddressField';
-import { CLOUD_DOMAIN, CLOUD_PRICE_LABEL, slugFromName } from './siteAddress';
+import { CLOUD_PRICE_LABEL, slugFromName } from './siteAddress';
 import { beginCheckout, useCheckoutResume } from './useCheckoutResume';
 import { rememberLastSignInEmail } from './useSignInResume';
 import { useSlugAvailability, type SlugAvailability } from './useSlugAvailability';
@@ -55,6 +55,8 @@ interface MoveToCloudDialogProps {
   site: MoveToCloudSite | null;
   initial?: MoveToCloudDialogInitial;
   onOpenSite?(siteId: string): void;
+  /** Opens the flow that takes the site online. */
+  onTakeOnline?(siteId: string): void;
   onFixBilling?(): void;
   /** Where checkout sends the browser. Injected by tests so they never navigate. */
   onNavigate?(url: string): void;
@@ -82,6 +84,7 @@ export function MoveToCloudDialog({
   site,
   initial,
   onOpenSite,
+  onTakeOnline,
   onFixBilling,
   onNavigate = defaultNavigate,
 }: MoveToCloudDialogProps) {
@@ -336,7 +339,6 @@ export function MoveToCloudDialog({
     !slug ||
     (!signedOut && !availableForMove);
 
-  const address = `${slug}.${CLOUD_DOMAIN}`;
   // The notice states end with their own Close; two controls with that name would confuse.
   const noticeOnly = view === 'choose' && (limitReached || lapsed);
 
@@ -475,18 +477,8 @@ export function MoveToCloudDialog({
               />
             </div>
             <p className="text-sm text-muted-foreground" role="status">
-              Uploading your site. {progress.done} of {progress.total} files.
+              Uploading your site. Keep this tab open until it&apos;s done.
             </p>
-            <p className="text-xs text-muted-foreground">Keep this tab open until it&apos;s done.</p>
-          </div>
-        )}
-
-        {view === 'done' && (
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              It now syncs across your devices. It stays offline until you take it online.
-            </p>
-            <p className="text-sm font-medium">{address}</p>
           </div>
         )}
 
@@ -539,17 +531,24 @@ export function MoveToCloudDialog({
 
           {view === 'done' && (
             <>
-              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
-                Done
-              </Button>
               <Button
                 type="button"
+                variant="outline"
                 onClick={() => {
                   onOpenSite?.(site.id);
                   handleOpenChange(false);
                 }}
               >
-                Open {site.name}
+                Edit site
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  onTakeOnline?.(site.id);
+                  handleOpenChange(false);
+                }}
+              >
+                Take site online
               </Button>
             </>
           )}

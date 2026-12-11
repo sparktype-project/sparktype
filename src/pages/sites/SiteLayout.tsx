@@ -16,6 +16,8 @@ import { HeaderContext } from '@/core/contexts/HeaderContext.shared';
 import AppHeaderContent from '@/features/shell/AppHeaderContent';
 import { SiteSidebar } from '@/features/shell/SiteSidebar';
 import Loader from '@/core/components/ui/Loader';
+import StorageNoticeBanner from '@/features/backup/StorageNoticeBanner';
+import { useSiteOnlineState } from '@/features/sites/useSiteOnlineState';
 
 /**
  * A simple loading component displayed while the core site data is being fetched.
@@ -47,6 +49,8 @@ export default function SiteLayout() {
     };
   }, [siteId, site, loadSite, setActiveSiteId]);
 
+  const isLocalSite = useSiteOnlineState(siteId ?? '').kind === 'local';
+
   if (!site || !site.contentFiles) {
     return <SiteLayoutLoader />;
   }
@@ -61,6 +65,9 @@ export default function SiteLayout() {
         <UnifiedHeader showLogo={false}>
           {headerContent || <AppHeaderContent />}
         </UnifiedHeader>
+        {isLocalSite && siteId ? (
+          <StorageNoticeBanner sites={[{ siteId, title: site.manifest.title }]} />
+        ) : null}
           {showSidebar && siteId && <SiteSidebar siteId={siteId} pathname={pathname} />}
 
           <main className={cn('flex-1 overflow-hidden', showSidebar && 'pb-16 md:pb-0 md:ml-56')}>

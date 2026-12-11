@@ -16,6 +16,7 @@ const {
   connectMock,
   onOpenChangeMock,
   onOpenSiteMock,
+  onTakeOnlineMock,
   onFixBillingMock,
   onNavigateMock,
 } = vi.hoisted(() => ({
@@ -25,6 +26,7 @@ const {
   connectMock: vi.fn(),
   onOpenChangeMock: vi.fn(),
   onOpenSiteMock: vi.fn(),
+  onTakeOnlineMock: vi.fn(),
   onFixBillingMock: vi.fn(),
   onNavigateMock: vi.fn(),
 }));
@@ -53,6 +55,7 @@ function renderDialog(props: Partial<ComponentProps<typeof MoveToCloudDialog>> =
       onOpenChange={onOpenChangeMock}
       site={site}
       onOpenSite={onOpenSiteMock}
+      onTakeOnline={onTakeOnlineMock}
       onFixBilling={onFixBillingMock}
       onNavigate={onNavigateMock}
       {...props}
@@ -131,6 +134,7 @@ describe('MoveToCloudDialog', () => {
     connectMock.mockReset();
     onOpenChangeMock.mockReset();
     onOpenSiteMock.mockReset();
+    onTakeOnlineMock.mockReset();
     onFixBillingMock.mockReset();
     onNavigateMock.mockReset();
 
@@ -271,8 +275,9 @@ describe('MoveToCloudDialog', () => {
     const { report, finish } = await moveWithMockedProgress();
 
     expect(screen.getByRole('heading', { name: 'Moving Harbour café' })).toBeInTheDocument();
-    expect(screen.getByText('Uploading your site. 0 of 0 files.')).toBeInTheDocument();
-    expect(screen.getByText("Keep this tab open until it's done.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Uploading your site. Keep this tab open until it's done."),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
 
@@ -280,7 +285,7 @@ describe('MoveToCloudDialog', () => {
       report({ done: 2, total: 5 });
     });
 
-    expect(screen.getByText('Uploading your site. 2 of 5 files.')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '2 of 5 files');
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '2');
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '5');
 
@@ -314,16 +319,9 @@ describe('MoveToCloudDialog', () => {
     expect(
       await screen.findByRole('heading', { name: 'Harbour café is on Sparktype Cloud' }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'It now syncs across your devices. It stays offline until you take it online.',
-      ),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/stays offline/)).not.toBeInTheDocument();
 
-    expect(screen.getByText('harbour-cafe.sparktype.site')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'harbour-cafe.sparktype.site' })).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Open Harbour café' }));
+    await user.click(screen.getByRole('button', { name: 'Edit site' }));
     expect(onOpenSiteMock).toHaveBeenCalledWith('local-1');
     expect(onOpenChangeMock).toHaveBeenCalledWith(false);
   });
@@ -337,8 +335,23 @@ describe('MoveToCloudDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Move to Sparktype Cloud' }));
     await screen.findByRole('heading', { name: 'Harbour café is on Sparktype Cloud' });
 
-    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    expect(onTakeOnlineMock).toHaveBeenCalledWith('local-1');
     expect(onOpenChangeMock).toHaveBeenCalledWith(false);
+  });
+
+  test('the finished state has no description, only what to do next', async () => {
+    connectMock.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderDialog();
+
+    expect(await screen.findByText(/is available/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Move to Sparktype Cloud' }));
+    await screen.findByRole('heading', { name: 'Harbour café is on Sparktype Cloud' });
+
+    expect(screen.getByRole('button', { name: 'Edit site' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Take site online' })).toBeInTheDocument();
+    expect(screen.queryByText(/syncs across/)).not.toBeInTheDocument();
   });
 
   test('a failed upload says how far it got and can be retried', async () => {
