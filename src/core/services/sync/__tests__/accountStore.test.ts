@@ -1,0 +1,405 @@
+import { resetIndexedDbForTests } from '@/test/support/storage';
+import { readMetadata, writeMetadata } from '@/core/services/storage/siteStorage.service';
+import { setDevToken } from '@/features/sync/engineInstance';
+import type { BillingSummary } from '../accountTypes';
+import {
+  ACCOUNT_REFRESH_MIN_INTERVAL_MS,
+  initialAccountState,
+  setAccountClientGetter,
+  startAccountSync,
+  useAccountStore,
+} from '../accountStore';
+import type { RemoteSite } from '../serviceClient';
+import { ServiceError } from '../serviceClient';
+import { useServicesSyncStore } from '../servicesSyncStore';
+import { servicesSyncState } from '../syncState';
+import type { ServicesSyncState } from '../syncState';
+
+// The store's default client is the real one; tests always inject a fake, so loading the engine
+// chain here would only slow them down. `setDevToken` is replaced so sign-out never writes.
+vi.mock('@/features/sync/engineInstance', () => ({
+  getServiceClient: vi.fn(() => {
+    throw new Error('the real service client must not be used in these tests');
+  }),
+  setDevToken: vi.fn(async () => {}),
+}));
+
+const setDevTokenMock = vi.mocked(setDevToken);
+
+function billing(overrides: Partial<BillingSummary> = {}): BillingSummary {
+  return {
+    enforced: true,
+    state: 'active',
+    plan: 'cloud',
+    limits: { maxSites: 10 },
+    graceUntil: null,
+    currentPeriodEnd: null,
+    canceledAt: null,
+    usage: {},
+    ...overrides,
+  };
+}
+
+function remoteSite(id: string): RemoteSite {
+  return {
+    id,
+    name: `Site ${id}`,
+    currentRevision: 1,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+}
+
+function createFakeClient() {
+  return {
+    me: vi.fn(async (): Promise<{ id: string; email: string }> => ({
+      id: 'user-1',
+      email: 'person@example.test',
+    })),
+    listSites: vi.fn(async (): Promise<RemoteSite[]> => [remoteSite('remote-a')]),
+    getBilling: vi.fn(async (): Promise<BillingSummary> => billing()),
+    signOut: vi.fn(async (): Promise<void> => {}),
+  };
+}
+
+function syncStateFor(siteId: string): ServicesSyncState {
+  return {
+    siteId,
+    remoteSiteId: `remote-${siteId}`,
+    lastSyncedRevision: 1,
+    baseIndex: { 'manifest.json': { hash: 'aa', size: 1 } },
+    lastBuiltHash: null,
+    pending: false,
+    status: 'synced',
+    lastError: null,
+    lastSyncedAt: 1,
+  };
+}
+
+const unauthorized = () => new ServiceError('unauthorized', 401);
+const offline = () => new ServiceError('offline');
+const serverError = () => new ServiceError('server', 502);
+
+/** Let an un-awaited refresh run to completion between assertions. */
+async function flushPromises(): Promise<void> {
+  for (let index = 0; index < 10; index += 1) await Promise.resolve();
+}
+
+describe('useAccountStore', () => {
+  beforeEach(async () => {
+    await resetIndexedDbForTests();
+    useAccountStore.setState({ ...initialAccountState });
+    useServicesSyncStore.setState({ statuses: {} });
+    setAccountClientGetter(null);
+    setDevTokenMock.mockClear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    setAccountClientGetter(null);
+  });
+
+  test('a signed-in refresh loads the email, billing and cloud sites', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+
+    await useAccountStore.getState().refresh();
+
+    const state = useAccountStore.getState();
+    expect(state.status).toBe('signed-in');
+    expect(state.email).toBe('person@example.test');
+    expect(state.billing).toEqual(billing());
+    expect(state.remoteSites).toEqual([remoteSite('remote-a')]);
+    expect(state.remoteStatus).toBe('ready');
+    expect(typeof state.lastCheckedAt).toBe('number');
+    expect(client.me).toHaveBeenCalledTimes(1);
+    expect(client.getBilling).toHaveBeenCalledTimes(1);
+    expect(client.listSites).toHaveBeenCalledTimes(1);
+  });
+
+  test('a 401 signs out and clears billing and cloud sites', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+
+    // Start from a loaded account so the test proves the 401 clears existing data too.
+    await useAccountStore.getState().refresh();
+    expect(useAccountStore.getState().remoteSites).toHaveLength(1);
+
+    client.me.mockRejectedValueOnce(unauthorized());
+    await useAccountStore.getState().refresh();
+
+    const state = useAccountStore.getState();
+    expect(state.status).toBe('signed-out');
+    expect(state.email).toBeNull();
+    expect(state.billing).toBeNull();
+    expect(state.remoteSites).toBeNull();
+    expect(state.remoteStatus).toBe('idle');
+    expect(typeof state.lastCheckedAt).toBe('number');
+  });
+
+  test('a billing failure does not hide the cloud site list', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    client.getBilling.mockRejectedValueOnce(serverError());
+
+    await useAccountStore.getState().refresh();
+
+    const state = useAccountStore.getState();
+    expect(state.status).toBe('signed-in');
+    expect(state.billing).toBeNull();
+    expect(state.remoteSites).toEqual([remoteSite('remote-a')]);
+    expect(state.remoteStatus).toBe('ready');
+  });
+
+  test('a later billing failure keeps the billing summary already shown', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+
+    client.getBilling.mockRejectedValueOnce(serverError());
+    await useAccountStore.getState().refresh();
+
+    expect(useAccountStore.getState().billing).toEqual(billing());
+    expect(useAccountStore.getState().remoteStatus).toBe('ready');
+  });
+
+  test('a site list failure keeps billing and marks the remote list as failed', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    client.listSites.mockRejectedValueOnce(serverError());
+
+    await useAccountStore.getState().refresh();
+
+    const state = useAccountStore.getState();
+    expect(state.status).toBe('signed-in');
+    expect(state.billing).toEqual(billing());
+    expect(state.remoteSites).toBeNull();
+    expect(state.remoteStatus).toBe('error');
+  });
+
+  test('a later site list failure keeps the rows already loaded', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+
+    client.listSites.mockRejectedValueOnce(offline());
+    await useAccountStore.getState().refresh();
+
+    const state = useAccountStore.getState();
+    expect(state.remoteSites).toEqual([remoteSite('remote-a')]);
+    expect(state.remoteStatus).toBe('error');
+  });
+
+  test('an offline refresh keeps a signed-in account and its data', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+
+    client.me.mockRejectedValueOnce(offline());
+    await useAccountStore.getState().refresh();
+
+    const state = useAccountStore.getState();
+    expect(state.status).toBe('signed-in');
+    expect(state.email).toBe('person@example.test');
+    expect(state.billing).toEqual(billing());
+    expect(state.remoteSites).toEqual([remoteSite('remote-a')]);
+  });
+
+  test('an offline refresh with no prior sign-in becomes unreachable', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    client.me.mockRejectedValueOnce(offline());
+
+    await useAccountStore.getState().refresh();
+
+    const state = useAccountStore.getState();
+    expect(state.status).toBe('unreachable');
+    expect(state.email).toBeNull();
+    expect(state.billing).toBeNull();
+    expect(state.remoteSites).toBeNull();
+    expect(typeof state.lastCheckedAt).toBe('number');
+  });
+
+  test('an offline refresh after signing out becomes unreachable', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+
+    client.me.mockRejectedValueOnce(unauthorized());
+    await useAccountStore.getState().refresh();
+    expect(useAccountStore.getState().status).toBe('signed-out');
+
+    client.me.mockRejectedValueOnce(offline());
+    await useAccountStore.getState().refresh();
+
+    expect(useAccountStore.getState().status).toBe('unreachable');
+  });
+
+  test('concurrent refreshes share one request', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+
+    let resolveMe!: (value: { id: string; email: string }) => void;
+    client.me.mockImplementationOnce(
+      () =>
+        new Promise<{ id: string; email: string }>((resolve) => {
+          resolveMe = resolve;
+        }),
+    );
+
+    const first = useAccountStore.getState().refresh();
+    const second = useAccountStore.getState().refresh();
+
+    expect(second).toBe(first);
+    expect(client.me).toHaveBeenCalledTimes(1);
+
+    resolveMe({ id: 'user-1', email: 'person@example.test' });
+    await first;
+
+    expect(useAccountStore.getState().status).toBe('signed-in');
+    expect(client.me).toHaveBeenCalledTimes(1);
+  });
+
+  test('refreshRemoteSites loads the list and marks it ready', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+
+    await useAccountStore.getState().refreshRemoteSites();
+
+    const state = useAccountStore.getState();
+    expect(state.remoteSites).toEqual([remoteSite('remote-a')]);
+    expect(state.remoteStatus).toBe('ready');
+    expect(state.status).toBe('unknown');
+  });
+
+  test('refreshRemoteSites keeps the list when the reload fails', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refreshRemoteSites();
+
+    client.listSites.mockRejectedValueOnce(serverError());
+    await useAccountStore.getState().refreshRemoteSites();
+
+    const state = useAccountStore.getState();
+    expect(state.remoteSites).toEqual([remoteSite('remote-a')]);
+    expect(state.remoteStatus).toBe('error');
+  });
+
+  test('refreshRemoteSites signs out on a 401', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+
+    client.listSites.mockRejectedValueOnce(unauthorized());
+    await useAccountStore.getState().refreshRemoteSites();
+
+    const state = useAccountStore.getState();
+    expect(state.status).toBe('signed-out');
+    expect(state.billing).toBeNull();
+    expect(state.remoteSites).toBeNull();
+  });
+
+  test('markSignedOut clears the account without asking the service', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+
+    useAccountStore.getState().markSignedOut();
+
+    const state = useAccountStore.getState();
+    expect(state.status).toBe('signed-out');
+    expect(state.email).toBeNull();
+    expect(state.billing).toBeNull();
+    expect(state.remoteSites).toBeNull();
+    expect(state.remoteStatus).toBe('idle');
+    expect(client.me).toHaveBeenCalledTimes(1);
+  });
+
+  test('signOut clears the account, the dev token and every connected site status', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+
+    await servicesSyncState.save(syncStateFor('site-a'));
+    await servicesSyncState.save(syncStateFor('site-b'));
+    useServicesSyncStore.getState().setStatus('site-a', { status: 'synced' });
+    useServicesSyncStore.getState().setStatus('site-b', { status: 'offline' });
+
+    // A local site's manifest, in the store `localFileSystem.service` saves to.
+    await writeMetadata('siteManifests', 'site-a', { siteId: 'site-a', title: 'Local site' });
+
+    await useAccountStore.getState().signOut();
+
+    expect(client.signOut).toHaveBeenCalledTimes(1);
+    expect(setDevTokenMock).toHaveBeenCalledWith(null);
+
+    const state = useAccountStore.getState();
+    expect(state.status).toBe('signed-out');
+    expect(state.email).toBeNull();
+    expect(state.billing).toBeNull();
+    expect(state.remoteSites).toBeNull();
+    expect(state.remoteStatus).toBe('idle');
+
+    const statuses = useServicesSyncStore.getState().statuses;
+    expect(statuses['site-a']).toMatchObject({ status: 'signed-out' });
+    expect(statuses['site-b']).toMatchObject({ status: 'signed-out' });
+
+    // Local site data and the sync bookkeeping are untouched; only auth state is cleared.
+    await expect(readMetadata('siteManifests', 'site-a')).resolves.toEqual({
+      siteId: 'site-a',
+      title: 'Local site',
+    });
+    await expect(servicesSyncState.listSiteIds()).resolves.toEqual(
+      expect.arrayContaining(['site-a', 'site-b']),
+    );
+  });
+
+  test('a failed sign-out request still signs out locally', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+    client.signOut.mockRejectedValueOnce(offline());
+
+    await useAccountStore.getState().signOut();
+
+    expect(useAccountStore.getState().status).toBe('signed-out');
+    expect(useAccountStore.getState().remoteSites).toBeNull();
+    expect(setDevTokenMock).toHaveBeenCalledWith(null);
+  });
+
+  test('focus and online refresh at most once per 15 seconds, and stop removes both', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+
+    const stop = startAccountSync();
+    await flushPromises();
+    expect(client.me).toHaveBeenCalledTimes(1);
+
+    // Within the 15 seconds after the app-start load: ignored.
+    window.dispatchEvent(new Event('focus'));
+    await flushPromises();
+    expect(client.me).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(ACCOUNT_REFRESH_MIN_INTERVAL_MS);
+    window.dispatchEvent(new Event('focus'));
+    await flushPromises();
+    expect(client.me).toHaveBeenCalledTimes(2);
+
+    // An `online` straight after that focus is inside the window again.
+    window.dispatchEvent(new Event('online'));
+    await flushPromises();
+    expect(client.me).toHaveBeenCalledTimes(2);
+
+    vi.advanceTimersByTime(ACCOUNT_REFRESH_MIN_INTERVAL_MS);
+    window.dispatchEvent(new Event('online'));
+    await flushPromises();
+    expect(client.me).toHaveBeenCalledTimes(3);
+
+    stop();
+    vi.advanceTimersByTime(ACCOUNT_REFRESH_MIN_INTERVAL_MS);
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new Event('online'));
+    await flushPromises();
+    expect(client.me).toHaveBeenCalledTimes(3);
+  });
+});
