@@ -32,14 +32,14 @@ Mark each line pass or fail, and note what you saw.
 - [ ] Type a site name: the address follows it. A free address shows "... is available" after a moment.
 - [ ] Type an address that is already taken (create a second site with the same address from profile B, or use an existing one): the field shows "is taken. Try ..." with a working suggestion button, and Create site stays disabled.
 - [ ] Type `ab`: "Use at least 3 characters." with no request.
-- [ ] Create the site. It opens in the editor. On the sites page the new row shows a cloud icon, its address, and Publishing then Live within about a minute. Visit the address: the site loads.
+- [ ] Create the site. The done state reads "Your site is ready" and says it stays offline until you take it online, with "Open editor" and "Take site online". On the sites page the new row shows a cloud icon, its address and Offline. Take it online from the row: the row shows Going online, then Online within about a minute. Visit the address: the site loads.
 - [ ] The counter in the account menu and the page title area increases by one without a reload.
 
 ## 4. Move a local site to the cloud
 
 - [ ] From a local row menu choose "Move to Sparktype Cloud". The address is prefilled and checked.
 - [ ] Move it. The progress bar fills as files upload; the done state shows the address and "It can take a minute".
-- [ ] The row becomes a cloud row. The site is still editable on this device. Make an edit: the row syncs.
+- [ ] The row becomes a cloud row and starts Offline until it is taken online. The site is still editable on this device. Make an edit: the row syncs.
 - [ ] Failure: start a move with the network set to offline partway (dev tools). The dialog shows "Couldn't move ..." with "nothing was lost"; Try again works once the network is back; the local site is untouched. Afterwards check the service for an orphan remote site (`GET /v1/sites`): there should be none, or one that is cleaned up on the next page load.
 
 ## 5. Second device

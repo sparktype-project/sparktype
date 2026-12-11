@@ -1,10 +1,11 @@
 /**
  * What the editor needs to know about a site's online state: used by the publish flows and the
  * toast after publishing. A local site is never online. A cloud site is online when the
- * service says so; the row model (sites page) adds the short "going online" window.
+ * service says so; the row model (sites page) is the one source of truth for the status,
+ * including the short "going online" window.
  */
-import { useAccountStore } from '@/core/services/sync/accountStore';
 import { useSiteRows } from './useSiteRows';
+import { GOING_ONLINE_WINDOW_MS } from './siteRows';
 
 export interface SiteOnlineState {
   kind: 'local' | 'cloud' | 'unknown';
@@ -14,7 +15,7 @@ export interface SiteOnlineState {
   goingOnline: boolean;
 }
 
-export const GOING_ONLINE_WINDOW_MS = 90_000;
+export { GOING_ONLINE_WINDOW_MS };
 
 export function deriveSiteOnlineState(
   remote: { online?: boolean; onlineAt?: string | null; url?: string } | undefined,
@@ -28,17 +29,19 @@ export function deriveSiteOnlineState(
   return { kind: 'cloud', online, suspended, siteUrl: remote.url ?? null, goingOnline };
 }
 
-/** The online state for one local site id, from its row and the account store's remote sites. */
+/** The online state for one local site id, from its row in the sites model. */
 export function useSiteOnlineState(siteId: string): SiteOnlineState {
   const { rows } = useSiteRows();
-  const remoteSites = useAccountStore((state) => state.remoteSites);
-  const billing = useAccountStore((state) => state.billing);
-
   const row = rows.find((entry) => entry.localSiteId === siteId);
   if (!row) return { kind: 'unknown', online: false, suspended: false, siteUrl: null, goingOnline: false };
-  if (row.kind !== 'cloud' || !row.remoteSiteId) return deriveSiteOnlineState(undefined, false, Date.now());
+  if (row.kind !== 'cloud') return deriveSiteOnlineState(undefined, false, Date.now());
 
-  const remote = remoteSites?.find((entry) => entry.id === row.remoteSiteId);
-  const suspended = billing?.state === 'suspended' || row.status?.label === 'Suspended';
-  return deriveSiteOnlineState(remote, suspended, Date.now());
+  const suspended = row.status?.label === 'Suspended';
+  return {
+    kind: 'cloud',
+    online: row.online === true && !suspended,
+    suspended,
+    siteUrl: row.siteUrl ?? null,
+    goingOnline: row.status?.label === 'Going online',
+  };
 }

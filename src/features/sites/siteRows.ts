@@ -75,6 +75,8 @@ export interface SiteRowActions {
   moveToCloud: boolean;
   export: boolean;
   delete: boolean;
+  takeOnline: boolean;
+  takeOffline: boolean;
 }
 
 export type SiteRowKind = 'local' | 'cloud' | 'cloud-remote-only';
@@ -90,9 +92,16 @@ export interface SiteRow {
   subline?: string;
   status?: SiteRowStatus;
   sync?: SiteRowSync;
+  /** Whether the service reports the cloud site online. Absent for local rows and unknown sites. */
+  online?: boolean;
+  /** The site's public address, once the service gives one and it is safe to link. */
+  siteUrl?: string;
   updatedText: string;
   actions: SiteRowActions;
 }
+
+/** How long a site that just went online is shown as "Going online". */
+export const GOING_ONLINE_WINDOW_MS = 90_000;
 
 export type SiteFilter = 'all' | 'cloud' | 'local';
 
@@ -104,7 +113,6 @@ export interface SiteRowFilter {
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-const PUBLISHING_WINDOW = 90_000;
 /** `example.com`, `www.example.com:8080`: a host the service sent without its protocol. */
 const BARE_HOST = /^[a-z0-9][a-z0-9.-]*(?::\d+)?$/i;
 
@@ -184,10 +192,16 @@ function localActions(): SiteRowActions {
     moveToCloud: true,
     export: true,
     delete: true,
+    takeOnline: false,
+    takeOffline: false,
   };
 }
 
-function cloudActions(hasAddress: boolean, hasLocalCopy: boolean): SiteRowActions {
+function cloudActions(
+  hasAddress: boolean,
+  hasLocalCopy: boolean,
+  status?: SiteRowStatus,
+): SiteRowActions {
   return {
     open: true,
     visit: hasAddress,
@@ -198,48 +212,33 @@ function cloudActions(hasAddress: boolean, hasLocalCopy: boolean): SiteRowAction
     export: false,
     // Removing a cloud site is a confirmed action in site settings, never a row action.
     delete: false,
+    takeOnline: status?.label === 'Offline',
+    takeOffline: status?.label === 'Online' || status?.label === 'Going online',
   };
 }
 
-function cloudStatus(
-  account: AccountSummary,
-  sync: SiteSyncState,
-  remote: RemoteSite,
-  now: Date,
-): SiteRowStatus {
+function cloudStatus(account: AccountSummary, remote: RemoteSite, now: Date): SiteRowStatus {
   if (account.billingBanner?.kind === 'suspended') {
     return { label: 'Suspended', tone: 'error', note: 'Offline. Read only.' };
   }
-  if (sync.status === 'error') {
-    return { label: "Couldn't publish", tone: 'error', note: 'Open the site to see why' };
-  }
-  return statusFromRevision(remote, now);
+  return statusFromOnline(remote, now);
 }
 
 function remoteOnlyStatus(account: AccountSummary, remote: RemoteSite, now: Date): SiteRowStatus {
   if (account.billingBanner?.kind === 'suspended') {
     return { label: 'Suspended', tone: 'error', note: 'Offline. Read only.' };
   }
-  return statusFromRevision(remote, now);
+  return statusFromOnline(remote, now);
 }
 
-function statusFromRevision(remote: RemoteSite, now: Date): SiteRowStatus {
-  if (remote.liveRevision == null) {
-    return { label: 'Not published yet', tone: 'neutral' };
-  }
+function statusFromOnline(remote: RemoteSite, now: Date): SiteRowStatus {
+  if (remote.online !== true) return { label: 'Offline', tone: 'offline' };
 
-  const updated = toTime(remote.updatedAt);
-  // Only the first publish can take about a minute to answer, so Publishing applies to revision
-  // 1 alone; every later live revision is Live straight away.
-  const firstPublishStillPropagating =
-    remote.liveRevision === 1 &&
-    updated !== null &&
-    now.getTime() - updated < PUBLISHING_WINDOW;
-
-  if (firstPublishStillPropagating) {
-    return { label: 'Publishing', tone: 'progress', note: 'This can take a minute' };
+  const onlineAt = toTime(remote.onlineAt);
+  if (onlineAt !== null && now.getTime() - onlineAt < GOING_ONLINE_WINDOW_MS) {
+    return { label: 'Going online', tone: 'progress', note: 'This can take a minute' };
   }
-  return { label: 'Live', tone: 'live' };
+  return { label: 'Online', tone: 'live' };
 }
 
 function syncChip(account: AccountSummary, sync: SiteSyncState): SiteRowSync | undefined {
@@ -261,7 +260,7 @@ function syncChip(account: AccountSummary, sync: SiteSyncState): SiteRowSync | u
   return undefined;
 }
 
-function isPublished(status: SiteRowStatus | undefined): boolean {
+function isOnlineStatus(status: SiteRowStatus | undefined): boolean {
   return status?.tone === 'live' || status?.tone === 'progress';
 }
 
@@ -272,12 +271,12 @@ function editedText(then: string | number | Date | null | undefined, now: Date):
 
 function publishedText(
   then: string | number | Date | null | undefined,
-  status: SiteRowStatus | undefined,
+  published: boolean,
   now: Date,
 ): string {
   const age = relativeTime(then, now);
   if (!age) return '';
-  return `${isPublished(status) ? 'Published' : 'Edited'} ${age}`;
+  return `${published ? 'Published' : 'Edited'} ${age}`;
 }
 
 interface TimedRow {
@@ -316,9 +315,16 @@ function cloudRow(
   const remoteUpdated = remote ? toTime(remote.updatedAt) : null;
   const localUpdated = toTime(local.updatedAt);
   const address = remote ? addressOf(remote) : undefined;
-  const status = remote ? cloudStatus(account, sync, remote, now) : undefined;
+  const status = remote ? cloudStatus(account, remote, now) : undefined;
   const syncState = syncChip(account, sync);
   const remoteSiteId = sync.remoteSiteId || undefined;
+  const online = remote ? remote.online === true : undefined;
+  const siteUrl = address?.href;
+  // The latest edit is only live when the site is online, has a live revision and the last sync
+  // did not fail; otherwise the row is showing local work that has not gone out.
+  const published =
+    Boolean(remote && remote.liveRevision != null && sync.status !== 'error') &&
+    isOnlineStatus(status);
 
   return {
     row: {
@@ -330,12 +336,14 @@ function cloudRow(
       ...(address ? { address } : {}),
       ...(status ? { status } : {}),
       ...(syncState ? { sync: syncState } : {}),
+      ...(online !== undefined ? { online } : {}),
+      ...(siteUrl ? { siteUrl } : {}),
       // Without the remote record there is no publish time, so fall back to the local edit time.
       updatedText:
         remoteUpdated !== null
-          ? publishedText(remoteUpdated, status, now)
+          ? publishedText(remoteUpdated, published, now)
           : editedText(local.updatedAt, now),
-      actions: cloudActions(Boolean(address), true),
+      actions: cloudActions(Boolean(address), true, status),
     },
     updated: remoteUpdated ?? localUpdated,
   };
@@ -345,6 +353,8 @@ function remoteOnlyRow(remote: RemoteSite, account: AccountSummary, now: Date): 
   const address = addressOf(remote);
   const status = remoteOnlyStatus(account, remote, now);
   const updated = toTime(remote.updatedAt);
+  const siteUrl = address?.href;
+  const published = remote.liveRevision != null && isOnlineStatus(status);
 
   return {
     row: {
@@ -355,8 +365,10 @@ function remoteOnlyRow(remote: RemoteSite, account: AccountSummary, now: Date): 
       ...(address ? { address } : {}),
       subline: 'Not on this device yet',
       ...(status ? { status } : {}),
-      updatedText: updated !== null ? publishedText(remote.updatedAt, status, now) : '',
-      actions: cloudActions(Boolean(address), false),
+      online: remote.online === true,
+      ...(siteUrl ? { siteUrl } : {}),
+      updatedText: updated !== null ? publishedText(remote.updatedAt, published, now) : '',
+      actions: cloudActions(Boolean(address), false, status),
     },
     updated,
   };

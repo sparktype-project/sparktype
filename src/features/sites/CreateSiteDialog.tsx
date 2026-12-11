@@ -40,6 +40,7 @@ import { SignInDialog } from '@/features/sync/SignInDialog';
 import { AddressField } from './AddressField';
 import { createLocalSite } from './createLocalSite';
 import { CLOUD_DOMAIN, CLOUD_PRICE_LABEL, slugFromName } from './siteAddress';
+import { sitePublishPath } from '@/features/publishing/routes';
 import { beginCheckout, useCheckoutResume } from './useCheckoutResume';
 import { rememberLastSignInEmail } from './useSignInResume';
 import { useSlugAvailability, type SlugAvailability } from './useSlugAvailability';
@@ -66,7 +67,7 @@ interface CreateSiteDialogProps {
 }
 
 type SiteKind = 'local' | 'cloud';
-type Step = 1 | 2;
+type Step = 1 | 2 | 'done';
 
 const CLOUD_CREATE_ERROR = "We couldn't create your site. Check your connection and try again.";
 const LOCAL_CREATE_ERROR = "We couldn't create your site. Try again.";
@@ -93,6 +94,7 @@ export function CreateSiteDialog({
   const remoteSites = useAccountStore((state) => state.remoteSites);
 
   const [step, setStep] = useState<Step>(1);
+  const [doneSiteId, setDoneSiteId] = useState<string | null>(null);
   const [kind, setKind] = useState<SiteKind>('local');
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
@@ -126,6 +128,7 @@ export function CreateSiteDialog({
     const resuming = Boolean(start?.resumeCheckout && start.name && start.slug);
     setStep(resuming ? 2 : (start?.step ?? 1));
     setKind(resuming ? 'cloud' : (start?.kind ?? 'local'));
+    setDoneSiteId(null);
     setName(start?.name ?? '');
     setSlug(start?.slug ?? (start?.name ? slugFromName(start.name) : ''));
     setSlugEdited(Boolean(start?.slug));
@@ -144,7 +147,7 @@ export function CreateSiteDialog({
   useEffect(() => {
     if (!open) return;
     if (step === 1) localCardRef.current?.focus();
-    else nameInputRef.current?.focus();
+    else if (step === 2) nameInputRef.current?.focus();
   }, [open, step]);
 
   const account = { status: accountStatus, billing, remoteSites };
@@ -288,8 +291,9 @@ export function CreateSiteDialog({
         // The sites page should show the new cloud site next time without a reload. Navigation
         // does not wait for it, and a failed list refresh changes nothing here.
         void useAccountStore.getState().refreshRemoteSites().catch(() => {});
-        onOpenChange(false);
-        navigate(`/sites/${siteId}/edit`);
+        // A new cloud site starts Offline. The done state explains that and offers the next step.
+        setDoneSiteId(siteId);
+        setStep('done');
       } catch (error) {
         // The hook already left the confirming state, so a failed create never traps the person.
 
@@ -345,7 +349,7 @@ export function CreateSiteDialog({
         setCreating(false);
       }
     },
-    [accountStatus, deleteSiteAndState, name, navigate, onOpenChange, slug],
+    [accountStatus, deleteSiteAndState, name, slug],
   );
 
   const completeCheckout = useCallback(async () => {
@@ -426,11 +430,13 @@ export function CreateSiteDialog({
     (!signedOut && !availableForCreate);
 
   const title =
-    step === 1
-      ? 'Create a site'
-      : kind === 'local'
-        ? 'Name your site'
-        : 'Set up your cloud site';
+    step === 'done'
+      ? 'Your site is ready'
+      : step === 1
+        ? 'Create a site'
+        : kind === 'local'
+          ? 'Name your site'
+          : 'Set up your cloud site';
 
   const primaryLabel = needsPayment ? 'Continue to payment' : 'Create site';
 
@@ -454,7 +460,11 @@ export function CreateSiteDialog({
             )}
             <div className="space-y-2">
               <DialogTitle>{title}</DialogTitle>
-              {step === 1 ? (
+              {step === 'done' ? (
+                <DialogDescription>
+                  Your site is saved to Sparktype Cloud. It stays offline until you take it online.
+                </DialogDescription>
+              ) : step === 1 ? (
                 <DialogDescription>Where should it live?</DialogDescription>
               ) : (
                 <DialogDescription className="sr-only">
@@ -685,60 +695,86 @@ export function CreateSiteDialog({
         )}
 
         <DialogFooter className="sm:items-center sm:justify-between">
-          <p className="text-sm text-muted-foreground sm:mr-auto">Step {step} of 2</p>
-
-          <div className="flex flex-col-reverse gap-2 sm:flex-row">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={creating}
-              onClick={() => handleOpenChange(false)}
-            >
-              Cancel
-            </Button>
-
-            {step === 1 && (
-              <Button type="button" onClick={handleContinue}>
-                Continue
-              </Button>
-            )}
-
-            {step === 2 && kind === 'local' && (
+          {step === 'done' ? (
+            <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button
                 type="button"
-                disabled={!name.trim() || creating}
-                onClick={() => void handleLocalCreate()}
+                variant="outline"
+                onClick={() => {
+                  onOpenChange(false);
+                  if (doneSiteId) navigate(`/sites/${doneSiteId}/edit`);
+                }}
               >
-                {creating ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    Creating...
-                  </>
-                ) : (
-                  'Create site'
-                )}
+                Open editor
               </Button>
-            )}
-
-            {step === 2 && kind === 'cloud' && (
               <Button
                 type="button"
-                disabled={cloudPrimaryDisabled}
-                onClick={handleCloudPrimary}
+                onClick={() => {
+                  onOpenChange(false);
+                  if (doneSiteId) navigate(sitePublishPath(doneSiteId));
+                }}
               >
-                {creating ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    Creating...
-                  </>
-                ) : checkingAccount ? (
-                  'Checking your account'
-                ) : (
-                  primaryLabel
-                )}
+                Take site online
               </Button>
-            )}
-          </div>
+            </div>
+          ) : (
+            <>
+              <p className="text-sm text-muted-foreground sm:mr-auto">Step {step} of 2</p>
+
+              <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={creating}
+                  onClick={() => handleOpenChange(false)}
+                >
+                  Cancel
+                </Button>
+
+                {step === 1 && (
+                  <Button type="button" onClick={handleContinue}>
+                    Continue
+                  </Button>
+                )}
+
+                {step === 2 && kind === 'local' && (
+                  <Button
+                    type="button"
+                    disabled={!name.trim() || creating}
+                    onClick={() => void handleLocalCreate()}
+                  >
+                    {creating ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        Creating...
+                      </>
+                    ) : (
+                      'Create site'
+                    )}
+                  </Button>
+                )}
+
+                {step === 2 && kind === 'cloud' && (
+                  <Button
+                    type="button"
+                    disabled={cloudPrimaryDisabled}
+                    onClick={handleCloudPrimary}
+                  >
+                    {creating ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        Creating...
+                      </>
+                    ) : checkingAccount ? (
+                      'Checking your account'
+                    ) : (
+                      primaryLabel
+                    )}
+                  </Button>
+                )}
+              </div>
+            </>
+          )}
         </DialogFooter>
 
         <SignInDialog

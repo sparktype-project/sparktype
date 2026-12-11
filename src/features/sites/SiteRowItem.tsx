@@ -10,7 +10,9 @@ import {
   CloudUpload,
   Download,
   ExternalLink,
+  Globe,
   MoreHorizontal,
+  Power,
   Settings,
   Trash2,
   Archive,
@@ -46,6 +48,9 @@ export interface SiteRowItemProps {
   onMoveToCloud(row: SiteRow): void;
   onExport(row: SiteRow): void;
   onDelete(row: SiteRow): void;
+  onTakeOnline(row: SiteRow): void;
+  onTakeOffline(row: SiteRow): void;
+  onFixBilling(): void;
 }
 
 export function SiteRowItem({
@@ -59,6 +64,9 @@ export function SiteRowItem({
   onMoveToCloud,
   onExport,
   onDelete,
+  onTakeOnline,
+  onTakeOffline,
+  onFixBilling,
 }: SiteRowItemProps) {
   const handleOpen = () => {
     if (row.kind === 'cloud-remote-only') onOpenRemote(row);
@@ -114,6 +122,24 @@ export function SiteRowItem({
               </span>
               {row.status.note ? (
                 <span className="pl-4 text-xs text-muted-foreground">{row.status.note}</span>
+              ) : null}
+              {row.status.label === 'Offline' ? (
+                <button
+                  type="button"
+                  className="w-fit pl-4 text-left text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-400"
+                  onClick={() => onTakeOnline(row)}
+                >
+                  Take site online
+                </button>
+              ) : null}
+              {row.status.label === 'Suspended' ? (
+                <button
+                  type="button"
+                  className="w-fit pl-4 text-left text-xs font-medium text-destructive hover:underline"
+                  onClick={onFixBilling}
+                >
+                  Fix billing
+                </button>
               ) : null}
               {row.sync ? (
                 <span
@@ -176,6 +202,20 @@ export function SiteRowItem({
                 <DropdownMenuItem onSelect={() => onSettings(row)}>
                   <Settings className="h-4 w-4" aria-hidden="true" />
                   Settings
+                </DropdownMenuItem>
+              ) : null}
+
+              {row.actions.takeOnline ? (
+                <DropdownMenuItem onSelect={() => onTakeOnline(row)}>
+                  <Globe className="h-4 w-4" aria-hidden="true" />
+                  Take site online
+                </DropdownMenuItem>
+              ) : null}
+
+              {row.actions.takeOffline ? (
+                <DropdownMenuItem onSelect={() => onTakeOffline(row)}>
+                  <Power className="h-4 w-4" aria-hidden="true" />
+                  Take site offline
                 </DropdownMenuItem>
               ) : null}
 
