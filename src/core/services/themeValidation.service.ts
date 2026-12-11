@@ -3,6 +3,7 @@
 import Handlebars from 'handlebars';
 import { SECURITY_CONFIG } from '@/config/editorConfig';
 import type { ThemeManifest } from '@/core/types';
+import { checkThemeThumbnail } from '@/core/services/themeThumbnail';
 
 interface ExternalScriptDefinition {
   src?: string;
@@ -483,7 +484,8 @@ export function validateThemeStructure(
   const referencedFiles = new Set(manifest.files?.map(f => f.path) || []);
 
   for (const filePath of files.keys()) {
-    if (!referencedFiles.has(filePath) && !filePath.startsWith('layouts/')) {
+    // The thumbnail is named by its own manifest field, so it needs no entry in `files`.
+    if (!referencedFiles.has(filePath) && !filePath.startsWith('layouts/') && filePath !== manifest.thumbnail) {
       warnings.push(`File not referenced in manifest: ${filePath}`);
     }
   }
@@ -541,8 +543,14 @@ export async function validateThemePackage(
     allWarnings.push(...structureValidation.warnings);
   }
 
+  // 2b. The thumbnail never blocks a theme: an unusable one is dropped with a warning.
+  const thumbnail = await checkThemeThumbnail(manifest.thumbnail, files);
+  allWarnings.push(...thumbnail.warnings);
+  const usableFiles = new Map(files);
+  if (typeof manifest.thumbnail === 'string' && !thumbnail.path) usableFiles.delete(manifest.thumbnail);
+
   // 3. Validate each file
-  for (const [path, content] of files.entries()) {
+  for (const [path, content] of usableFiles.entries()) {
     // Path validation
     const pathValidation = validateFilePath(path);
     if (!pathValidation.valid) {
@@ -561,7 +569,8 @@ export async function validateThemePackage(
       continue;
     }
 
-    // Content validation based on file type
+    // Only templates and stylesheets have text to check; an image is not read as text.
+    if (!path.endsWith('.hbs') && !path.endsWith('.css')) continue;
     const textContent = typeof content === 'string' ? content : await content.text();
 
     if (path.endsWith('.hbs')) {
@@ -586,6 +595,6 @@ export async function validateThemePackage(
     errors: allErrors,
     warnings: allWarnings.length > 0 ? allWarnings : undefined,
     manifest,
-    files
+    files: usableFiles
   };
 }

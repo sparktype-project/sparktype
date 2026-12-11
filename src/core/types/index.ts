@@ -29,6 +29,9 @@ export interface ThemeManifest extends BaseAssetManifest {
 
   // Layout IDs provided by this theme (convention: layouts/{id}/)
   layouts?: string[];
+
+  /** Path to a 1200 x 900 PNG, JPG or WebP preview inside the theme (docs/theme-thumbnails.md). */
+  thumbnail?: string;
 }
 
 export interface ImagePreset {
