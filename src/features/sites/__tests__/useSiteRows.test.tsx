@@ -53,7 +53,7 @@ function remoteSite(over: Partial<RemoteSite> = {}): RemoteSite {
     slug: 'cloud-site',
     currentRevision: 2,
     liveRevision: 2,
-    online: false,
+    online: true,
     onlineAt: null,
     createdAt: '2026-12-01T10:00:00.000Z',
     updatedAt: '2026-12-11T10:00:00.000Z',
@@ -122,12 +122,12 @@ describe('useSiteRows', () => {
       remoteSiteId: 'remote-1',
       name: 'Harbour Cafe',
       address: { label: 'cloud-site.sparktype.site' },
-      status: { label: 'Live', tone: 'live' },
+      status: { label: 'Online', tone: 'live' },
     });
     expect(result.current.counts).toEqual({ total: 1, cloud: 1, local: 0 });
   });
 
-  test('the live status store wins over the persisted entry', async () => {
+  test('the live status store feeds the sync chip, not the online status', async () => {
     appState.sites = [{ siteId: 'local-1', manifest: { siteId: 'local-1', title: 'Harbour Cafe' } }];
     accountState.remoteSites = [remoteSite()];
     listSiteIdsMock.mockResolvedValue(['local-1']);
@@ -137,11 +137,8 @@ describe('useSiteRows', () => {
     const { result } = renderHook(() => useSiteRows());
 
     await waitFor(() => expect(result.current.rows).toHaveLength(1));
-    expect(result.current.rows[0].status).toEqual({
-      label: "Couldn't publish",
-      tone: 'error',
-      note: 'Open the site to see why',
-    });
+    expect(result.current.rows[0].status).toEqual({ label: 'Online', tone: 'live' });
+    expect(result.current.rows[0].sync).toEqual({ label: 'Not synced', tone: 'error' });
   });
 
   test('a remote site with no local copy becomes a cloud-remote-only row', async () => {

@@ -58,6 +58,8 @@ import { MoveToCloudDialog, type MoveToCloudDialogInitial } from '@/features/sit
 import type { MoveResumeRequest } from '@/features/sites/useSignInResume';
 import { DeleteSiteDialog } from '@/features/sites/DeleteSiteDialog';
 import { BillingBanner, useFixBilling } from '@/features/sites/BillingBanner';
+import { useTakeSiteOffline } from '@/features/sites/TakeSiteOfflineDialog';
+import { sitePublishPath } from '@/features/publishing/routes';
 import { SitesToolbar } from '@/features/sites/SitesToolbar';
 import { SitesTable } from '@/features/sites/SitesTable';
 import { useSiteRows } from '@/features/sites/useSiteRows';
@@ -102,6 +104,7 @@ export default function HomePageDashboard() {
   const { rows, counts, remoteStatus, billing } = useSiteRows();
   const fixBilling = useFixBilling();
   const exportBackup = useBackupExport();
+  const { requestTakeOffline, takeOfflineDialog } = useTakeSiteOffline();
 
   const [filter, setFilter] = useState<SiteFilter>('all');
   const [query, setQuery] = useState('');
@@ -367,6 +370,15 @@ export default function HomePageDashboard() {
 
   const handleMoveToCloud = (row: SiteRow) => {
     if (row.localSiteId) setMoveRequest({ localSiteId: row.localSiteId });
+  };
+
+  const handleTakeOnline = (row: SiteRow) => {
+    const siteId = row.localSiteId ?? row.remoteSiteId;
+    if (siteId) navigate(sitePublishPath(siteId));
+  };
+
+  const handleTakeOffline = (row: SiteRow) => {
+    if (row.remoteSiteId) requestTakeOffline(row.remoteSiteId);
   };
 
   /**
@@ -658,6 +670,9 @@ export default function HomePageDashboard() {
                 onMoveToCloud={handleMoveToCloud}
                 onExport={handleExport}
                 onDelete={setDeleteTarget}
+                onTakeOnline={handleTakeOnline}
+                onTakeOffline={handleTakeOffline}
+                onFixBilling={() => void fixBilling()}
               />
             )}
           </>
@@ -766,6 +781,8 @@ export default function HomePageDashboard() {
         mode={activeImportModal ?? 'github'}
         onImport={activeImportModal === 'url' ? handleUrlImport : handleGitHubImport}
       />
+
+      {takeOfflineDialog}
     </>
   );
 }

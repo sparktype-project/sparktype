@@ -27,7 +27,7 @@ const remoteSite = (over: Partial<RemoteSite> = {}): RemoteSite => ({
   slug: 'harbour-cafe',
   currentRevision: 3,
   liveRevision: 3,
-  online: false,
+  online: true,
   onlineAt: null,
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-12-11T10:00:00.000Z',
@@ -124,6 +124,8 @@ describe('row kinds', () => {
           moveToCloud: true,
           export: true,
           delete: true,
+          takeOnline: false,
+          takeOffline: false,
         },
       },
     ]);
@@ -151,7 +153,9 @@ describe('row kinds', () => {
       remoteSiteId: 'r1',
       name: 'Harbour Cafe',
       address: { label: 'harbour-cafe.sparktype.site', href: 'https://harbour-cafe.sparktype.site' },
-      status: { label: 'Live', tone: 'live' },
+      status: { label: 'Online', tone: 'live' },
+      online: true,
+      siteUrl: 'https://harbour-cafe.sparktype.site',
       updatedText: 'Published 2 hours ago',
       actions: {
         open: true,
@@ -161,6 +165,8 @@ describe('row kinds', () => {
         moveToCloud: false,
         export: false,
         delete: false,
+        takeOnline: false,
+        takeOffline: true,
       },
     });
     expect(row.subline).toBeUndefined();
@@ -177,7 +183,9 @@ describe('row kinds', () => {
         name: 'Harbour Cafe',
         address: { label: 'harbour-cafe.sparktype.site', href: 'https://harbour-cafe.sparktype.site' },
         subline: 'Not on this device yet',
-        status: { label: 'Live', tone: 'live' },
+        status: { label: 'Online', tone: 'live' },
+        online: true,
+        siteUrl: 'https://harbour-cafe.sparktype.site',
         updatedText: 'Published 2 hours ago',
         actions: {
           open: true,
@@ -187,6 +195,8 @@ describe('row kinds', () => {
           moveToCloud: false,
           export: false,
           delete: false,
+          takeOnline: false,
+          takeOffline: true,
         },
       },
     ]);
@@ -254,85 +264,84 @@ describe('row kinds', () => {
 describe('cloud status', () => {
   const cases: Array<[string, Partial<Parameters<typeof buildSiteRows>[0]>, SiteRow['status']]> = [
     [
-      'suspended wins over everything',
-      { account: signedIn({ billingBanner: { kind: 'suspended' } }), syncStates: { l1: syncEntry({ status: 'error' }) } },
+      'suspended wins over online',
+      {
+        account: signedIn({ billingBanner: { kind: 'suspended' } }),
+        syncStates: { l1: syncEntry({ status: 'error' }) },
+      },
       { label: 'Suspended', tone: 'error', note: 'Offline. Read only.' },
     ],
     [
-      'a sync error beats the remote revision',
-      { syncStates: { l1: syncEntry({ status: 'error' }) } },
-      { label: "Couldn't publish", tone: 'error', note: 'Open the site to see why' },
+      'a site the service reports offline is offline',
+      { remoteSites: [remoteSite({ online: false, onlineAt: null })] },
+      { label: 'Offline', tone: 'offline' },
     ],
     [
-      'no live revision is not published yet',
-      { remoteSites: [remoteSite({ liveRevision: null })] },
-      { label: 'Not published yet', tone: 'neutral' },
+      'a site the service reports online is online',
+      { remoteSites: [remoteSite({ online: true, onlineAt: null })] },
+      { label: 'Online', tone: 'live' },
     ],
     [
-      'a first live revision published 89 seconds ago is publishing',
+      'a site that went online 89 seconds ago is going online',
       {
         remoteSites: [
           remoteSite({
-            liveRevision: 1,
-            online: false,
-            onlineAt: null,
-            updatedAt: new Date(NOW.getTime() - 89_000).toISOString(),
+            online: true,
+            onlineAt: new Date(NOW.getTime() - 89_000).toISOString(),
           }),
         ],
       },
-      { label: 'Publishing', tone: 'progress', note: 'This can take a minute' },
+      { label: 'Going online', tone: 'progress', note: 'This can take a minute' },
     ],
     [
-      'a first live revision published exactly 90 seconds ago is live',
+      'a site that went online exactly 90 seconds ago is online',
       {
         remoteSites: [
           remoteSite({
-            liveRevision: 1,
-            online: false,
-            onlineAt: null,
-            updatedAt: new Date(NOW.getTime() - 90_000).toISOString(),
+            online: true,
+            onlineAt: new Date(NOW.getTime() - 90_000).toISOString(),
           }),
         ],
       },
-      { label: 'Live', tone: 'live' },
+      { label: 'Online', tone: 'live' },
     ],
     [
-      'a later live revision is live straight away',
+      'a site that went online 91 seconds ago is online',
       {
         remoteSites: [
           remoteSite({
-            liveRevision: 2,
-            online: false,
-            onlineAt: null,
-            updatedAt: new Date(NOW.getTime() - 5_000).toISOString(),
+            online: true,
+            onlineAt: new Date(NOW.getTime() - 91_000).toISOString(),
           }),
         ],
       },
-      { label: 'Live', tone: 'live' },
+      { label: 'Online', tone: 'live' },
     ],
     [
-      'a first live revision published 91 seconds ago is live',
-      {
-        remoteSites: [
-          remoteSite({
-            liveRevision: 1,
-            online: false,
-            onlineAt: null,
-            updatedAt: new Date(NOW.getTime() - 91_000).toISOString(),
-          }),
-        ],
-      },
-      { label: 'Live', tone: 'live' },
+      'a site online for a long time is online',
+      { remoteSites: [remoteSite({ online: true, onlineAt: '2026-12-01T00:00:00.000Z' })] },
+      { label: 'Online', tone: 'live' },
     ],
     [
-      'a live revision published long ago is live',
-      { remoteSites: [remoteSite({ updatedAt: '2026-12-01T00:00:00.000Z' })] },
-      { label: 'Live', tone: 'live' },
+      'an online site with no onlineAt is online',
+      { remoteSites: [remoteSite({ online: true, onlineAt: null })] },
+      { label: 'Online', tone: 'live' },
     ],
     [
       'a past due banner does not change the status',
-      { account: signedIn({ billingBanner: { kind: 'past-due' } }) },
-      { label: 'Live', tone: 'live' },
+      {
+        account: signedIn({ billingBanner: { kind: 'past-due' } }),
+        remoteSites: [remoteSite({ online: true, onlineAt: null })],
+      },
+      { label: 'Online', tone: 'live' },
+    ],
+    [
+      'a sync error does not change the online status',
+      {
+        syncStates: { l1: syncEntry({ status: 'error' }) },
+        remoteSites: [remoteSite({ online: false, onlineAt: null })],
+      },
+      { label: 'Offline', tone: 'offline' },
     ],
   ];
 
@@ -340,19 +349,27 @@ describe('cloud status', () => {
     expect(cloudRow(over).status).toEqual(expected);
   });
 
-  test('a sync error beats not-published and publishing', () => {
-    const row = cloudRow({
-      remoteSites: [remoteSite({ liveRevision: null, updatedAt: new Date(NOW.getTime() - 10_000).toISOString() })],
-      syncStates: { l1: syncEntry({ status: 'error' }) },
-    });
-    expect(row.status).toEqual({ label: "Couldn't publish", tone: 'error', note: 'Open the site to see why' });
+  test('an offline row offers taking the site online, with no address needed', () => {
+    const row = cloudRow({ remoteSites: [remoteSite({ online: false })] });
+    expect(row.online).toBe(false);
+    expect(row.actions).toMatchObject({ takeOnline: true, takeOffline: false });
   });
 
-  test('a not-published remote is shown even when it was updated seconds ago', () => {
-    const row = cloudRow({
-      remoteSites: [remoteSite({ liveRevision: null, updatedAt: new Date(NOW.getTime() - 10_000).toISOString() })],
+  test('an online row offers taking the site offline, and a going-online row does too', () => {
+    const online = cloudRow({ remoteSites: [remoteSite({ online: true, onlineAt: null })] });
+    expect(online.actions).toMatchObject({ takeOnline: false, takeOffline: true });
+
+    const goingOnline = cloudRow({
+      remoteSites: [
+        remoteSite({ online: true, onlineAt: new Date(NOW.getTime() - 10_000).toISOString() }),
+      ],
     });
-    expect(row.status).toEqual({ label: 'Not published yet', tone: 'neutral' });
+    expect(goingOnline.actions).toMatchObject({ takeOnline: false, takeOffline: true });
+  });
+
+  test('a suspended row offers neither online nor offline', () => {
+    const row = cloudRow({ account: signedIn({ billingBanner: { kind: 'suspended' } }) });
+    expect(row.actions).toMatchObject({ takeOnline: false, takeOffline: false });
   });
 
   test('status is omitted when the remote site is not available, even with a suspended account and a sync error', () => {
@@ -362,13 +379,16 @@ describe('cloud status', () => {
       syncStates: { l1: syncEntry({ status: 'error' }) },
     });
     expect(row.status).toBeUndefined();
+    expect(row.online).toBeUndefined();
+    expect(row.siteUrl).toBeUndefined();
+    expect(row.actions).toMatchObject({ takeOnline: false, takeOffline: false });
     // The sync chip still reports the suspension, which beats the entry's error.
     expect(row.sync).toEqual({ label: 'Not synced, payment needed', tone: 'warning' });
   });
 
   test('a remote-only row gets its status from the remote site alone', () => {
     const rows = build({
-      remoteSites: [remoteSite({ liveRevision: null })],
+      remoteSites: [remoteSite({ online: false })],
       account: signedIn({ billingBanner: { kind: 'suspended' } }),
     });
     expect(rows[0].status).toEqual({ label: 'Suspended', tone: 'error', note: 'Offline. Read only.' });
@@ -714,7 +734,7 @@ describe('null and unknown inputs', () => {
       remoteSites: [remoteSite()],
       account: { status: 'unknown', billingBanner: null },
     });
-    expect(rows[0].status).toEqual({ label: 'Live', tone: 'live' });
+    expect(rows[0].status).toEqual({ label: 'Online', tone: 'live' });
     expect(rows[0].sync).toBeUndefined();
   });
 

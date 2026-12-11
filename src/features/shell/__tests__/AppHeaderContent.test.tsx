@@ -1,15 +1,19 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
-const { storeState, statusMock } = vi.hoisted(() => ({
+const { storeState, onlineMock } = vi.hoisted(() => ({
   storeState: {} as Record<string, unknown>,
-  statusMock: vi.fn(),
+  onlineMock: vi.fn(),
 }));
 
 vi.mock('@/core/state/useAppStore', () => ({
   useAppStore: (selector: (state: Record<string, unknown>) => unknown) => selector(storeState),
 }));
-vi.mock('../useSiteStatus', () => ({ useSiteStatus: statusMock }));
+vi.mock('@/features/sites/useSiteOnlineState', () => ({ useSiteOnlineState: onlineMock }));
+vi.mock('@/features/editor/components/publish/PublishDialog', () => ({
+  default: ({ open }: { open: boolean }) => (open ? <div>publish dialog</div> : null),
+}));
 vi.mock('../search/SiteSearch', () => ({ SiteSearch: () => <div>search box</div> }));
 vi.mock('../QuickAddMenu', () => ({ QuickAddMenu: () => <div>new menu</div> }));
 vi.mock('../AccountMenu', () => ({ AccountMenu: () => <div>account menu</div> }));
@@ -26,6 +30,23 @@ function renderHeader(path = '/sites/s1/settings') {
   );
 }
 
+const localState = {
+  kind: 'local',
+  online: false,
+  suspended: false,
+  siteUrl: null,
+  goingOnline: false,
+};
+
+const cloudState = (over: Partial<typeof localState> = {}) => ({
+  kind: 'cloud',
+  online: false,
+  suspended: false,
+  siteUrl: 'https://my-test-site.sparktype.site',
+  goingOnline: false,
+  ...over,
+});
+
 describe('AppHeaderContent', () => {
   beforeEach(() => {
     storeState.getSiteById = () => ({
@@ -33,14 +54,13 @@ describe('AppHeaderContent', () => {
       manifest: { title: 'Studio notes' },
       contentFiles: [{ path: 'content/home.md', slug: 'home', content: '', frontmatter: { title: 'Home', layout: 'page', homepage: true } }],
     });
-    statusMock.mockReturnValue({ kind: 'not-published', label: 'Not published', liveUrl: null });
+    onlineMock.mockReturnValue(localState);
   });
 
-  test('links back to the Sites list and names the site and its status', () => {
+  test('links back to the Sites list and names the site', () => {
     renderHeader();
     expect(screen.getByRole('link', { name: 'Sites' })).toHaveAttribute('href', '/');
     expect(screen.getByText('Studio notes')).toBeInTheDocument();
-    expect(screen.getByText('Not published')).toBeInTheDocument();
     expect(screen.getByText('search box')).toBeInTheDocument();
     expect(screen.getByText('new menu')).toBeInTheDocument();
     expect(screen.getByText('account menu')).toBeInTheDocument();
@@ -51,21 +71,43 @@ describe('AppHeaderContent', () => {
     expect(screen.getByRole('link', { name: 'Preview' })).toHaveAttribute('href', '/sites/s1/view/about');
   });
 
-  test('View site is disabled with no href until the site is published with an address', () => {
+  test('a local site has no status badge and offers Publish site', async () => {
+    const user = userEvent.setup();
     renderHeader();
-    const viewSite = screen.getByRole('button', { name: 'View site' });
-    expect(viewSite).toHaveAttribute('aria-disabled', 'true');
+
+    expect(screen.queryByRole('button', { name: /Site status:/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'View site' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Publish site' }));
+    expect(screen.getByText('publish dialog')).toBeInTheDocument();
   });
 
-  test('View site opens the live address in a new tab once there is one', () => {
-    statusMock.mockReturnValue({ kind: 'published', label: 'Live', liveUrl: 'https://x.test' });
+  test('a cloud site shows its status badge and no View site link while offline', () => {
+    onlineMock.mockReturnValue(cloudState({ online: false }));
     renderHeader();
+
+    expect(screen.getByRole('button', { name: 'Site status: Offline' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'View site' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Publish site' })).not.toBeInTheDocument();
+  });
+
+  test('an online cloud site shows the badge and links to the live address', () => {
+    onlineMock.mockReturnValue(cloudState({ online: true }));
+    renderHeader();
+
+    expect(screen.getByRole('button', { name: 'Site status: Online' })).toBeInTheDocument();
     const link = screen.getByRole('link', { name: 'View site' });
-    expect(link).toHaveAttribute('href', 'https://x.test');
+    expect(link).toHaveAttribute('href', 'https://my-test-site.sparktype.site');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noreferrer');
-    expect(screen.getByText('Live')).toBeInTheDocument();
+  });
+
+  test('a suspended cloud site shows the suspended badge and no View site link', () => {
+    onlineMock.mockReturnValue(cloudState({ online: false, suspended: true }));
+    renderHeader();
+
+    expect(screen.getByRole('button', { name: 'Site status: Suspended' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'View site' })).not.toBeInTheDocument();
   });
 
   test('shows nothing while the site is not loaded', () => {
