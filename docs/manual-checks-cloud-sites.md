@@ -13,23 +13,25 @@ Mark each line pass or fail, and note what you saw.
 
 ## 1. Signed out
 
-- [ ] First visit with no sites shows "Welcome to Sparktype", one primary "Create a site" button and the text link "Sign in to see your cloud sites". No second Sign in button in the middle.
-- [ ] Create a local site (this device). It opens in the editor. Back on the sites page it appears with "On this device".
-- [ ] With a local site present, the page shows the quiet strip "Sign in to see your cloud sites." with a Sign in button, and no filters.
+- [x] First visit with no sites shows "Welcome to Sparktype", one primary "Create a site" button and the text link "Sign in to see your cloud sites". No second Sign in button in the middle.
+- [x] Create a local site (this device). It opens in the editor. Back on the sites page it appears with "On this device".
+- [x] With a local site present, the page shows the quiet strip "Sign in to see your cloud sites." with a Sign in button, and no filters.
 
 ## 2. Sign in
 
-- [ ] Sign in from the header, a wrong email shape: the field shows "That doesn't look like an email address. Try name@example.com." and no request is sent.
-- [ ] A real email: "Check your email" appears; the resend button counts down from 30.
-- [ ] Open the link from the email in the same browser: you land on the sites page signed in; the header shows your email and "n of N cloud sites".
+- [x] Sign in from the header, a wrong email shape: the field shows "That doesn't look like an email address. Try name@example.com." and no request is sent.
+- [x] A real email: "Check your email" appears; the resend button counts down from 30.
+- [x] Open the link from the email in the same browser: you land on the sites page signed in; the header shows your email and "n of N cloud sites". - I clicked the link but it still said I needed to sign in. Reloading the browser to see if that changed the state gave a - **Storage needs attention**
+
+  Operation failed: site-save warning
 - [ ] Open the same link a second time: the "This link has expired" state appears with your email filled in.
 - [ ] Sign out from the account menu: toast "Signed out. Your sites on this device are unchanged." and the local sites are still there. Sign back in.
 - [ ] Sign out while offline (browser dev tools, offline): toast "We couldn't sign you out..." and you stay signed in.
 
 ## 3. Create a cloud site
 
-- [ ] Create a site, choose "On Sparktype Cloud". The price shown is the placeholder; note that it still says a placeholder amount.
-- [ ] Type a site name: the address follows it. A free address shows "... is available" after a moment.
+- [x] Create a site, choose "On Sparktype Cloud". The price shown is the placeholder; note that it still says a placeholder amount.
+- [x] Type a site name: the address follows it. A free address shows "... is available" after a moment.
 - [ ] Type an address that is already taken (create a second site with the same address from profile B, or use an existing one): the field shows "is taken. Try ..." with a working suggestion button, and Create site stays disabled.
 - [ ] Type `ab`: "Use at least 3 characters." with no request.
 - [ ] Create the site. It opens in the editor. On the sites page the new row shows a cloud icon, its address, and Publishing then Live within about a minute. Visit the address: the site loads.
