@@ -13,6 +13,7 @@ import Loader from './core/components/ui/Loader';
 import { Button } from './core/components/ui/button';
 import { getSyncEngine } from './features/sync/engineInstance';
 import { startAccountSync } from './core/services/sync/accountStore';
+import { PAGE_PUBLISH_ROUTE, SITE_PUBLISH_ROUTE } from './features/publishing/routes';
 // --- Code-Splitting Page Imports using React.lazy ---
 // This is a best practice to keep the initial bundle size small.
 // Each page component is only loaded when its route is visited.
@@ -36,6 +37,8 @@ const PublishingSettingsPage = lazy(() => import('@/pages/sites/settings/Publish
 const SecuritySettingsPage = lazy(() => import('@/pages/sites/settings/SecurityPage')); // app/sites/[siteId]/settings/security/page.tsx
 const SyncSettingsPage = lazy(() => import('@/pages/sites/settings/SyncPage')); // app/sites/[siteId]/settings/sync/page.tsx
 const ViewSitePage = lazy(() => import('@/pages/sites/view/ViewSitePage'));                     // app/sites/[siteId]/view/[[...slug]]/page.tsx
+const PublishPageFlow = lazy(() => import('@/features/publishing/PublishPageFlow'));
+const PublishSiteFlow = lazy(() => import('@/features/publishing/PublishSiteFlow'));
 
 
 /** `/sites/:siteId/edit` with no page: the Pages screen is where a person picks one. */
@@ -157,6 +160,9 @@ export default function App() {
             
           <Route path="edit" element={<RedirectToPages />} />
           <Route path="edit/*" element={<AuthGuard><EditContentPage /></AuthGuard>} />
+
+          <Route path={PAGE_PUBLISH_ROUTE} element={<AuthGuard><PublishPageFlow /></AuthGuard>} />
+          <Route path={SITE_PUBLISH_ROUTE} element={<AuthGuard><PublishSiteFlow /></AuthGuard>} />
 
           <Route path="pages" element={<AuthGuard><PagesListPage /></AuthGuard>} />
 
