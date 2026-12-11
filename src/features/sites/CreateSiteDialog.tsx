@@ -40,7 +40,6 @@ import { SignInDialog } from '@/features/sync/SignInDialog';
 import { AddressField } from './AddressField';
 import { createLocalSite } from './createLocalSite';
 import { CLOUD_DOMAIN, CLOUD_PRICE_LABEL, slugFromName } from './siteAddress';
-import { NEW_FILE_SLUG_MARKER } from '@/config/editorConfig';
 import { beginCheckout, useCheckoutResume } from './useCheckoutResume';
 import { rememberLastSignInEmail } from './useSignInResume';
 import { useSlugAvailability, type SlugAvailability } from './useSlugAvailability';
@@ -289,10 +288,10 @@ export function CreateSiteDialog({
         // The sites page should show the new cloud site next time without a reload. Navigation
         // does not wait for it, and a failed list refresh changes nothing here.
         void useAccountStore.getState().refreshRemoteSites().catch(() => {});
-        // A new cloud site starts Offline and empty: open straight to a fresh page, the same
-        // way the editor opens for any new content.
+        // A new cloud site starts Offline and empty: land on its pages, where the first one is a
+        // single button away.
         onOpenChange(false);
-        navigate(`/sites/${siteId}/edit/content/${NEW_FILE_SLUG_MARKER}`);
+        navigate(`/sites/${siteId}/pages`);
       } catch (error) {
         // The hook already left the confirming state, so a failed create never traps the person.
 

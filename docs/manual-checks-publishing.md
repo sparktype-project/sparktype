@@ -12,7 +12,7 @@ Mark each line pass or fail, and note what you saw.
 
 ## 1. New sites and pages start private
 
-- [ ] Create a cloud site. It opens straight to a fresh page, with no warning toast and no take-online dialog. The sites page shows it as Offline with "Take site online". Visiting `slug.sparktype.site` shows "This site is offline".
+- [ ] Create a cloud site. It opens the Pages list with one "Create your first page" button, with no warning toast and no take-online dialog. The sites page shows it as Offline with "Take site online". Visiting `slug.sparktype.site` shows "This site is offline".
 - [ ] Open the site: the site header shows an Offline badge. The starter homepage is published; any page you add starts as a Draft (header reads "Draft", then "Saved").
 - [ ] A new collection item also starts as a Draft.
 

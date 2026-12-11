@@ -91,8 +91,9 @@ describe('PagesListPage', () => {
 
   test('a site with no pages shows the first-run state', () => {
     renderPage({ ...site, manifest: { ...site.manifest, structure: [] }, contentFiles: [] } as unknown as LocalSiteData);
-    expect(screen.getByRole('heading', { name: 'Create your first page' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Create a page' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create your first page' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Create your first page' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pages are what visitors read/)).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 

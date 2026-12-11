@@ -346,14 +346,14 @@ describe('CreateSiteDialog', () => {
     expect(onOpenChangeMock).not.toHaveBeenCalledWith(false);
   });
 
-  test('creates a cloud site with the chosen address and opens a fresh page', async () => {
+  test('creates a cloud site with the chosen address and opens the pages list', async () => {
     const user = await openCloudReady();
 
     await user.click(screen.getByRole('button', { name: 'Create site' }));
 
     await waitFor(() => expect(createLocalSiteMock).toHaveBeenCalledWith({ title: 'Harbour café' }));
     expect(connectMock).toHaveBeenCalledWith('site-1', { slug: 'harbour-cafe' });
-    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/edit/content/_new'));
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/pages'));
     expect(onOpenChangeMock).toHaveBeenCalledWith(false);
     expect(screen.queryByText('Your site is ready')).not.toBeInTheDocument();
   });
@@ -538,7 +538,7 @@ describe('CreateSiteDialog', () => {
       await Promise.resolve();
     });
 
-    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/edit/content/_new'));
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/pages'));
     expect(connectMock).toHaveBeenCalledWith('site-1', { slug: 'harbour-cafe' });
     expect(localStorage.getItem(SIGN_IN_INTENT_STORAGE_KEY)).toBeNull();
   });
@@ -569,7 +569,7 @@ describe('CreateSiteDialog', () => {
         await vi.advanceTimersByTimeAsync(10);
       });
 
-      expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/edit/content/_new');
+      expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/pages');
     } finally {
       vi.useRealTimers();
     }
@@ -597,7 +597,7 @@ describe('CreateSiteDialog', () => {
       resolveConnect();
     });
 
-    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/edit/content/_new'));
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/pages'));
   });
 
   test('closing the sign-in dialog without a link leaves no intent behind', async () => {
@@ -750,7 +750,7 @@ describe('CreateSiteDialog', () => {
 
     await user.click(screen.getByRole('button', { name: 'Create site' }));
 
-    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/edit/content/_new'));
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/pages'));
     expect(refreshRemoteSites).toHaveBeenCalledTimes(1);
   });
 
@@ -766,7 +766,7 @@ describe('CreateSiteDialog', () => {
       },
     });
 
-    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/edit/content/_new'));
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/pages'));
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(refresh.mock.invocationCallOrder[0]).toBeLessThan(
       createLocalSiteMock.mock.invocationCallOrder[0],
