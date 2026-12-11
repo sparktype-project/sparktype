@@ -66,6 +66,12 @@ describe('AppHeaderContent', () => {
     expect(screen.getByText('account menu')).toBeInTheDocument();
   });
 
+  test('the Sites link is only for small screens: on large ones the sidebar has it', () => {
+    onlineMock.mockReturnValue(localState);
+    renderHeader();
+    expect(screen.getByRole('link', { name: 'Sites' }).className).toMatch(/\bmd:hidden\b/);
+  });
+
   test('Preview opens the open page, or the homepage elsewhere', () => {
     renderHeader('/sites/s1/edit/content/about');
     expect(screen.getByRole('link', { name: 'Preview' })).toHaveAttribute('href', '/sites/s1/view/about');
