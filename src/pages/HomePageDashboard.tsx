@@ -75,6 +75,9 @@ function initialsFor(email: string | null): string {
   return letters.toUpperCase() || '?';
 }
 
+/** Shown when a destructive row action is confirmed after the site became a cloud site. */
+const CLOUD_ROW_NOTICE = 'This site is now on Sparktype Cloud. Remove it from its settings.';
+
 export default function HomePageDashboard() {
   const navigate = useNavigate();
 
@@ -311,8 +314,13 @@ export default function HomePageDashboard() {
   }, []);
 
   const handleSignOut = async () => {
-    await signOut();
-    toast.success('Signed out. Your sites on this device are unchanged.');
+    try {
+      await signOut();
+      toast.success('Signed out. Your sites on this device are unchanged.');
+    } catch {
+      // The account store keeps the signed-in state when the service did not confirm.
+      toast.error("We couldn't sign you out. Check your connection and try again.");
+    }
   };
 
   const handleOpen = (row: SiteRow) => {
@@ -361,14 +369,42 @@ export default function HomePageDashboard() {
     if (row.localSiteId) setMoveRequest({ localSiteId: row.localSiteId });
   };
 
+  /**
+   * The site a row points at, as it is right now. A dialog or menu can stay open while the site
+   * changes underneath it (a move to Sparktype Cloud finishing, another tab), so a destructive
+   * action looks the row up again instead of trusting the copy it was opened with.
+   */
+  const currentRowFor = (row: SiteRow): SiteRow | undefined =>
+    row.localSiteId
+      ? rows.find((candidate) => candidate.localSiteId === row.localSiteId)
+      : undefined;
+
   const handleExport = (row: SiteRow) => {
     if (!row.localSiteId) return;
+    const current = currentRowFor(row);
+    if (!current) return;
+    if (current.kind !== 'local') {
+      toast.error(CLOUD_ROW_NOTICE);
+      return;
+    }
     void exportBackup(row.localSiteId);
   };
 
   const handleDeleteConfirm = async () => {
     const row = deleteTarget;
     if (!row?.localSiteId) return;
+
+    const current = currentRowFor(row);
+    // Nothing to delete if the row is gone, and a cloud site is removed from its settings.
+    if (!current) {
+      setDeleteTarget(null);
+      return;
+    }
+    if (current.kind !== 'local') {
+      toast.error(CLOUD_ROW_NOTICE);
+      setDeleteTarget(null);
+      return;
+    }
 
     try {
       await deleteSiteAndState(row.localSiteId);
@@ -705,7 +741,7 @@ export default function HomePageDashboard() {
         siteName={deleteTarget?.name ?? ''}
         onConfirm={handleDeleteConfirm}
         onExport={() => {
-          if (deleteTarget?.localSiteId) void exportBackup(deleteTarget.localSiteId);
+          if (deleteTarget) handleExport(deleteTarget);
         }}
       />
 

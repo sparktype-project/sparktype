@@ -8,6 +8,7 @@
  */
 
 import type { RemoteSite } from '@/core/services/sync/serviceClient';
+import { isHttpUrl } from '@/core/services/sync/safeUrl';
 import type { SyncStatus } from '@/core/services/sync/syncState';
 
 /** What the page needs to know about a site stored in this browser. */
@@ -104,6 +105,8 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const PUBLISHING_WINDOW = 90_000;
+/** `example.com`, `www.example.com:8080`: a host the service sent without its protocol. */
+const BARE_HOST = /^[a-z0-9][a-z0-9.-]*(?::\d+)?$/i;
 
 function toTime(value: string | number | Date | null | undefined): number | null {
   if (value === null || value === undefined) return null;
@@ -149,20 +152,27 @@ function formatBytes(bytes: number): string {
   return `${Math.round(bytes)} B`;
 }
 
+/**
+ * The address a row links to, or nothing at all.
+ *
+ * The URL comes from the service, so only `http:` and `https:` addresses become a link: a
+ * `javascript:` or `data:` URL has no place in an `href`, and a row without an address simply
+ * has no link and no Visit action.
+ */
 function addressOf(remote: RemoteSite): SiteRowAddress | undefined {
-  const url = remote.url?.trim();
+  const raw = remote.url?.trim();
   const slug = remote.slug?.trim();
-  const href = url
-    ? /^[a-z][a-z0-9+.-]*:\/\//i.test(url)
-      ? url
-      : `https://${url}`
-    : slug
-      ? `https://${slug}.sparktype.site`
-      : '';
-  if (!href) return undefined;
+  // The slug is a single address label; anything else could point the link at another host.
+  const slugAddress =
+    slug && /^[a-z0-9][a-z0-9-]*$/i.test(slug) ? `https://${slug}.sparktype.site` : '';
+  // A bare host is an address without its protocol; anything else is used as it came, so a
+  // dangerous or relative value is rejected rather than turned into an https address.
+  const candidate = raw ? (BARE_HOST.test(raw) ? `https://${raw}` : raw) : slugAddress;
+  if (!candidate || !isHttpUrl(candidate)) return undefined;
 
-  const label = href.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/\/+$/, '');
-  return label ? { label, href } : undefined;
+  const parsed = new URL(candidate.trim());
+  const label = `${parsed.host}${parsed.pathname}`.replace(/\/+$/, '');
+  return label ? { label, href: candidate } : undefined;
 }
 
 function localActions(): SiteRowActions {
@@ -219,8 +229,14 @@ function statusFromRevision(remote: RemoteSite, now: Date): SiteRowStatus {
   }
 
   const updated = toTime(remote.updatedAt);
-  // The first publish can take about a minute to answer, so do not claim Live until then.
-  if (updated !== null && now.getTime() - updated < PUBLISHING_WINDOW) {
+  // Only the first publish can take about a minute to answer, so Publishing applies to revision
+  // 1 alone; every later live revision is Live straight away.
+  const firstPublishStillPropagating =
+    remote.liveRevision === 1 &&
+    updated !== null &&
+    now.getTime() - updated < PUBLISHING_WINDOW;
+
+  if (firstPublishStillPropagating) {
     return { label: 'Publishing', tone: 'progress', note: 'This can take a minute' };
   }
   return { label: 'Live', tone: 'live' };

@@ -509,6 +509,25 @@ describe('HomePageDashboard', () => {
     );
   });
 
+  test('a sign-out the service does not confirm says so and claims nothing', async () => {
+    const user = userEvent.setup();
+    setRows([localRow()]);
+    renderPage();
+    h.accountState.signOut.mockRejectedValueOnce(new Error('offline'));
+
+    await user.click(screen.getByRole('button', { name: /alex@example\.com/ }));
+    await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith(
+        "We couldn't sign you out. Check your connection and try again.",
+      ),
+    );
+    expect(h.toast.success).not.toHaveBeenCalledWith(
+      'Signed out. Your sites on this device are unchanged.',
+    );
+  });
+
   test('a billing banner sits above the title and makes the header action secondary', () => {
     h.rowsState.billing = { kind: 'past-due', graceUntil: null };
     setRows([localRow()]);
@@ -724,6 +743,59 @@ describe('HomePageDashboard', () => {
 
     await waitFor(() => expect(h.appState.deleteSiteAndState).toHaveBeenCalledWith('local-1'));
     expect(h.toastSiteDeleted).toHaveBeenCalledWith('Garden log');
+  });
+
+  test('a delete confirmed after the site became a cloud site deletes nothing', async () => {
+    const user = userEvent.setup();
+    setRows([localRow()]);
+    const { rerender } = renderPage();
+
+    await user.click(screen.getByRole('button', { name: 'More actions for Garden log' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(screen.getByTestId('delete-dialog')).toBeInTheDocument();
+
+    // The site finishes moving to Sparktype Cloud while the dialog is open.
+    setRows([cloudRow()]);
+    rerender(
+      <MemoryRouter>
+        <HomePageDashboard />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
+
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith(
+        'This site is now on Sparktype Cloud. Remove it from its settings.',
+      ),
+    );
+    expect(h.appState.deleteSiteAndState).not.toHaveBeenCalled();
+    expect(h.toastSiteDeleted).not.toHaveBeenCalled();
+  });
+
+  test('Export from a delete dialog opened on a local site exports nothing once it is a cloud site', async () => {
+    const user = userEvent.setup();
+    setRows([localRow()]);
+    const { rerender } = renderPage();
+
+    await user.click(screen.getByRole('button', { name: 'More actions for Garden log' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+
+    setRows([cloudRow()]);
+    rerender(
+      <MemoryRouter>
+        <HomePageDashboard />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Export site' }));
+
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith(
+        'This site is now on Sparktype Cloud. Remove it from its settings.',
+      ),
+    );
+    expect(h.exportBackup).not.toHaveBeenCalled();
   });
 
   test('Export from a local row downloads its backup', async () => {

@@ -9,7 +9,8 @@
  * A failed refresh never throws away good data: offline and server failures keep the previous
  * billing summary and site list, and only an explicit `unauthorized` signs out. Signing out
  * clears the account, the development token and each connected site's sync status; local site
- * data is never touched.
+ * data is never touched. A sign-out the service does not confirm throws and keeps the signed-in
+ * state, so the caller can say that it did not happen.
  */
 import { create } from 'zustand';
 import { getServiceClient, setDevToken } from '@/features/sync/engineInstance';
@@ -85,6 +86,44 @@ function getAccountClient(): AccountClient {
 /** One refresh in flight: a focus event during an app-start load joins that load. */
 let refreshInFlight: Promise<void> | null = null;
 
+/**
+ * Bumped by a sign-out or a `markSignedOut`. A refresh captures it before its first request and
+ * drops every result once it has moved, so a slow refresh that started while signed in cannot
+ * restore the account after the person signed out.
+ */
+let accountEpoch = 0;
+
+type SignedInListener = () => void;
+
+const signedInListeners = new Set<SignedInListener>();
+
+/** Notified after a refresh confirmed a signed-in account, e.g. to retry queued cleanups. */
+export function onAccountSignedIn(listener: SignedInListener): () => void {
+  signedInListeners.add(listener);
+  return () => {
+    signedInListeners.delete(listener);
+  };
+}
+
+function notifySignedIn(): void {
+  for (const listener of signedInListeners) {
+    try {
+      listener();
+    } catch {
+      // A listener must never break the refresh that notified it.
+    }
+  }
+}
+
+/**
+ * Invalidate every refresh in flight. The request itself keeps running, but its epoch no longer
+ * matches and it writes nothing; clearing `refreshInFlight` lets the next call start afresh.
+ */
+function invalidateRefreshes(): void {
+  accountEpoch += 1;
+  refreshInFlight = null;
+}
+
 type SetAccount = (partial: Partial<AccountData>) => void;
 
 function signedOutData(): Partial<AccountData> {
@@ -102,15 +141,22 @@ function isUnauthorized(error: unknown): boolean {
   return error instanceof ServiceError && error.code === 'unauthorized';
 }
 
+/**
+ * Load the account from the service. `isCurrent` is checked after every await: a result that
+ * belongs to a refresh started before a sign-out is dropped rather than written.
+ */
 async function refreshFromService(
   client: AccountClient,
   set: SetAccount,
   get: () => AccountData,
+  isCurrent: () => boolean,
 ): Promise<void> {
   let user: { id: string; email: string };
   try {
     user = await client.me();
   } catch (error) {
+    if (!isCurrent()) return;
+
     if (isUnauthorized(error)) {
       set(signedOutData());
       return;
@@ -125,11 +171,15 @@ async function refreshFromService(
     return;
   }
 
+  if (!isCurrent()) return;
+
   set({ status: 'signed-in', email: user.email, lastCheckedAt: Date.now() });
   // Only show the loading state on a first load; a focus refresh must not blank an existing list.
   if (get().remoteSites === null) set({ remoteStatus: 'loading' });
 
   const [billing, sites] = await Promise.allSettled([client.getBilling(), client.listSites()]);
+
+  if (!isCurrent()) return;
 
   // One failing half must not hide the other: billing keeps its previous value, and a failed
   // site list keeps the rows already on screen while marking the load as failed.
@@ -150,10 +200,18 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
   refresh() {
     if (refreshInFlight) return refreshInFlight;
 
-    refreshInFlight = refreshFromService(getAccountClient(), set, get).finally(() => {
-      refreshInFlight = null;
-    });
-    return refreshInFlight;
+    const epoch = accountEpoch;
+    const isCurrent = () => epoch === accountEpoch;
+    const run: Promise<void> = refreshFromService(getAccountClient(), set, get, isCurrent)
+      .then(() => {
+        if (isCurrent() && get().status === 'signed-in') notifySignedIn();
+      })
+      .finally(() => {
+        if (refreshInFlight === run) refreshInFlight = null;
+      });
+
+    refreshInFlight = run;
+    return run;
   },
 
   async refreshRemoteSites() {
@@ -175,9 +233,15 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
   async signOut() {
     try {
       await getAccountClient().signOut();
-    } catch {
-      // Sign-out is local first: a failed request must not leave the person signed in here.
+    } catch (error) {
+      // The service never confirmed. Clearing the account here would leave the person looking
+      // signed out while the session cookie still works, so keep the signed-in state and let the
+      // caller say that signing out did not happen.
+      throw error instanceof ServiceError ? error : new ServiceError('offline');
     }
+
+    // Anything a refresh started before this point must not write after it.
+    invalidateRefreshes();
 
     try {
       await setDevToken(null);
@@ -199,16 +263,19 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
   },
 
   markSignedOut() {
+    invalidateRefreshes();
     set(signedOutData());
   },
 }));
 
 /**
  * Start the account refresh loop: once now, then on window focus and when the browser comes back
- * online, at most once per 15 seconds. Returns the function that stops it.
+ * online, at most once per 15 seconds. `onSignedIn` runs after each refresh that confirmed a
+ * signed-in account. Returns the function that stops it.
  */
-export function startAccountSync(): () => void {
+export function startAccountSync(options: { onSignedIn?: () => void } = {}): () => void {
   let lastRefreshAt = 0;
+  const stopListening = options.onSignedIn ? onAccountSignedIn(options.onSignedIn) : null;
 
   const refreshIfDue = () => {
     const now = Date.now();
@@ -230,6 +297,7 @@ export function startAccountSync(): () => void {
   return () => {
     window.removeEventListener('focus', onFocus);
     window.removeEventListener('online', onOnline);
+    stopListening?.();
   };
 }
 

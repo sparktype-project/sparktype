@@ -76,7 +76,18 @@ export default function App() {
       stopSync = null;
     }
     try {
-      stopAccount = startAccountSync();
+      // A signed-in account can retry the remote sites an earlier failed connect left behind.
+      stopAccount = startAccountSync({
+        onSignedIn: () => {
+          try {
+            void getSyncEngine()
+              .retryPendingRemoteDeletes()
+              .catch(() => undefined);
+          } catch {
+            // A cleanup retry must never break the account refresh that asked for it.
+          }
+        },
+      });
     } catch {
       stopAccount = null;
     }

@@ -12,6 +12,7 @@
  * can never leak through an error message.
  */
 import { sha256Hex } from './hash';
+import { isSafeNavigationUrl } from './safeUrl';
 import type { TreeIndex } from './types';
 
 export type ServiceErrorCode =
@@ -224,10 +225,18 @@ export function createServiceClient(options: {
     return new ServiceError('invalid', status);
   }
 
+  /**
+   * A link the editor will follow (`window.location`, an anchor). Only a parseable absolute
+   * address is accepted, and only `https:` except for a local service: anything else could run
+   * script, read a local file or leave the editor's origin.
+   */
   async function urlFromResponse(body: unknown): Promise<{ url: string }> {
     const url = requireRecord(body).url;
-    if (typeof url !== 'string' || !url) throw new ServiceError('invalid');
-    return { url };
+    if (typeof url !== 'string') throw new ServiceError('invalid');
+
+    const trimmed = url.trim();
+    if (!isSafeNavigationUrl(trimmed)) throw new ServiceError('invalid');
+    return { url: trimmed };
   }
 
   async function apiRequest(

@@ -658,6 +658,48 @@ describe('billing, slug and sign-out calls', () => {
     });
   });
 
+  const unsafeUrls: Array<[string, string]> = [
+    ['a javascript URL', 'javascript:alert(1)'],
+    ['a data URL', 'data:text/html,<script>alert(1)</script>'],
+    ['a protocol-relative URL', '//evil.test/portal'],
+    ['a relative URL', '/billing/portal'],
+    ['a malformed URL', 'https://'],
+    ['plain http to the internet', 'http://evil.test/portal'],
+    ['a bare host', 'billing.stripe.test/portal'],
+  ];
+
+  test.each(unsafeUrls)('startCheckout rejects %s from the service', async (_name, url) => {
+    stubFetch(() => json({ url }));
+
+    await expect(createServiceClient({ baseUrl: BASE }).startCheckout()).rejects.toMatchObject({
+      code: 'invalid',
+    });
+  });
+
+  test('startCheckout accepts http to a local service', async () => {
+    stubFetch(() => json({ url: 'http://localhost:3000/billing/checkout' }));
+
+    const result = await createServiceClient({ baseUrl: BASE }).startCheckout();
+
+    expect(result).toEqual({ url: 'http://localhost:3000/billing/checkout' });
+  });
+
+  test('startCheckout accepts http to 127.0.0.1', async () => {
+    stubFetch(() => json({ url: 'http://127.0.0.1:8787/billing/checkout' }));
+
+    const result = await createServiceClient({ baseUrl: BASE }).startCheckout();
+
+    expect(result).toEqual({ url: 'http://127.0.0.1:8787/billing/checkout' });
+  });
+
+  test('openPortal rejects an unsafe URL too', async () => {
+    stubFetch(() => json({ url: 'javascript:alert(1)' }));
+
+    await expect(createServiceClient({ baseUrl: BASE }).openPortal()).rejects.toMatchObject({
+      code: 'invalid',
+    });
+  });
+
   test('openPortal POSTs /v1/billing/portal and returns the URL', async () => {
     const { calls } = stubFetch(() => json({ url: 'https://billing.stripe.test/portal' }));
 

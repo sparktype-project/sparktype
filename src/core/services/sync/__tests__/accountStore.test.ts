@@ -5,6 +5,7 @@ import type { BillingSummary } from '../accountTypes';
 import {
   ACCOUNT_REFRESH_MIN_INTERVAL_MS,
   initialAccountState,
+  onAccountSignedIn,
   setAccountClientGetter,
   startAccountSync,
   useAccountStore,
@@ -363,17 +364,148 @@ describe('useAccountStore', () => {
     );
   });
 
-  test('a failed sign-out request still signs out locally', async () => {
+  test('a failed sign-out request throws, keeps the signed-in account and does not report success', async () => {
     const client = createFakeClient();
     setAccountClientGetter(() => client);
     await useAccountStore.getState().refresh();
     client.signOut.mockRejectedValueOnce(offline());
 
+    await expect(useAccountStore.getState().signOut()).rejects.toMatchObject({
+      name: 'ServiceError',
+      code: 'offline',
+    });
+
+    const state = useAccountStore.getState();
+    expect(state.status).toBe('signed-in');
+    expect(state.email).toBe('person@example.test');
+    expect(state.remoteSites).toEqual([remoteSite('remote-a')]);
+    // The token stays because the session still exists; nothing was cleared behind the person.
+    expect(setDevTokenMock).not.toHaveBeenCalled();
+  });
+
+  test('a non-service sign-out failure is reported as a connection problem', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+    client.signOut.mockRejectedValueOnce(new Error('boom'));
+
+    const error = await useAccountStore.getState().signOut().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ServiceError);
+    expect((error as ServiceError).code).toBe('offline');
+
+    expect(useAccountStore.getState().status).toBe('signed-in');
+    expect(setDevTokenMock).not.toHaveBeenCalled();
+  });
+
+  test('a refresh that resolves after a sign-out never restores the account', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+
+    let resolveMe!: (value: { id: string; email: string }) => void;
+    client.me.mockImplementationOnce(
+      () =>
+        new Promise<{ id: string; email: string }>((resolve) => {
+          resolveMe = resolve;
+        }),
+    );
+
+    const refreshing = useAccountStore.getState().refresh();
     await useAccountStore.getState().signOut();
 
+    resolveMe({ id: 'user-1', email: 'person@example.test' });
+    await refreshing;
+    await flushPromises();
+
+    const state = useAccountStore.getState();
+    expect(state.status).toBe('signed-out');
+    expect(state.email).toBeNull();
+    expect(state.billing).toBeNull();
+    expect(state.remoteSites).toBeNull();
+  });
+
+  test('a refresh that resolves after markSignedOut never restores the account', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+
+    let resolveMe!: (value: { id: string; email: string }) => void;
+    client.me.mockImplementationOnce(
+      () =>
+        new Promise<{ id: string; email: string }>((resolve) => {
+          resolveMe = resolve;
+        }),
+    );
+
+    const refreshing = useAccountStore.getState().refresh();
+    useAccountStore.getState().markSignedOut();
+
+    resolveMe({ id: 'user-1', email: 'person@example.test' });
+    await refreshing;
+    await flushPromises();
+
+    const state = useAccountStore.getState();
+    expect(state.status).toBe('signed-out');
+    expect(state.remoteSites).toBeNull();
+  });
+
+  test('a stale refresh is discarded even when it fails', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+
+    let rejectMe!: (error: unknown) => void;
+    client.me.mockImplementationOnce(
+      () =>
+        new Promise<{ id: string; email: string }>((_resolve, reject) => {
+          rejectMe = reject;
+        }),
+    );
+
+    const refreshing = useAccountStore.getState().refresh();
+    await useAccountStore.getState().signOut();
+
+    rejectMe(offline());
+    await refreshing;
+    await flushPromises();
+
     expect(useAccountStore.getState().status).toBe('signed-out');
-    expect(useAccountStore.getState().remoteSites).toBeNull();
-    expect(setDevTokenMock).toHaveBeenCalledWith(null);
+  });
+
+  test('onAccountSignedIn reports a confirmed sign-in and not a 401', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    const listener = vi.fn();
+    const stop = onAccountSignedIn(listener);
+
+    try {
+      await useAccountStore.getState().refresh();
+      expect(listener).toHaveBeenCalledTimes(1);
+
+      client.me.mockRejectedValueOnce(unauthorized());
+      await useAccountStore.getState().refresh();
+      expect(listener).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+    }
+  });
+
+  test('startAccountSync runs onSignedIn after its first successful refresh and stops with it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    const onSignedIn = vi.fn();
+
+    const stop = startAccountSync({ onSignedIn });
+    await flushPromises();
+    expect(onSignedIn).toHaveBeenCalledTimes(1);
+
+    stop();
+
+    vi.advanceTimersByTime(ACCOUNT_REFRESH_MIN_INTERVAL_MS);
+    window.dispatchEvent(new Event('focus'));
+    await flushPromises();
+    expect(onSignedIn).toHaveBeenCalledTimes(1);
   });
 
   test('focus and online refresh at most once per 15 seconds, and stop removes both', async () => {

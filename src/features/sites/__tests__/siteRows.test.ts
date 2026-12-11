@@ -267,18 +267,51 @@ describe('cloud status', () => {
       { label: 'Not published yet', tone: 'neutral' },
     ],
     [
-      'a live revision published 89 seconds ago is publishing',
-      { remoteSites: [remoteSite({ updatedAt: new Date(NOW.getTime() - 89_000).toISOString() })] },
+      'a first live revision published 89 seconds ago is publishing',
+      {
+        remoteSites: [
+          remoteSite({
+            liveRevision: 1,
+            updatedAt: new Date(NOW.getTime() - 89_000).toISOString(),
+          }),
+        ],
+      },
       { label: 'Publishing', tone: 'progress', note: 'This can take a minute' },
     ],
     [
-      'a live revision published exactly 90 seconds ago is live',
-      { remoteSites: [remoteSite({ updatedAt: new Date(NOW.getTime() - 90_000).toISOString() })] },
+      'a first live revision published exactly 90 seconds ago is live',
+      {
+        remoteSites: [
+          remoteSite({
+            liveRevision: 1,
+            updatedAt: new Date(NOW.getTime() - 90_000).toISOString(),
+          }),
+        ],
+      },
       { label: 'Live', tone: 'live' },
     ],
     [
-      'a live revision published 91 seconds ago is live',
-      { remoteSites: [remoteSite({ updatedAt: new Date(NOW.getTime() - 91_000).toISOString() })] },
+      'a later live revision is live straight away',
+      {
+        remoteSites: [
+          remoteSite({
+            liveRevision: 2,
+            updatedAt: new Date(NOW.getTime() - 5_000).toISOString(),
+          }),
+        ],
+      },
+      { label: 'Live', tone: 'live' },
+    ],
+    [
+      'a first live revision published 91 seconds ago is live',
+      {
+        remoteSites: [
+          remoteSite({
+            liveRevision: 1,
+            updatedAt: new Date(NOW.getTime() - 91_000).toISOString(),
+          }),
+        ],
+      },
       { label: 'Live', tone: 'live' },
     ],
     [
@@ -508,6 +541,46 @@ describe('address', () => {
   test('local and remote-less cloud rows have no address', () => {
     expect(build({ localSites: [localSite()] })[0].address).toBeUndefined();
     expect(cloudRow({ remoteSites: null }).address).toBeUndefined();
+  });
+
+  const unsafeAddresses: Array<[string, string]> = [
+    ['a javascript URL', 'javascript:alert(1)'],
+    ['a javascript URL with a scheme-like body', 'javascript://evil.test/%0aalert(1)'],
+    ['a data URL', 'data:text/html,<script>alert(1)</script>'],
+    ['a file URL', 'file:///etc/passwd'],
+    ['a protocol-relative URL', '//evil.test/path'],
+    ['a relative path', '/path'],
+    ['an ftp URL', 'ftp://evil.test/file'],
+  ];
+
+  test.each(unsafeAddresses)('%s never becomes a row link', (_name, url) => {
+    const row = cloudRow({ remoteSites: [remoteSite({ url })] });
+
+    expect(row.address).toBeUndefined();
+    expect(row.actions.visit).toBe(false);
+  });
+
+  test('a plain http address is still a link on the row', () => {
+    const row = cloudRow({ remoteSites: [remoteSite({ url: 'http://harbour-cafe.sparktype.site' })] });
+
+    expect(row.address).toEqual({
+      label: 'harbour-cafe.sparktype.site',
+      href: 'http://harbour-cafe.sparktype.site',
+    });
+  });
+
+  test('a local development address keeps its port in the label', () => {
+    const row = cloudRow({ remoteSites: [remoteSite({ url: 'http://localhost:4321' })] });
+
+    expect(row.address).toEqual({ label: 'localhost:4321', href: 'http://localhost:4321' });
+  });
+
+  test('a slug that is not a single address label does not become a link', () => {
+    const row = cloudRow({
+      remoteSites: [remoteSite({ url: '', slug: 'evil.test/phish' })],
+    });
+
+    expect(row.address).toBeUndefined();
   });
 });
 
