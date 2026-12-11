@@ -11,16 +11,23 @@ import type {
 } from '../accountStore';
 import type { RemoteSite } from '../serviceClient';
 
+const limits = (maxSites: number) => ({
+  maxSites,
+  maxStorageBytes: 5_368_709_120,
+  maxCustomDomains: 3,
+});
+
 function billing(overrides: Partial<BillingSummary> = {}): BillingSummary {
   return {
     enforced: true,
     state: 'active',
+    via: 'subscription',
     plan: 'cloud',
-    limits: { maxSites: 10 },
+    limits: limits(10),
     graceUntil: null,
     currentPeriodEnd: null,
     canceledAt: null,
-    usage: {},
+    usage: { storageBytes: 0, siteCount: 0 },
     ...overrides,
   };
 }
@@ -29,7 +36,10 @@ function remoteSites(count: number): RemoteSite[] {
   return Array.from({ length: count }, (_, index) => ({
     id: `site-${index + 1}`,
     name: `Site ${index + 1}`,
+    slug: 'site',
     currentRevision: 1,
+    liveRevision: 1,
+    url: 'https://site.sparktype.site',
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
   }));
@@ -96,7 +106,7 @@ describe('canCreateCloudSite', () => {
     { sites: 11, expected: { ok: false, reason: 'site-limit' } },
   ])('maxSites 10 with $sites sites', ({ sites, expected }) => {
     const result = canCreateCloudSite(
-      account({ billing: billing({ limits: { maxSites: 10 } }), remoteSites: remoteSites(sites) }),
+      account({ billing: billing({ limits: limits(10) }), remoteSites: remoteSites(sites) }),
     );
 
     expect(result).toEqual(expected);
@@ -105,7 +115,7 @@ describe('canCreateCloudSite', () => {
   test('the site limit still applies when billing is not enforced', () => {
     const result = canCreateCloudSite(
       account({
-        billing: billing({ enforced: false, limits: { maxSites: 10 } }),
+        billing: billing({ enforced: false, limits: limits(10) }),
         remoteSites: remoteSites(10),
       }),
     );
@@ -116,7 +126,7 @@ describe('canCreateCloudSite', () => {
   test('a suspended account reads as suspended before the site limit', () => {
     const result = canCreateCloudSite(
       account({
-        billing: billing({ state: 'suspended', limits: { maxSites: 10 } }),
+        billing: billing({ state: 'suspended', limits: limits(10) }),
         remoteSites: remoteSites(11),
       }),
     );
@@ -126,7 +136,7 @@ describe('canCreateCloudSite', () => {
 
   test('an unknown site count does not hit the limit', () => {
     const result = canCreateCloudSite(
-      account({ billing: billing({ limits: { maxSites: 10 } }), remoteSites: null }),
+      account({ billing: billing({ limits: limits(10) }), remoteSites: null }),
     );
 
     expect(result).toEqual({ ok: true });

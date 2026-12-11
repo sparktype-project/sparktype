@@ -26,16 +26,23 @@ vi.mock('@/features/sync/engineInstance', () => ({
 
 const setDevTokenMock = vi.mocked(setDevToken);
 
+const limits = (maxSites: number) => ({
+  maxSites,
+  maxStorageBytes: 5_368_709_120,
+  maxCustomDomains: 3,
+});
+
 function billing(overrides: Partial<BillingSummary> = {}): BillingSummary {
   return {
     enforced: true,
     state: 'active',
+    via: 'subscription',
     plan: 'cloud',
-    limits: { maxSites: 10 },
+    limits: limits(10),
     graceUntil: null,
     currentPeriodEnd: null,
     canceledAt: null,
-    usage: {},
+    usage: { storageBytes: 0, siteCount: 0 },
     ...overrides,
   };
 }
@@ -44,7 +51,10 @@ function remoteSite(id: string): RemoteSite {
   return {
     id,
     name: `Site ${id}`,
+    slug: 'site',
     currentRevision: 1,
+    liveRevision: 1,
+    url: 'https://site.sparktype.site',
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
   };
