@@ -81,7 +81,7 @@ export const createContentActions: ContentSliceFragment<
     // Serialize to markdown (blocks are empty in our current implementation)
     const markdownContent = stringifyToMarkdown(savedFile.frontmatter, savedFile.content);
     const persistedFile = await localSiteFs.saveContentFile(siteId, savedFile.path, markdownContent);
-    ensureStoragePersistence();
+    ensureStoragePersistence(siteId);
 
     await syncImageReferences(siteId, persistedFile);
 
@@ -149,7 +149,7 @@ export const createContentActions: ContentSliceFragment<
     }
 
     const savedFile = await localSiteFs.saveContentFile(siteId, filePath, processedContent);
-    ensureStoragePersistence();
+    ensureStoragePersistence(siteId);
 
     await syncImageReferences(siteId, savedFile);
 

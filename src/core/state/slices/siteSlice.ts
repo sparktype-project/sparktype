@@ -186,7 +186,7 @@ export const createSiteSlice: StateCreator<SiteSlice, [], [], SiteSlice> = (set,
 
   updateManifest: async (siteId, newManifest) => {
     await localSiteFs.saveManifest(siteId, newManifest);
-    ensureStoragePersistence();
+    ensureStoragePersistence(siteId);
     set(produce((draft: SiteSlice) => {
       const site = draft.sites.find(s => s.siteId === siteId);
       if (site) site.manifest = newManifest;
@@ -195,7 +195,7 @@ export const createSiteSlice: StateCreator<SiteSlice, [], [], SiteSlice> = (set,
 
   addSite: async (newSiteData) => {
     await localSiteFs.saveSite(newSiteData);
-    ensureStoragePersistence();
+    ensureStoragePersistence(newSiteData.siteId);
     set(produce((draft: SiteSlice) => {
       const siteIndex = draft.sites.findIndex(s => s.siteId === newSiteData.siteId);
       if (siteIndex > -1) {

@@ -316,12 +316,12 @@ describe('MoveToCloudDialog', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        'It now syncs across your devices. It can take a minute for the address to start working.',
+        'It now syncs across your devices. It stays offline until you take it online.',
       ),
     ).toBeInTheDocument();
 
-    const link = screen.getByRole('link', { name: 'harbour-cafe.sparktype.site' });
-    expect(link).toHaveAttribute('href', 'https://harbour-cafe.sparktype.site');
+    expect(screen.getByText('harbour-cafe.sparktype.site')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'harbour-cafe.sparktype.site' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Open Harbour café' }));
     expect(onOpenSiteMock).toHaveBeenCalledWith('local-1');

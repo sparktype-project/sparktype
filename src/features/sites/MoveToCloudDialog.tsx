@@ -484,17 +484,9 @@ export function MoveToCloudDialog({
         {view === 'done' && (
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
-              It now syncs across your devices. It can take a minute for the address to start
-              working.
+              It now syncs across your devices. It stays offline until you take it online.
             </p>
-            <a
-              href={`https://${address}`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-sm font-medium underline underline-offset-4"
-            >
-              {address}
-            </a>
+            <p className="text-sm font-medium">{address}</p>
           </div>
         )}
 
