@@ -63,7 +63,10 @@ export interface SyncEngine {
    */
   connect(siteId: string, options?: { slug?: string }): Promise<void>;
   /** New device: pull the latest revision, create the local site and store the state. */
-  openRemote(remoteSiteId: string): Promise<{ siteId: string }>;
+  openRemote(
+    remoteSiteId: string,
+    options?: { onProgress?(progress: { done: number; total: number }): void },
+  ): Promise<{ siteId: string }>;
   /** Clear the sync state and status only; the remote site is untouched. */
   disconnect(siteId: string): Promise<void>;
   syncNow(siteId: string): Promise<void>;
@@ -381,13 +384,18 @@ class SyncEngineInstance implements SyncEngine {
     });
   }
 
-  async openRemote(remoteSiteId: string): Promise<{ siteId: string }> {
+  async openRemote(
+    remoteSiteId: string,
+    options: { onProgress?(progress: { done: number; total: number }): void } = {},
+  ): Promise<{ siteId: string }> {
     // The local site id lives inside the pulled manifest, so the network read happens before the
     // local lock can be taken on the right site. Nothing is written until the lock is held.
     const remote = await this.client.getSite(remoteSiteId);
     if (remote.currentRevision === null) throw new ServiceError('invalid');
 
-    const pulled = await pullRevision(this.client, remoteSiteId, remote.currentRevision);
+    const pulled = await pullRevision(this.client, remoteSiteId, remote.currentRevision, undefined, {
+      onProgress: options.onProgress,
+    });
     const { site: pulledSite } = sourceTreeToSite(pulled.files);
     const siteId = pulledSite.siteId;
 

@@ -147,16 +147,24 @@ export async function pushSnapshot(
   }
 }
 
+/** Reports files downloaded so far out of the files that had to be downloaded. */
+export interface DownloadProgress {
+  done: number;
+  total: number;
+}
+
 export async function pullRevision(
   client: ServiceClient,
   remoteSiteId: string,
   revision: number,
   have?: SourceSnapshot,
+  options: { onProgress?(progress: DownloadProgress): void } = {},
 ): Promise<SourceSnapshot & { builtIndex?: TreeIndex }> {
   const manifest = await client.getManifest(remoteSiteId, revision);
   const index = manifest.source;
   const files: TreeFiles = new Map();
   const needed = new Set<string>();
+  let pendingFiles = 0;
 
   for (const [path, entry] of Object.entries(index)) {
     const reusable = have?.index[path]?.hash === entry.hash ? have.files.get(path) : undefined;
@@ -165,11 +173,17 @@ export async function pullRevision(
       files.set(path, reusable);
     } else {
       needed.add(entry.hash);
+      pendingFiles += 1;
     }
   }
 
   if (needed.size > 0) {
+    // The download call returns every blob at once, so progress is reported as the download loop
+    // below places each file. `total` counts files, not distinct blobs: two paths that share bytes
+    // are still two files in the person's site.
+    options.onProgress?.({ done: 0, total: pendingFiles });
     const downloaded = await client.downloadBlobs(remoteSiteId, revision, [...needed]);
+    let done = 0;
 
     for (const [path, entry] of Object.entries(index)) {
       if (files.has(path)) continue;
@@ -179,6 +193,8 @@ export async function pullRevision(
         throw new ServiceError('missing_blobs');
       }
       files.set(path, bytes);
+      done += 1;
+      options.onProgress?.({ done, total: pendingFiles });
     }
   }
 

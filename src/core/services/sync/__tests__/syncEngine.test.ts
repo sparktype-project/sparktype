@@ -526,6 +526,28 @@ describe('sync engine', () => {
     expect(storedStatus('remote-origin')).toBe('synced');
   });
 
+  test('openRemote reports each downloaded file through onProgress', async () => {
+    const fake = createFakeServiceClient();
+    const origin = createSiteFixture('basicSite', { siteId: 'progress-origin' });
+    const remote = fake.addSite('Progress Origin');
+    const { snapshot } = await siteToSourceTree(origin, {});
+    await pushSnapshot(fake, remote.id, { baseRevision: null, source: snapshot });
+
+    const progress: Array<{ done: number; total: number }> = [];
+    const engine = createSyncEngine({ client: fake });
+    await engine.openRemote(remote.id, {
+      onProgress: (next) => progress.push({ ...next }),
+    });
+
+    const total = Object.keys(snapshot.index).length;
+    expect(progress.length).toBe(total + 1);
+    expect(progress[0]).toEqual({ done: 0, total });
+    expect(progress[progress.length - 1]).toEqual({ done: total, total });
+    expect(progress.map((entry) => entry.done)).toEqual(
+      Array.from({ length: total + 1 }, (_, index) => index),
+    );
+  });
+
   test('openRemote refuses when the local site already exists', async () => {
     const fake = createFakeServiceClient();
     const origin = createSiteFixture('basicSite', { siteId: 'existing-local' });

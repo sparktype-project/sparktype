@@ -380,6 +380,35 @@ describe('pullRevision', () => {
     expect((error as ServiceError).code).toBe('missing_blobs');
   });
 
+  test('reports progress for every file downloaded, monotonic and ending at the total', async () => {
+    const { fake, remote, source } = await createRemoteWithRevision();
+    const progress: Array<{ done: number; total: number }> = [];
+
+    const pulled = await pullRevision(fake, remote.id, 1, undefined, {
+      onProgress: (next) => progress.push({ ...next }),
+    });
+
+    const total = Object.keys(source.index).length;
+    expect(progress[0]).toEqual({ done: 0, total });
+    expect(progress[progress.length - 1]).toEqual({ done: total, total });
+    expect(progress.map((entry) => entry.done)).toEqual(
+      Array.from({ length: total + 1 }, (_, index) => index),
+    );
+    expect(progress.every((entry) => entry.total === total)).toBe(true);
+    expect([...pulled.files.keys()].sort()).toEqual([...source.files.keys()].sort());
+  });
+
+  test('reports no progress when every file is already on this device', async () => {
+    const { fake, remote, source } = await createRemoteWithRevision();
+    const progress: Array<{ done: number; total: number }> = [];
+
+    await pullRevision(fake, remote.id, 1, source, {
+      onProgress: (next) => progress.push({ ...next }),
+    });
+
+    expect(progress).toEqual([]);
+  });
+
   test('pullRevision returns builtIndex', async () => {
     const fake = createFakeServiceClient();
     const remote = fake.addSite('Site');
