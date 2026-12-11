@@ -42,6 +42,53 @@ function wrapper({ children }: { children: ReactNode }) {
   return <MemoryRouter>{children}</MemoryRouter>;
 }
 
+describe('useFileContent new files', () => {
+  beforeEach(() => {
+    mockUseAppStore.mockImplementation((selector: unknown) => {
+      const state = {
+        getSiteById: () => ({ ...site, contentFiles: site.contentFiles, manifest: { ...site.manifest, collections: [] } }),
+        isSlugChangeInProgress: () => false,
+      };
+
+      return typeof selector === 'function'
+        ? (selector as (value: typeof state) => unknown)(state)
+        : state;
+    });
+
+    mockUseEditor.mockReturnValue({
+      setHasUnsavedChanges: vi.fn(),
+      setHasUnsavedChangesSinceManualSave: vi.fn(),
+    } as unknown as ReturnType<typeof useEditor>);
+  });
+
+  test('a new page starts as a draft', () => {
+    const { result } = renderHook(
+      () => useFileContent('site-1', 'content', true, COLLECTION_CONTEXT),
+      { wrapper },
+    );
+
+    expect(result.current.frontmatter).toMatchObject({ published: false });
+  });
+
+  test('a new collection item starts as a draft', () => {
+    const collectionContext: CollectionContext = {
+      isCollectionItem: true,
+      contextType: 'collection-item',
+      displayName: 'Posts',
+      isNewFile: true,
+      collection: { id: 'posts', defaultItemLayout: 'post' },
+      collectionItemLayout: 'post',
+    } as unknown as CollectionContext;
+
+    const { result } = renderHook(
+      () => useFileContent('site-1', 'content/posts', true, collectionContext),
+      { wrapper },
+    );
+
+    expect(result.current.frontmatter).toMatchObject({ published: false, layout: 'post' });
+  });
+});
+
 describe('useFileContent.replaceFrontmatter', () => {
   beforeEach(() => {
     mockUseAppStore.mockImplementation((selector: unknown) => {
