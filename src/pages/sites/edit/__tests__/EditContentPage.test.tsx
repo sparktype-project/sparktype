@@ -1,5 +1,6 @@
 import { forwardRef, useImperativeHandle, type ReactNode } from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import EditContentPage from '../EditContentPage';
@@ -12,6 +13,8 @@ import { useEditor } from '@/features/editor/contexts/useEditor';
 import { useServicesSyncStore } from '@/core/services/sync/servicesSyncStore';
 import { getContentFileRaw } from '@/core/services/localFileSystem.service';
 import { generateContentHash } from '@/core/libraries/utils';
+import { useIsCloudSite } from '@/features/editor/hooks/useIsCloudSite';
+import { useSiteOnlineState } from '@/features/sites/useSiteOnlineState';
 import type { Collection } from '@/core/types';
 
 vi.mock('@/core/state/useAppStore', () => ({
@@ -51,10 +54,14 @@ vi.mock('@/features/sync/editorSyncBridge', () => ({
   registerEditorBridge: registerEditorBridgeMock,
 }));
 
+vi.mock('@/features/editor/hooks/useIsCloudSite', () => ({ useIsCloudSite: vi.fn() }));
+vi.mock('@/features/sites/useSiteOnlineState', () => ({ useSiteOnlineState: vi.fn() }));
+
 vi.mock('@/core/components/layout/EditorLayout', () => ({
-  default: ({ children, headerStatus, drawer }: { children: ReactNode; headerStatus?: ReactNode; drawer?: ReactNode }) => (
+  default: ({ children, headerStatus, headerActions, drawer }: { children: ReactNode; headerStatus?: ReactNode; headerActions?: ReactNode; drawer?: ReactNode }) => (
     <div>
       <div data-testid="header-status">{headerStatus}</div>
+      <div data-testid="header-actions">{headerActions}</div>
       <div data-testid="drawer">{drawer}</div>
       {children}
     </div>
@@ -122,9 +129,14 @@ const mockUseFileContent = vi.mocked(useFileContent);
 const mockUseFilePersistence = vi.mocked(useFilePersistence);
 const mockUseEditor = vi.mocked(useEditor);
 const mockGetContentFileRaw = vi.mocked(getContentFileRaw);
+const mockUseIsCloudSite = vi.mocked(useIsCloudSite);
+const mockUseSiteOnlineState = vi.mocked(useSiteOnlineState);
+
+const updateContentFileOnly = vi.fn();
 
 const editor = {
   saveState: 'saved',
+  editMode: 'autosave',
   triggerSave: vi.fn(),
   hasUnsavedChanges: false,
   setHasUnsavedChanges: vi.fn(),
@@ -132,6 +144,10 @@ const editor = {
   setSaveState: vi.fn(),
   setContentHash: vi.fn(),
   setLastSavedHash: vi.fn(),
+  commitHeldEdits: vi.fn(),
+  discardHeldEdits: vi.fn(),
+  registerPageInfo: vi.fn(),
+  registerDiscardAction: vi.fn(),
 };
 
 const fileContent = {
@@ -182,6 +198,8 @@ function pageTree() {
     <MemoryRouter initialEntries={['/sites/site-1/edit/content/posts']}>
       <Routes>
         <Route path="/sites/:siteId/edit/content/:slug" element={<EditContentPage />} />
+        <Route path="/sites/:siteId/edit/content/*" element={<EditContentPage />} />
+        <Route path="/sites/:siteId/publish/page/*" element={<div>Publish flow</div>} />
       </Routes>
     </MemoryRouter>
   );
@@ -222,6 +240,7 @@ function useBodyPage(extraFrontmatter: Record<string, unknown> = {}) {
     replaceFrontmatter: fileContent.replaceFrontmatter,
     onContentModified: fileContent.onContentModified,
     applyPendingSlugChange: vi.fn(),
+    resetSlugChange: vi.fn(),
     hasPendingSlugChange: false,
   });
 }
@@ -234,7 +253,23 @@ describe('EditContentPage', () => {
     editorState.initializedWith = [];
     mockGetContentFileRaw.mockReset();
     mockGetContentFileRaw.mockResolvedValue(null);
+    updateContentFileOnly.mockReset();
+    updateContentFileOnly.mockResolvedValue(undefined);
+    editor.saveState = 'saved';
+    editor.editMode = 'autosave';
+    editor.hasUnsavedChanges = false;
+    editor.triggerSave = vi.fn();
+    editor.commitHeldEdits = vi.fn(async () => {});
+    editor.discardHeldEdits = vi.fn();
+    editor.registerPageInfo = vi.fn();
+    editor.registerDiscardAction = vi.fn();
+    mockUseIsCloudSite.mockReturnValue(false);
+    mockUseSiteOnlineState.mockReturnValue({ kind: 'local', online: false, suspended: false, siteUrl: null, goingOnline: false });
     (mockUseAppStore as unknown as { setState: ReturnType<typeof vi.fn> }).setState = vi.fn();
+    (mockUseAppStore as unknown as { getState: () => Record<string, unknown> }).getState = () => ({
+      getSiteById: () => currentSite,
+      updateContentFileOnly,
+    });
     mockUseAppStore.mockImplementation((selector: unknown) => {
       const state = {
         getSiteById: () => currentSite,
@@ -296,6 +331,7 @@ describe('EditContentPage', () => {
       replaceFrontmatter: fileContent.replaceFrontmatter,
       onContentModified: fileContent.onContentModified,
       applyPendingSlugChange: vi.fn(),
+      resetSlugChange: vi.fn(),
       hasPendingSlugChange: false,
     });
 
@@ -311,6 +347,13 @@ describe('EditContentPage', () => {
       setSaveState: editor.setSaveState,
       setContentHash: editor.setContentHash,
       setLastSavedHash: editor.setLastSavedHash,
+      saveState: editor.saveState,
+      editMode: editor.editMode,
+      triggerSave: editor.triggerSave,
+      commitHeldEdits: editor.commitHeldEdits,
+      discardHeldEdits: editor.discardHeldEdits,
+      registerPageInfo: editor.registerPageInfo,
+      registerDiscardAction: editor.registerDiscardAction,
     }) as unknown as ReturnType<typeof useEditor>);
 
     currentSite = {
@@ -441,6 +484,7 @@ describe('EditContentPage', () => {
       replaceFrontmatter: vi.fn(),
       onContentModified: vi.fn(),
       applyPendingSlugChange: vi.fn(),
+      resetSlugChange: vi.fn(),
       hasPendingSlugChange: false,
     });
 
@@ -465,6 +509,7 @@ describe('EditContentPage', () => {
       replaceFrontmatter: vi.fn(),
       onContentModified: vi.fn(),
       applyPendingSlugChange: vi.fn(),
+      resetSlugChange: vi.fn(),
       hasPendingSlugChange: false,
     });
 
@@ -488,6 +533,7 @@ describe('EditContentPage', () => {
       replaceFrontmatter: vi.fn(),
       onContentModified: vi.fn(),
       applyPendingSlugChange: vi.fn(),
+      resetSlugChange: vi.fn(),
       hasPendingSlugChange: false,
     });
 
@@ -511,6 +557,7 @@ describe('EditContentPage', () => {
       replaceFrontmatter: vi.fn(),
       onContentModified: vi.fn(),
       applyPendingSlugChange: vi.fn(),
+      resetSlugChange: vi.fn(),
       hasPendingSlugChange: false,
     });
     useServicesSyncStore.setState({
@@ -617,12 +664,140 @@ describe('EditContentPage', () => {
     expect(editor.setContentHash).not.toHaveBeenCalled();
   });
 
+  test('a draft offers Publish, which opens the page publish flow', async () => {
+    useBodyPage({ published: false });
+    renderPage();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
+
+    expect(await screen.findByText('Publish flow')).toBeInTheDocument();
+  });
+
+  test('Publish is disabled until a new file has a title', () => {
+    mockUsePageIdentifier.mockReturnValue({
+      siteId: 'site-1',
+      isNewFileMode: true,
+      filePath: 'content/posts',
+      collectionContext: { isCollectionItem: true, contextType: 'collection-item', displayName: 'Posts', isNewFile: true },
+    });
+    useBodyPage({ title: '', published: false });
+    renderPage();
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeDisabled();
+  });
+
+  test('Unpublish writes the working copy with published: false', async () => {
+    useBodyPage({ published: true });
+    renderPage();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unpublish' }));
+
+    await waitFor(() => expect(updateContentFileOnly).toHaveBeenCalled());
+    const [, savedFile] = updateContentFileOnly.mock.calls[0];
+    expect(savedFile.frontmatter.published).toBe(false);
+    expect(savedFile.content).toBe('Body copy');
+    expect(fileContent.replaceFrontmatter).toHaveBeenCalledWith(
+      expect.objectContaining({ published: false }),
+    );
+  });
+
+  test('a published cloud page with no held edits offers Unpublish but not Update', () => {
+    editor.editMode = 'held';
+    editor.hasUnsavedChanges = false;
+    useBodyPage({ published: true });
+    renderPage();
+
+    expect(screen.getByRole('button', { name: 'Unpublish' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Update' })).not.toBeInTheDocument();
+  });
+
+  test('a published cloud page with held edits offers Update', async () => {
+    editor.editMode = 'held';
+    editor.hasUnsavedChanges = true;
+    useBodyPage({ published: true });
+    renderPage();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Update' }));
+
+    expect(editor.commitHeldEdits).toHaveBeenCalled();
+  });
+
+  test('unpublishing a live cloud homepage warns first and can be cancelled', async () => {
+    mockUseIsCloudSite.mockReturnValue(true);
+    mockUseSiteOnlineState.mockReturnValue({
+      kind: 'cloud', online: true, suspended: false, siteUrl: 'https://acme.sparktype.site', goingOnline: false,
+    });
+    useBodyPage({ published: true, homepage: true });
+    renderPage();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unpublish' }));
+
+    expect(await screen.findByText('Unpublish your homepage?')).toBeInTheDocument();
+    expect(screen.getByText(/Visitors to acme\.sparktype\.site would see an error\./)).toBeInTheDocument();
+    expect(updateContentFileOnly).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText('Unpublish your homepage?')).not.toBeInTheDocument();
+    expect(updateContentFileOnly).not.toHaveBeenCalled();
+  });
+
+  test('unpublishing a homepage does not warn for a local or offline site', async () => {
+    useBodyPage({ published: true, homepage: true });
+    renderPage();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unpublish' }));
+
+    expect(screen.queryByText('Unpublish your homepage?')).not.toBeInTheDocument();
+    await waitFor(() => expect(updateContentFileOnly).toHaveBeenCalled());
+  });
+
+  test('an offline cloud homepage does not warn', async () => {
+    mockUseIsCloudSite.mockReturnValue(true);
+    mockUseSiteOnlineState.mockReturnValue({
+      kind: 'cloud', online: false, suspended: false, siteUrl: 'https://acme.sparktype.site', goingOnline: false,
+    });
+    useBodyPage({ published: true, homepage: true });
+    renderPage();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unpublish' }));
+
+    expect(screen.queryByText('Unpublish your homepage?')).not.toBeInTheDocument();
+    await waitFor(() => expect(updateContentFileOnly).toHaveBeenCalled());
+  });
+
+  test('discarding held edits restores the last saved text and frontmatter', async () => {
+    useBodyPage();
+    renderPage();
+    await screen.findByTestId('tiptap-editor');
+
+    editorState.content = 'Changed body';
+    const discard = editor.registerDiscardAction.mock.calls.at(-1)?.[0] as (() => void) | undefined;
+    expect(discard).toBeTypeOf('function');
+
+    act(() => discard?.());
+
+    expect(editorState.initializedWith.at(-1)).toBe('Intro copy');
+    expect(fileContent.replaceFrontmatter).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Posts' }),
+    );
+    expect(editor.setHasUnsavedChanges).toHaveBeenLastCalledWith(false);
+    expect(editor.setSaveState).toHaveBeenLastCalledWith('saved');
+  });
+
   test('registers the open page with the sync bridge on mount and clears it on unmount', () => {
     registerEditorBridgeMock.mockClear();
     mockUseEditor.mockReturnValue({
       activeProviderUploadCount: 0,
       hasUnsavedChanges: true,
-    } as ReturnType<typeof useEditor>);
+      editMode: 'autosave',
+      registerPageInfo: vi.fn(),
+      registerDiscardAction: vi.fn(),
+      setHasUnsavedChanges: vi.fn(),
+      setHasUnsavedChangesSinceManualSave: vi.fn(),
+      setSaveState: vi.fn(),
+      setContentHash: vi.fn(),
+      setLastSavedHash: vi.fn(),
+      triggerSave: vi.fn(),
+    } as unknown as ReturnType<typeof useEditor>);
 
     const view = renderPage();
 

@@ -2,16 +2,22 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const { editorState } = vi.hoisted(() => ({
-  editorState: { saveState: 'saved', hasUnsavedChanges: false, triggerSave: vi.fn() } as Record<string, unknown>,
+  editorState: {
+    saveState: 'saved',
+    hasUnsavedChanges: false,
+    triggerSave: vi.fn(),
+    editMode: 'autosave',
+  } as Record<string, unknown>,
 }));
 
 vi.mock('@/features/editor/contexts/useEditor', () => ({ useEditor: () => editorState }));
 
 import EditorStatus from '../EditorStatus';
 
-function set(saveState: string, hasUnsavedChanges = false) {
+function set(saveState: string, hasUnsavedChanges = false, editMode = 'autosave') {
   editorState.saveState = saveState;
   editorState.hasUnsavedChanges = hasUnsavedChanges;
+  editorState.editMode = editMode;
   editorState.triggerSave = vi.fn();
 }
 
@@ -47,5 +53,20 @@ describe('EditorStatus', () => {
     render(<EditorStatus isDraft />);
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(editorState.triggerSave).toHaveBeenCalled();
+  });
+
+  test('a published cloud page with held edits reads Unsaved changes, not Save', () => {
+    set('pending', true, 'held');
+    render(<EditorStatus isDraft={false} />);
+    expect(screen.getByText('Published')).toBeInTheDocument();
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
+
+  test('a published cloud page with no held edits reads Published and Saved', () => {
+    set('saved', false, 'held');
+    render(<EditorStatus isDraft={false} />);
+    expect(screen.getByText('Published')).toBeInTheDocument();
+    expect(screen.getByText('Saved')).toBeInTheDocument();
   });
 });
