@@ -1,6 +1,7 @@
 {
   "name": "Sparktype theme",
   "version": "2.0.0",
+  "thumbnail": "thumbnail.png",
   "files": [
     { "path": "theme.json", "type": "manifest" },
     { "path": "base.hbs", "type": "base" },

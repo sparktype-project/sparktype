@@ -28,7 +28,9 @@ describe('loadThemePreview', () => {
   });
 
   test('a theme with no thumbnail has a palette and no url', async () => {
-    getJsonAsset.mockResolvedValue(sparksite);
+    const withoutThumbnail: Record<string, unknown> = { ...sparksite };
+    delete withoutThumbnail.thumbnail;
+    getJsonAsset.mockResolvedValue(withoutThumbnail);
     const preview = await loadThemePreview('site-1', 'sparksite');
     expect(preview?.thumbnailUrl).toBeUndefined();
     expect(preview?.palette.swatches.length).toBe(4);
