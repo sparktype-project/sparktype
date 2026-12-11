@@ -20,6 +20,7 @@ import { ServiceError } from '@/core/services/sync/serviceClient';
 import { LocalSiteExistsError } from '@/core/services/sync/syncEngine';
 import { getSyncEngine } from '@/features/sync/engineInstance';
 import { SignInDialog } from '@/features/sync/SignInDialog';
+import { rememberLastSignInEmail } from './useSignInResume';
 
 export interface OpenCloudSiteRemoteSite {
   id: string;
@@ -213,6 +214,7 @@ export function OpenCloudSiteDialog({
           open={isSignInOpen}
           onOpenChange={setIsSignInOpen}
           reason="default"
+          onSent={rememberLastSignInEmail}
         />
       </DialogContent>
     </Dialog>

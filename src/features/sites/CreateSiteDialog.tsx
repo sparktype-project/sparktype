@@ -30,12 +30,18 @@ import { useAppStore } from '@/core/state/useAppStore';
 import { canCreateCloudSite, useAccountStore } from '@/core/services/sync/accountStore';
 import { ServiceError } from '@/core/services/sync/serviceClient';
 import { getSyncEngine } from '@/features/sync/engineInstance';
-import { rememberIntent, takeIntent } from '@/features/sync/signInIntent';
+import {
+  clearIntent,
+  markIntentAwaiting,
+  rememberIntent,
+  takeIntent,
+} from '@/features/sync/signInIntent';
 import { SignInDialog } from '@/features/sync/SignInDialog';
 import { AddressField } from './AddressField';
 import { createLocalSite } from './createLocalSite';
 import { CLOUD_DOMAIN, CLOUD_PRICE_LABEL, slugFromName } from './siteAddress';
 import { beginCheckout, useCheckoutResume } from './useCheckoutResume';
+import { rememberLastSignInEmail } from './useSignInResume';
 import { useSlugAvailability, type SlugAvailability } from './useSlugAvailability';
 
 export interface CreateSiteDialogInitial {
@@ -64,6 +70,8 @@ type Step = 1 | 2;
 
 const CLOUD_CREATE_ERROR = "We couldn't create your site. Check your connection and try again.";
 const LOCAL_CREATE_ERROR = "We couldn't create your site. Try again.";
+const ACCOUNT_UNREACHABLE = "We couldn't reach Sparktype Cloud. Check your connection and try again.";
+const FORBIDDEN_ERROR = "You don't have permission to do that with this account.";
 
 function defaultNavigate(url: string) {
   window.location.assign(url);
@@ -104,6 +112,7 @@ export function CreateSiteDialog({
   const cloudCardRef = useRef<HTMLDivElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const creatingRef = useRef(false);
+  const signInSentRef = useRef(false);
 
   useEffect(() => {
     initialRef.current = initial;
@@ -168,9 +177,28 @@ export function CreateSiteDialog({
     if (!next) {
       resetCheckout();
       setIsSignInOpen(false);
+      // Nothing is left to resume: the person is done with this attempt.
+      clearIntent();
     }
     onOpenChange(next);
   };
+
+  // A dismissed sign-in dialog that never asked for a link leaves no intent behind, so a later
+  // page load cannot reopen this step. Once a link is sent the record is marked as waiting on it.
+  const handleSignInOpenChange = useCallback((next: boolean) => {
+    if (next) {
+      signInSentRef.current = false;
+    } else if (!signInSentRef.current) {
+      clearIntent();
+    }
+    setIsSignInOpen(next);
+  }, []);
+
+  const handleSignInSent = useCallback((email: string) => {
+    signInSentRef.current = true;
+    rememberLastSignInEmail(email);
+    markIntentAwaiting('magic-link');
+  }, []);
 
   const handleBack = () => {
     if (creating || phase === 'confirming') return;
@@ -233,10 +261,19 @@ export function CreateSiteDialog({
       const title = name.trim();
       if (!title || !slug || creatingRef.current) return;
 
-      if (!options.skipSignInGate && accountStatus !== 'signed-in') {
-        rememberIntent({ type: 'create-cloud', name: title, slug });
-        setIsSignInOpen(true);
-        return;
+      if (!options.skipSignInGate) {
+        // An account that has not been checked yet cannot be signed in or out; wait for it. An
+        // unreachable service is never a reason to ask for a sign-in: the entries stay as they are.
+        if (accountStatus === 'unknown') return;
+        if (accountStatus === 'unreachable') {
+          setInlineError(ACCOUNT_UNREACHABLE);
+          return;
+        }
+        if (accountStatus === 'signed-out') {
+          rememberIntent({ type: 'create-cloud', name: title, slug });
+          setIsSignInOpen(true);
+          return;
+        }
       }
 
       creatingRef.current = true;
@@ -248,6 +285,9 @@ export function CreateSiteDialog({
       try {
         ({ siteId } = await createLocalSite({ title }));
         await getSyncEngine().connect(siteId, { slug });
+        // The sites page should show the new cloud site next time without a reload. Navigation
+        // does not wait for it, and a failed list refresh changes nothing here.
+        void useAccountStore.getState().refreshRemoteSites().catch(() => {});
         onOpenChange(false);
         navigate(`/sites/${siteId}/edit`);
       } catch (error) {
@@ -269,6 +309,13 @@ export function CreateSiteDialog({
                 state: 'taken',
                 ...(error.suggestion ? { suggestion: error.suggestion } : {}),
               });
+              return;
+            case 'slug_invalid':
+              // The dialog stays on the cloud step so the address can be fixed in place.
+              setAvailabilityOverride({ state: 'invalid', message: error.message });
+              return;
+            case 'forbidden':
+              setInlineError(FORBIDDEN_ERROR);
               return;
             case 'site_limit_reached':
               setForcedLimit(true);
@@ -328,7 +375,9 @@ export function CreateSiteDialog({
     setStartingPayment(true);
     setInlineError(null);
     resetCheckout();
-    rememberIntent({ type: 'create-cloud', name: title, slug });
+    // Marked for checkout before the redirect: if the browser comes back before this tab can
+    // tell, only a return marked this way may resume the step.
+    rememberIntent({ type: 'create-cloud', name: title, slug }, { awaiting: 'checkout' });
 
     try {
       await beginCheckout({
@@ -345,6 +394,12 @@ export function CreateSiteDialog({
   const handleCloudPrimary = () => {
     if (creating || phase === 'confirming') return;
 
+    if (accountStatus === 'unknown') return;
+    if (accountStatus === 'unreachable') {
+      setInlineError(ACCOUNT_UNREACHABLE);
+      return;
+    }
+
     if (signedOut) {
       rememberIntent({ type: 'create-cloud', name: name.trim(), slug });
       setIsSignInOpen(true);
@@ -360,10 +415,12 @@ export function CreateSiteDialog({
   };
 
   const availableForCreate = availability.state === 'available' || availability.state === 'error';
+  const checkingAccount = accountStatus === 'unknown';
   const cloudPrimaryDisabled =
     creating ||
     startingPayment ||
     phase === 'confirming' ||
+    checkingAccount ||
     !name.trim() ||
     !slug ||
     (!signedOut && !availableForCreate);
@@ -595,6 +652,20 @@ export function CreateSiteDialog({
               </div>
             )}
 
+            {phase === 'unconfirmed' && (
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-muted px-3 py-2 text-sm text-foreground">
+                <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>We couldn&apos;t confirm your payment. If you paid, try again in a moment.</span>
+                <button
+                  type="button"
+                  className="font-medium underline underline-offset-4"
+                  onClick={checkAgain}
+                >
+                  Check again
+                </button>
+              </div>
+            )}
+
             {needsPayment && phase === 'idle' && (
               <div className="flex items-start gap-2 rounded-md bg-muted px-3 py-2 text-sm text-foreground">
                 <CreditCard className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -660,6 +731,8 @@ export function CreateSiteDialog({
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                     Creating...
                   </>
+                ) : checkingAccount ? (
+                  'Checking your account'
                 ) : (
                   primaryLabel
                 )}
@@ -670,8 +743,9 @@ export function CreateSiteDialog({
 
         <SignInDialog
           open={isSignInOpen}
-          onOpenChange={setIsSignInOpen}
+          onOpenChange={handleSignInOpenChange}
           reason="create-cloud"
+          onSent={handleSignInSent}
         />
       </DialogContent>
     </Dialog>

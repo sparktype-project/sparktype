@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ServiceError } from '@/core/services/sync/serviceClient';
 import type { BillingSummary, RemoteSite } from '@/core/services/sync/serviceClient';
 import { initialAccountState, useAccountStore } from '@/core/services/sync/accountStore';
@@ -121,7 +121,27 @@ function storedIntent() {
   return raw ? JSON.parse(raw).intent : null;
 }
 
+function spyAccountStore() {
+  return {
+    refresh: vi.spyOn(useAccountStore.getState(), 'refresh').mockResolvedValue(undefined),
+    refreshRemoteSites: vi
+      .spyOn(useAccountStore.getState(), 'refreshRemoteSites')
+      .mockResolvedValue(undefined),
+  };
+}
+
+const cloudInitial = {
+  step: 2 as const,
+  kind: 'cloud' as const,
+  name: 'Harbour café',
+  slug: 'harbour-cafe',
+};
+
 describe('CreateSiteDialog', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
   beforeEach(() => {
     checkSlugMock.mockReset();
     startCheckoutMock.mockReset();
@@ -575,5 +595,209 @@ describe('CreateSiteDialog', () => {
     });
 
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/edit'));
+  });
+
+  test('closing the sign-in dialog without a link leaves no intent behind', async () => {
+    useAccountStore.setState({
+      ...initialAccountState,
+      status: 'signed-out',
+      billing: null,
+      remoteSites: null,
+    });
+    const user = userEvent.setup();
+    renderDialog({ initial: cloudInitial });
+
+    await user.click(screen.getByRole('button', { name: 'Create site' }));
+
+    expect(
+      await screen.findByText('Sign in to create a cloud site'),
+    ).toBeInTheDocument();
+    expect(storedIntent()).not.toBeNull();
+
+    fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' });
+
+    await waitFor(() => expect(storedIntent()).toBeNull());
+    // The create dialog itself is still there with everything the person typed.
+    expect(screen.getByText('Set up your cloud site')).toBeInTheDocument();
+    expect(onOpenChangeMock).not.toHaveBeenCalledWith(false);
+  });
+
+  test('a sent link marks the intent as waiting on the magic link', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 200 })));
+    useAccountStore.setState({
+      ...initialAccountState,
+      status: 'signed-out',
+      billing: null,
+      remoteSites: null,
+    });
+    const user = userEvent.setup();
+    renderDialog({ initial: cloudInitial });
+
+    try {
+      await user.click(screen.getByRole('button', { name: 'Create site' }));
+      await screen.findByText('Sign in to create a cloud site');
+
+      await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+      await user.click(screen.getByRole('button', { name: 'Email me a link' }));
+
+      expect(await screen.findByText('Check your email')).toBeInTheDocument();
+      expect(localStorage.getItem('sparktype:last-signin-email')).toBe('alex@example.com');
+      expect(JSON.parse(localStorage.getItem('sparktype:sign-in-intent') ?? '{}')).toMatchObject({
+        intent: { type: 'create-cloud', name: 'Harbour café', slug: 'harbour-cafe' },
+        awaiting: 'magic-link',
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('closing the dialog clears an intent it was holding', async () => {
+    rememberIntent({ type: 'create-cloud', name: 'Harbour café', slug: 'harbour-cafe' });
+    const user = userEvent.setup();
+    renderDialog({ initial: cloudInitial });
+
+    expect(await screen.findByText(/is available/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(onOpenChangeMock).toHaveBeenCalledWith(false);
+    expect(storedIntent()).toBeNull();
+  });
+
+  test('an unchecked account waits instead of opening sign-in', async () => {
+    useAccountStore.setState({
+      ...initialAccountState,
+      status: 'unknown',
+      billing: null,
+      remoteSites: null,
+    });
+    renderDialog({ initial: cloudInitial });
+
+    const primary = screen.getByRole('button', { name: 'Checking your account' });
+    expect(primary).toBeDisabled();
+
+    fireEvent.click(primary);
+
+    expect(
+      screen.queryByText('Sign in to create a cloud site'),
+    ).not.toBeInTheDocument();
+    expect(storedIntent()).toBeNull();
+    expect(onOpenChangeMock).not.toHaveBeenCalledWith(false);
+    expect(screen.getByLabelText('Site name')).toHaveValue('Harbour café');
+  });
+
+  test('an unreachable service explains itself and keeps the entries', async () => {
+    useAccountStore.setState({
+      ...initialAccountState,
+      status: 'unreachable',
+      billing: null,
+      remoteSites: null,
+    });
+    const user = userEvent.setup();
+    renderDialog({ initial: cloudInitial });
+
+    await user.click(screen.getByRole('button', { name: 'Create site' }));
+
+    expect(
+      await screen.findByText(
+        "We couldn't reach Sparktype Cloud. Check your connection and try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Sign in to create a cloud site')).not.toBeInTheDocument();
+    expect(storedIntent()).toBeNull();
+    expect(screen.getByLabelText('Site name')).toHaveValue('Harbour café');
+    expect(screen.getByLabelText('Address')).toHaveValue('harbour-cafe');
+    expect(createLocalSiteMock).not.toHaveBeenCalled();
+  });
+
+  test('slug_invalid shows the service message on the address and deletes the local copy', async () => {
+    connectMock.mockRejectedValue(
+      new ServiceError('slug_invalid', 422, { message: 'That address is reserved.' }),
+    );
+    const user = await openCloudReady();
+
+    await user.click(screen.getByRole('button', { name: 'Create site' }));
+
+    expect(await screen.findByText('That address is reserved.')).toBeInTheDocument();
+    await waitFor(() => expect(deleteSiteAndStateMock).toHaveBeenCalledWith('site-1'));
+    expect(screen.getByText('Set up your cloud site')).toBeInTheDocument();
+    expect(
+      screen.queryByText("We couldn't create your site. Check your connection and try again."),
+    ).not.toBeInTheDocument();
+  });
+
+  test('forbidden is explained as a permission problem, not a connection one', async () => {
+    connectMock.mockRejectedValue(new ServiceError('forbidden', 403));
+    const user = await openCloudReady();
+
+    await user.click(screen.getByRole('button', { name: 'Create site' }));
+
+    expect(
+      await screen.findByText("You don't have permission to do that with this account."),
+    ).toBeInTheDocument();
+    expect(deleteSiteAndStateMock).toHaveBeenCalledWith('site-1');
+    expect(screen.getByLabelText('Site name')).toHaveValue('Harbour café');
+    expect(
+      screen.queryByText("We couldn't create your site. Check your connection and try again."),
+    ).not.toBeInTheDocument();
+  });
+
+  test('the cloud site list is refreshed after a create', async () => {
+    const { refreshRemoteSites } = spyAccountStore();
+    const user = await openCloudReady();
+
+    await user.click(screen.getByRole('button', { name: 'Create site' }));
+
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/edit'));
+    expect(refreshRemoteSites).toHaveBeenCalledTimes(1);
+  });
+
+  test('the account is refreshed before the site is created after payment', async () => {
+    const { refresh } = spyAccountStore();
+    getBillingMock.mockResolvedValue(billing({ enforced: true, state: 'active' }));
+
+    renderDialog({
+      initial: {
+        name: 'Harbour café',
+        slug: 'harbour-cafe',
+        resumeCheckout: true,
+      },
+    });
+
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/edit'));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh.mock.invocationCallOrder[0]).toBeLessThan(
+      createLocalSiteMock.mock.invocationCallOrder[0],
+    );
+  });
+
+  test('a return where every billing check failed asks the person to try again', async () => {
+    vi.useFakeTimers();
+    getBillingMock.mockRejectedValue(new Error('offline'));
+
+    try {
+      renderDialog({
+        initial: {
+          name: 'Harbour café',
+          slug: 'harbour-cafe',
+          resumeCheckout: true,
+        },
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(16_000);
+      });
+
+      expect(
+        screen.getByText(
+          "We couldn't confirm your payment. If you paid, try again in a moment.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
+      expect(
+        screen.queryByText("Payment cancelled. You weren't charged."),
+      ).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

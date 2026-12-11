@@ -3,14 +3,21 @@
  * where it left off after the link is opened.
  *
  * A magic link usually opens in a different tab, so the intent lives in `localStorage`
- * rather than `sessionStorage`. It expires after 15 minutes so an abandoned intent cannot
- * hijack a later sign-in. Storage can be unavailable or hold junk; every read and write
- * tolerates that and never throws.
+ * rather than `sessionStorage`. The record also says what the person is waiting on once they
+ * have been sent away: `awaiting: 'magic-link'` after a link was emailed, `awaiting: 'checkout'`
+ * just before the browser goes to Stripe. A record without `awaiting` is only the dialog state
+ * behind a sign-in or checkout prompt and must never be resumed on its own: a stale one would
+ * hijack an unrelated page load. It expires after 15 minutes so an abandoned intent cannot
+ * either. Storage can be unavailable or hold junk; every read and write tolerates that and
+ * never throws.
  */
 
 export type SignInIntent =
   | { type: 'create-cloud'; name?: string; slug?: string }
   | { type: 'move-to-cloud'; localSiteId: string; slug?: string };
+
+/** What the person is waiting on once they have been sent away from the editor. */
+export type IntentAwaiting = 'magic-link' | 'checkout';
 
 export const SIGN_IN_INTENT_STORAGE_KEY = 'sparktype:sign-in-intent';
 export const SIGN_IN_INTENT_TTL_MS = 15 * 60 * 1000;
@@ -18,6 +25,13 @@ export const SIGN_IN_INTENT_TTL_MS = 15 * 60 * 1000;
 interface StoredIntent {
   intent: SignInIntent;
   savedAt: number;
+  awaiting?: IntentAwaiting;
+}
+
+/** A stored intent with the step it is waiting on; `awaiting` is null for plain dialog state. */
+export interface PendingIntent {
+  intent: SignInIntent;
+  awaiting: IntentAwaiting | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -54,6 +68,10 @@ function normalizeIntent(value: unknown): SignInIntent | null {
   return null;
 }
 
+function normalizeAwaiting(value: unknown): IntentAwaiting | null {
+  return value === 'magic-link' || value === 'checkout' ? value : null;
+}
+
 function readStored(): StoredIntent | null {
   const store = storage();
   if (!store) return null;
@@ -69,23 +87,52 @@ function readStored(): StoredIntent | null {
     const intent = normalizeIntent(parsed.intent);
     if (!intent) return null;
 
-    return { intent, savedAt: parsed.savedAt };
+    const awaiting = normalizeAwaiting(parsed.awaiting);
+
+    return { intent, savedAt: parsed.savedAt, ...(awaiting ? { awaiting } : {}) };
   } catch {
     return null;
   }
 }
 
-export function rememberIntent(intent: SignInIntent): void {
+function writeStored(stored: StoredIntent): void {
   const store = storage();
   if (!store) return;
 
-  const payload: StoredIntent = { intent, savedAt: Date.now() };
-
   try {
-    store.setItem(SIGN_IN_INTENT_STORAGE_KEY, JSON.stringify(payload));
+    store.setItem(SIGN_IN_INTENT_STORAGE_KEY, JSON.stringify(stored));
   } catch {
     // Storage can be full or blocked; losing the intent is better than breaking sign-in.
   }
+}
+
+/**
+ * Store what the person is doing. Pass `awaiting` only when they are being sent away; the
+ * dialog state behind a prompt has none, so it cannot be resumed later.
+ */
+export function rememberIntent(
+  intent: SignInIntent,
+  options: { awaiting?: IntentAwaiting } = {},
+): void {
+  const awaiting = normalizeAwaiting(options.awaiting);
+
+  writeStored({
+    intent,
+    savedAt: Date.now(),
+    ...(awaiting ? { awaiting } : {}),
+  });
+}
+
+/**
+ * Mark the stored intent as waiting on a link or a checkout. The timestamp restarts: the
+ * 15 minute window is the life of the thing the person is waiting on, not of the dialog.
+ * A missing intent is left missing.
+ */
+export function markIntentAwaiting(awaiting: IntentAwaiting): void {
+  const stored = readStored();
+  if (!stored) return;
+
+  writeStored({ ...stored, awaiting, savedAt: Date.now() });
 }
 
 export function clearIntent(): void {
@@ -99,7 +146,7 @@ export function clearIntent(): void {
   }
 }
 
-export function peekIntent(): SignInIntent | null {
+function readPending(): PendingIntent | null {
   const stored = readStored();
   if (!stored) return null;
 
@@ -108,7 +155,17 @@ export function peekIntent(): SignInIntent | null {
     return null;
   }
 
-  return stored.intent;
+  return { intent: stored.intent, awaiting: stored.awaiting ?? null };
+}
+
+/** The intent and what it is waiting on, without consuming either. */
+export function peekPendingIntent(): PendingIntent | null {
+  return readPending();
+}
+
+/** The intent alone; prefer `peekPendingIntent` when the return has to be checked. */
+export function peekIntent(): SignInIntent | null {
+  return readPending()?.intent ?? null;
 }
 
 /** Read the intent and remove it, so returning twice cannot replay the same step. */
