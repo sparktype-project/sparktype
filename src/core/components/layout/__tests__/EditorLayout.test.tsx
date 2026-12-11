@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { HeaderContext } from '@/core/contexts/HeaderContext.shared';
 
-vi.mock('@/core/components/header-content/EditorHeaderContent', () => ({
+vi.mock('@/features/editor/components/ContentEditorHeader', () => ({
   default: (props: { backTo?: { to: string; label: string }; onToggleDrawer?: () => void; drawerOpen?: boolean; status?: ReactNode }) => (
     <div>
       {props.backTo && <a href={props.backTo.to}>{props.backTo.label}</a>}

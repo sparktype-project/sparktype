@@ -115,8 +115,9 @@ export const BASE_SCHEMA: { schema: ExtendedRJSFSchema; uiSchema: UiSchema } = {
       published: {
         type: 'boolean',
         field_text: 'Published',
-        title: 'Publishing status',
-        default: true,
+        title: 'Published',
+        description: 'Turn off to make this page a draft.',
+        default: false,
       },
       publishAt: {
         type: 'string',

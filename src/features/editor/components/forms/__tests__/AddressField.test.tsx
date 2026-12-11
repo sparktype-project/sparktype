@@ -108,6 +108,41 @@ describe('AddressField', () => {
     expect(calls).toEqual(['save', 'rename']);
   });
 
+  test('a held address change is kept for Update and does not rename the file now', async () => {
+    calls.length = 0;
+    storeState.getSiteById = () => site;
+    storeState.renamePageKeepingAddress = vi.fn();
+    const onSlugChange = vi.fn();
+    render(
+      <MemoryRouter initialEntries={['/sites/s1/edit/content/about/team']}>
+        <Routes>
+          <Route
+            path="*"
+            element={
+              <>
+                <AddressField
+                  siteId="s1"
+                  filePath="content/about/team.md"
+                  slug="about/team"
+                  holdChanges
+                  onSlugChange={onSlugChange}
+                />
+                <Where />
+              </>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await typeAndEnter('squad');
+    await userEvent.click(screen.getByRole('button', { name: 'Change address' }));
+
+    expect(onSlugChange).toHaveBeenCalledWith('about/squad');
+    expect(storeState.renamePageKeepingAddress).not.toHaveBeenCalled();
+    expect(screen.getByTestId('where')).toHaveTextContent('/sites/s1/edit/content/about/team');
+  });
+
   test('unticking keep the old address passes false', async () => {
     const { rename } = renderField('content/about/team.md');
     await typeAndEnter('squad');

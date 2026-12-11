@@ -5,6 +5,7 @@ import { generateContentHash } from '@/core/libraries/utils';
 import { AUTOSAVE_DELAY } from '@/config/editorConfig';
 import { EditorContext, type EditorContextType, type SaveState } from '@/features/editor/contexts/EditorContext';
 import { useFilePersistence } from '../useFilePersistence';
+import { useUnloadPrompt } from '../useUnloadPrompt';
 
 const navigate = vi.fn();
 const addOrUpdateContentFile = vi.fn();
@@ -66,6 +67,12 @@ function EditorHarness({
     activeProviderUploadCount: 0,
     beginProviderUpload: vi.fn(),
     endProviderUpload: vi.fn(),
+    editMode: 'autosave',
+    pageInfo: null,
+    registerPageInfo: vi.fn(),
+    commitHeldEdits: vi.fn(async () => {}),
+    discardHeldEdits: vi.fn(),
+    registerDiscardAction: vi.fn(),
   }), [
     contentHash,
     hasUnsavedChanges,
@@ -90,6 +97,7 @@ function PersistenceHarness({
   filePath,
   initialSavedContent,
   getEditorContent,
+  holdEdits = false,
 }: {
   frontmatter: {
     title: string;
@@ -99,6 +107,7 @@ function PersistenceHarness({
   filePath: string;
   initialSavedContent: string;
   getEditorContent: () => string;
+  holdEdits?: boolean;
 }) {
   useFilePersistence({
     siteId: 'site-1',
@@ -107,6 +116,7 @@ function PersistenceHarness({
     frontmatter,
     slug: 'home',
     initialSavedContent,
+    holdEdits,
     getEditorContent,
   });
 
@@ -117,6 +127,7 @@ function DirtyStateHarness({
   frontmatter,
   filePath,
   initialSavedContent,
+  holdEdits = false,
 }: {
   frontmatter: {
     title: string;
@@ -125,6 +136,7 @@ function DirtyStateHarness({
   };
   filePath: string;
   initialSavedContent: string;
+  holdEdits?: boolean;
 }) {
   const [editorContent, setEditorContent] = useState(initialSavedContent);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
@@ -152,6 +164,12 @@ function DirtyStateHarness({
     activeProviderUploadCount: 0,
     beginProviderUpload: vi.fn(),
     endProviderUpload: vi.fn(),
+    editMode: 'autosave',
+    pageInfo: null,
+    registerPageInfo: vi.fn(),
+    commitHeldEdits: vi.fn(async () => {}),
+    discardHeldEdits: vi.fn(),
+    registerDiscardAction: vi.fn(),
   }), [
     contentHash,
     hasUnsavedChanges,
@@ -167,6 +185,7 @@ function DirtyStateHarness({
         frontmatter={frontmatter}
         filePath={filePath}
         initialSavedContent={initialSavedContent}
+        holdEdits={holdEdits}
         getEditorContent={() => editorContent}
       />
       <button
@@ -194,6 +213,7 @@ describe('useFilePersistence', () => {
     updateContentFileOnly.mockReset();
     deleteContentFileAndState.mockReset();
     getSiteById.mockReset();
+    vi.mocked(useUnloadPrompt).mockClear();
   });
 
   afterEach(() => {
@@ -265,5 +285,62 @@ describe('useFilePersistence', () => {
     expect(screen.getByTestId('dirty-save-state')).toHaveTextContent('pending');
     expect(screen.getByTestId('dirty-content-hash')).toHaveTextContent(expectedHash);
     expect(screen.getByTestId('dirty-saved-hash')).not.toHaveTextContent(expectedHash);
+  });
+
+  test('held edits are never autosaved and stay unsaved until committed', async () => {
+    const initialSavedContent = 'Welcome home\n';
+    const frontmatter = { title: 'Home', layout: 'page', date: '2026-05-07' };
+
+    render(
+      <DirtyStateHarness
+        frontmatter={frontmatter}
+        filePath="content/home.md"
+        initialSavedContent={initialSavedContent}
+        holdEdits
+      />
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change body' }));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      vi.advanceTimersByTime(AUTOSAVE_DELAY * 4);
+    });
+
+    expect(updateContentFileOnly).not.toHaveBeenCalled();
+    expect(screen.getByTestId('dirty-save-state')).toHaveTextContent('pending');
+  });
+
+  test('asks before unloading only when held edits are dirty', async () => {
+    const frontmatter = { title: 'Home', layout: 'page', date: '2026-05-07' };
+
+    const autosave = render(
+      <DirtyStateHarness
+        frontmatter={frontmatter}
+        filePath="content/home.md"
+        initialSavedContent="Welcome home\n"
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Change body' }));
+    expect(vi.mocked(useUnloadPrompt).mock.lastCall?.[0]).toBe(false);
+    autosave.unmount();
+
+    render(
+      <DirtyStateHarness
+        frontmatter={frontmatter}
+        filePath="content/home.md"
+        initialSavedContent="Welcome home\n"
+        holdEdits
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Change body' }));
+    expect(vi.mocked(useUnloadPrompt).mock.lastCall?.[0]).toBe(true);
   });
 });

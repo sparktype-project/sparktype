@@ -31,7 +31,8 @@ function renderSidebar(overrides: Record<string, unknown> = {}) {
   const props: Record<string, unknown> = {
     siteId: 's1', filePath: 'content/about.md', manifest: { siteId: 's1' }, layoutFiles: [], themeFiles: [],
     frontmatter: { title: 'About', layout: 'page' }, onFrontmatterChange: vi.fn(), isNewFileMode: false,
-    slug: 'about', onSlugChange: vi.fn(), onDelete: vi.fn(), collectionContext: pageContext, ...overrides,
+    slug: 'about', onSlugChange: vi.fn(), onDelete: vi.fn(), collectionContext: pageContext,
+    isPublished: true, onPublish: vi.fn(), onUnpublish: vi.fn(), ...overrides,
   };
   return render(<FrontmatterSidebar {...(props as never as Parameters<typeof FrontmatterSidebar>[0])} />);
 }
@@ -43,7 +44,31 @@ describe('FrontmatterSidebar', () => {
     expect(screen.getByText('Address field')).toBeInTheDocument();
     expect(screen.getByText('Parent picker')).toBeInTheDocument();
     expect(screen.getByText('Menu settings')).toBeInTheDocument();
-    expect(screen.getByText('Details form hiding menuTitle')).toBeInTheDocument();
+    expect(screen.getByText('Details form hiding menuTitle,published')).toBeInTheDocument();
+  });
+
+  test('the Published switch is on for a published page and turns off through unpublish', async () => {
+    const onUnpublish = vi.fn();
+    const onPublish = vi.fn();
+    renderSidebar({ isPublished: true, onUnpublish, onPublish });
+    await screen.findByText('Layout selector');
+    const toggle = screen.getByRole('switch', { name: 'Published' });
+    expect(toggle).toBeChecked();
+    await userEvent.click(toggle);
+    expect(onUnpublish).toHaveBeenCalled();
+    expect(onPublish).not.toHaveBeenCalled();
+  });
+
+  test('turning Published on for a draft opens the publish flow instead of flipping the flag', async () => {
+    const onPublish = vi.fn();
+    const onUnpublish = vi.fn();
+    renderSidebar({ isPublished: false, onPublish, onUnpublish });
+    await screen.findByText('Layout selector');
+    const toggle = screen.getByRole('switch', { name: 'Published' });
+    expect(toggle).not.toBeChecked();
+    await userEvent.click(toggle);
+    expect(onPublish).toHaveBeenCalled();
+    expect(onUnpublish).not.toHaveBeenCalled();
   });
 
   test('has no Metadata or Advanced sections; search and sharing is collapsed until opened', async () => {

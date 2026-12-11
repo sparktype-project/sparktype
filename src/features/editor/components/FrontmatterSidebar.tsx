@@ -26,8 +26,8 @@ import AddressField from '@/features/editor/components/forms/AddressField';
 import ParentPagePicker from '@/features/editor/components/forms/ParentPagePicker';
 import MenuSettings from '@/features/editor/components/forms/MenuSettings';
 
-/** Edited by the menu controls above the schema form, so left out of it. */
-const HIDDEN_METADATA_FIELDS = ['menuTitle'];
+/** Edited by the controls above the schema form, so left out of it. */
+const HIDDEN_METADATA_FIELDS = ['menuTitle', 'published'];
 
 interface FrontmatterSidebarProps {
   siteId: string;
@@ -42,6 +42,14 @@ interface FrontmatterSidebarProps {
   onSlugChange: (newSlug: string) => void;
   onDelete: () => Promise<void>;
   collectionContext: CollectionContext;
+  /** The switch state: absent `published` means published, as it always has. */
+  isPublished: boolean;
+  /** Turning the switch on opens the publish flow rather than flipping the flag silently. */
+  onPublish: () => void;
+  /** Turning the switch off unpublishes (asking first for a live homepage). */
+  onUnpublish: () => void;
+  /** A published cloud page holds its settings edits until Update. */
+  holdEdits?: boolean;
 }
 
 /**
@@ -51,7 +59,8 @@ interface FrontmatterSidebarProps {
  */
 export default function FrontmatterSidebar({
   siteId, filePath, manifest, layoutFiles, themeFiles,
-  frontmatter, onFrontmatterChange, isNewFileMode, slug, onSlugChange, onDelete, collectionContext
+  frontmatter, onFrontmatterChange, isNewFileMode, slug, onSlugChange, onDelete, collectionContext,
+  isPublished, onPublish, onUnpublish, holdEdits = false,
 }: FrontmatterSidebarProps) {
 
   const setAsHomepage = useAppStore(state => state.setAsHomepage);
@@ -186,6 +195,24 @@ export default function FrontmatterSidebar({
     <div className="flex h-full flex-col">
       <div className="flex-grow space-y-6 overflow-y-auto p-4">
 
+        {/* Published is the page's only stateful switch; the details form leaves it out. */}
+        <section aria-label="Publishing status">
+          <div className="flex items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <Label htmlFor="published-toggle" className="text-sm font-medium">Published</Label>
+              <p className="text-xs text-muted-foreground">Turn off to make this page a draft.</p>
+            </div>
+            <Switch
+              id="published-toggle"
+              checked={isPublished}
+              onCheckedChange={(checked) => {
+                if (checked) onPublish();
+                else onUnpublish();
+              }}
+            />
+          </div>
+        </section>
+
         {/* Layout - hidden for collection items as their layout is fixed. */}
         {!isCollectionItem && (
           <section className="space-y-4" aria-label="Layout">
@@ -217,9 +244,21 @@ export default function FrontmatterSidebar({
             {isNewFileMode ? (
               <AdvancedSettingsForm slug={slug} onSlugChange={onSlugChange} isNewFileMode={isNewFileMode} />
             ) : (
-              <AddressField siteId={siteId} filePath={filePath} />
+              <AddressField
+                siteId={siteId}
+                filePath={filePath}
+                slug={slug}
+                holdChanges={holdEdits}
+                onSlugChange={onSlugChange}
+              />
             )}
-            {!isNewFileMode && <ParentPagePicker siteId={siteId} filePath={filePath} />}
+            {!isNewFileMode && (
+              <ParentPagePicker
+                siteId={siteId}
+                filePath={filePath}
+                blockedReason={holdEdits ? 'Update or discard your changes before moving this page' : undefined}
+              />
+            )}
             {!isNewFileMode && (
               <MenuSettings
                 key={filePath}

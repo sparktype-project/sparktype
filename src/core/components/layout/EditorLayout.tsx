@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { X } from 'lucide-react';
-import EditorHeaderContent from '@/core/components/header-content/EditorHeaderContent';
+import ContentEditorHeader from '@/features/editor/components/ContentEditorHeader';
 import { useHeaderContext } from '@/core/contexts/HeaderContext.shared';
 import { Button } from '@/core/components/ui/button';
 
@@ -10,6 +10,11 @@ interface EditorLayoutProps {
   drawer: ReactNode;
   /** The page state shown on the left of the editor header. */
   headerStatus?: ReactNode;
+  /** The page's Publish / Unpublish / Update controls, shown in the header. */
+  headerActions?: ReactNode;
+  /** Controlled drawer state; omit to let the layout own it. */
+  drawerOpen?: boolean;
+  onDrawerOpenChange?: (open: boolean) => void;
   children: ReactNode;
 }
 
@@ -17,10 +22,23 @@ interface EditorLayoutProps {
  * The page editor frame: one writing column and a Page settings drawer on the right that starts
  * closed. There is no page tree; the Pages screen is how a person gets to another page.
  */
-export default function EditorLayout({ drawer, headerStatus, children }: EditorLayoutProps) {
+export default function EditorLayout({
+  drawer,
+  headerStatus,
+  headerActions,
+  drawerOpen: controlledOpen,
+  onDrawerOpenChange,
+  children,
+}: EditorLayoutProps) {
   const { siteId = '' } = useParams<{ siteId: string }>();
   const { setHeaderContent } = useHeaderContext();
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const drawerOpen = isControlled ? controlledOpen : internalOpen;
+  const setDrawerOpen = useCallback((open: boolean) => {
+    if (!isControlled) setInternalOpen(open);
+    onDrawerOpenChange?.(open);
+  }, [isControlled, onDrawerOpenChange]);
   const hasDrawer = drawer !== null && drawer !== undefined;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const wasOpen = useRef(false);
@@ -34,15 +52,16 @@ export default function EditorLayout({ drawer, headerStatus, children }: EditorL
 
   useEffect(() => {
     setHeaderContent(
-      <EditorHeaderContent
+      <ContentEditorHeader
         status={headerStatus}
+        actions={headerActions}
         backTo={{ to: `/sites/${siteId}/pages`, label: 'Pages' }}
-        onToggleDrawer={hasDrawer ? () => setDrawerOpen((open) => !open) : undefined}
+        onToggleDrawer={hasDrawer ? () => setDrawerOpen(!drawerOpen) : undefined}
         drawerOpen={drawerOpen}
       />,
     );
     return () => setHeaderContent(null);
-  }, [setHeaderContent, headerStatus, siteId, hasDrawer, drawerOpen]);
+  }, [setHeaderContent, headerStatus, headerActions, siteId, hasDrawer, drawerOpen, setDrawerOpen]);
 
   return (
     <div className="relative flex h-full w-full">

@@ -141,8 +141,9 @@ export const createContentActions: ContentSliceFragment<
     const isFirstFile = site.manifest.structure.length === 0 && !isCollectionItemForFirstFile && !site.contentFiles?.some(f => f.path === filePath);
 
     if (isFirstFile) {
-      // Mark the first navigation page as homepage
-      const updatedFrontmatter = { ...incomingFrontmatter, homepage: true };
+      // Mark the first navigation page as the published homepage: a new site must not be stuck
+      // with a draft homepage, which cannot build.
+      const updatedFrontmatter = { ...incomingFrontmatter, homepage: true, published: true };
       processedContent = stringifyToMarkdown(updatedFrontmatter, incomingContent);
       toast.info("First page created. It has been set as the permanent homepage.");
     }
