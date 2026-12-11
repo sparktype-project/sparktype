@@ -84,8 +84,17 @@ export const createNavigationActions: ContentSliceFragment<
       const finalManifest = get().getSiteById(siteId)!.manifest;
       await localSiteFs.saveManifest(siteId, finalManifest);
 
-      // Addresses were read from the site as it was before the move.
-      if (options?.keepOldAddress) await recordRedirects(get, siteId, buildAddressMoves(site, activeNode, finalActiveNode));
+      // Addresses were read from the site as it was before the move. The move itself has
+      // happened, so a failure here is reported as that, not as something reverted.
+      if (options?.keepOldAddress) {
+        try {
+          await recordRedirects(get, siteId, buildAddressMoves(site, activeNode, finalActiveNode));
+        } catch (error) {
+          console.error("Failed to record the old address:", error);
+          toast.error("The page moved, but its old address couldn't be kept. Links to the old address may stop working.");
+          return;
+        }
+      }
 
       toast.success("Site structure updated successfully.");
     } catch (error) {
@@ -215,6 +224,15 @@ export const createNavigationActions: ContentSliceFragment<
 
       // The new homepage's old address would now be a dead link: send it to the root.
       if (oldAddress && oldAddress !== '/') await recordRedirects(get, siteId, [{ path: filePath, oldAddress, newAddress: '/' }]);
+
+      // The demoted homepage is now served at its own path: drop any redirect that points there.
+      if (currentHomepage) {
+        const after = get().getSiteById(siteId);
+        const demoted = after ? findNodeByPath(after.manifest.structure, currentHomepage.path) : undefined;
+        if (after && demoted) {
+          await recordRedirects(get, siteId, [{ path: demoted.path, oldAddress: '/', newAddress: getPageAddress(demoted, after) }]);
+        }
+      }
 
       toast.success("Homepage updated successfully");
     } catch (error) {

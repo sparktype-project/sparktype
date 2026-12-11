@@ -18,9 +18,9 @@ describe('commitMove', () => {
     expect(follow).not.toHaveBeenCalled();
   });
 
-  test('a failed save stops before anything moves', async () => {
+  test('a failed save stops before anything moves, and says so', async () => {
     const move = vi.fn();
-    await expect(commitMove({ saveFirst: async () => { throw new Error('nope'); }, move, isStillHere: () => true })).rejects.toThrow('nope');
+    await expect(commitMove({ saveFirst: async () => { throw new Error('nope'); }, move, isStillHere: () => true })).rejects.toThrow("Your changes couldn't be saved, so nothing was moved.");
     expect(move).not.toHaveBeenCalled();
   });
 

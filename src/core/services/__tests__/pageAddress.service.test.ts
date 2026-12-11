@@ -49,4 +49,14 @@ describe('getMovedAddress', () => {
   test('a collection page keeps its collection address', () => {
     expect(getMovedAddress(structure[2], node('content/about/our-news.md'), site)).toBe('/news');
   });
+
+  test('a page with the older object-style collection setting is a collection page only while its slug is the collection id', () => {
+    const old = {
+      ...site,
+      contentFiles: [...site.contentFiles!, file('content/news.md', { collection: { sort: 'date' } })],
+    } as unknown as LocalSiteData;
+    const before = node('content/news.md');
+    expect(getPageAddress(before, old)).toBe('/news');
+    expect(getMovedAddress(before, node('content/about/news.md'), old)).toBe('/about/news');
+  });
 });

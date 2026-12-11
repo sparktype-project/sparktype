@@ -73,6 +73,33 @@ describe('setAsHomepage', () => {
   });
 });
 
+describe('setAsHomepage swapped back and forth', () => {
+  test('a page that is demoted does not keep a redirect to its own address', async () => {
+    const { store, redirects } = await setup();
+    await store.getState().setAsHomepage(ID, 'content/about.md');
+    await store.getState().setAsHomepage(ID, 'content/home.md');
+    expect(redirects('content/about.md')).toBeUndefined();
+    expect(redirects('content/home.md')).toEqual(['/home']);
+  });
+});
+
+describe('a failure while recording redirects', () => {
+  test('says the page moved but its old address was not kept, and does not claim to revert', async () => {
+    const { store } = await setup();
+    const { toast } = await import('sonner');
+    vi.mocked(toast.error).mockClear();
+    const real = store.getState().updateContentFileOnly;
+    store.setState({ updateContentFileOnly: async () => { throw new Error('storage full'); } } as never);
+    await store.getState().repositionNode(ID, 'content/about/team.md', null, 0, { keepOldAddress: true });
+    store.setState({ updateContentFileOnly: real } as never);
+    const messages = vi.mocked(toast.error).mock.calls.map((c) => String(c[0]));
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatch(/moved/i);
+    expect(messages[0]).toMatch(/old address/i);
+    expect(messages[0]).not.toMatch(/revert/i);
+  });
+});
+
 describe('renamePageKeepingAddress', () => {
   test('renames the page and its pages and records every old address', async () => {
     const { store, redirects } = await setup();

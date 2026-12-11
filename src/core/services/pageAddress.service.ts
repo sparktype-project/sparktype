@@ -19,6 +19,8 @@ export function getPageAddress(node: StructureNode, site: SiteInput): string {
  */
 export function getMovedAddress(node: StructureNode, moved: StructureNode, site: SiteInput): string {
   const file = site.contentFiles?.find((f) => f.path === node.path);
-  if (file?.frontmatter.collection) return getPageAddress(node, site);
+  // Only the plain `collection: <id>` setting names the collection outright. The older
+  // object-style setting matches a collection by the page's slug, so it follows the page.
+  if (typeof file?.frontmatter.collection === 'string') return getPageAddress(node, site);
   return moved.slug === '' ? '/' : `/${moved.slug}`;
 }

@@ -64,6 +64,8 @@ function AddressFieldForPage({ siteId, filePath }: AddressFieldProps) {
   const [value, setValue] = useState(lastSegment);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<{ next: string; fullSlug: string } | null>(null);
+  // Set from confirming until the rename ends, so Enter again can't start a second one.
+  const renaming = useRef(false);
 
   const existingPaths = useMemo(() => {
     const paths = new Set<string>();
@@ -101,9 +103,12 @@ function AddressFieldForPage({ siteId, filePath }: AddressFieldProps) {
   const revert = () => { setValue(lastSegment); setError(null); };
 
   const commit = () => {
-    if (pending) return;
+    if (pending || renaming.current) return;
     const next = slugify(value);
-    if (!next) { setError("Address can't be empty"); return; }
+    if (!next) {
+      setError(value.trim() ? 'Use letters or numbers in the address' : "Address can't be empty");
+      return;
+    }
     if (next === lastSegment) { revert(); return; }
     const fullSlug = parentSlug ? `${parentSlug}/${next}` : next;
     const newPath = `content/${fullSlug}.md`;
@@ -123,19 +128,27 @@ function AddressFieldForPage({ siteId, filePath }: AddressFieldProps) {
     const { fullSlug } = pending;
     const openedAt = pathname;
     setPending(null);
+    renaming.current = true;
+    let renameFailure: string | null = null;
     void commitMove({
+      saveFailedMessage: "Your changes couldn't be saved, so the address wasn't changed.",
       // Unsaved edits would otherwise be written to the old path after the file moves.
       saveFirst: editor ? () => editor.triggerSave() : undefined,
       move: async () => {
         const result = await renamePage(siteId, filePath, fullSlug, keepOldAddress);
-        if (!result.success) throw new Error(result.error ?? "Couldn't change the address");
+        if (!result.success) {
+          renameFailure = result.error ?? "Couldn't change the address";
+          throw new Error(renameFailure);
+        }
       },
       isStillHere: () => pathnameRef.current === openedAt,
       follow: () => navigate(`/sites/${siteId}/edit/content/${fullSlug}`, { replace: true }),
     }).catch((failure: Error) => {
-      toast.error(failure.message);
       revert();
-    });
+      // The page's own refusal reads best next to the field. The store already toasts a crash.
+      if (renameFailure) setError(renameFailure);
+      else toast.error(failure.message);
+    }).finally(() => { renaming.current = false; });
   };
 
   const label = node.menuTitle || node.title;

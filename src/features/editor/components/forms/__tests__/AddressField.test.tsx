@@ -180,8 +180,47 @@ describe('AddressField', () => {
     renderField('content/about/team.md', rename);
     await typeAndEnter('squad');
     await userEvent.click(screen.getByRole('button', { name: 'Change address' }));
-    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith('No can do'));
+    await vi.waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('No can do'));
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('team');
     expect(screen.getByTestId('where')).toHaveTextContent('/sites/s1/edit/content/about/team');
+  });
+
+  test('pressing Enter again while the rename runs does not start a second one', async () => {
+    let finish: (value: { success: boolean; newFilePath: string }) => void = () => {};
+    const rename = vi.fn(() => new Promise<{ success: boolean; newFilePath: string }>((resolve) => { finish = resolve; }));
+    renderField('content/about/team.md', rename);
+    await typeAndEnter('squad');
+    await userEvent.click(screen.getByRole('button', { name: 'Change address' }));
+    await vi.waitFor(() => expect(rename).toHaveBeenCalledTimes(1));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Address' }), '{Enter}');
+    expect(screen.queryByText(/Change the address/)).not.toBeInTheDocument();
+    finish({ success: true, newFilePath: 'content/about/squad.md' });
+    expect(rename).toHaveBeenCalledTimes(1);
+  });
+
+  test('a save that fails says nothing was changed', async () => {
+    const rename = vi.fn();
+    renderField('content/about/team.md', rename);
+    const editor = { triggerSave: vi.fn(async () => { throw new Error('disk full'); }) } as unknown as EditorContextType;
+    cleanup();
+    storeState.getSiteById = () => site;
+    storeState.renamePageKeepingAddress = rename;
+    render(
+      <MemoryRouter initialEntries={['/sites/s1/edit/content/about/team']}>
+        <EditorContext.Provider value={editor}><AddressField siteId="s1" filePath="content/about/team.md" /></EditorContext.Provider>
+      </MemoryRouter>,
+    );
+    await typeAndEnter('squad');
+    await userEvent.click(screen.getByRole('button', { name: 'Change address' }));
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith("Your changes couldn't be saved, so the address wasn't changed."));
+    expect(rename).not.toHaveBeenCalled();
+  });
+
+  test('text with no letters or numbers in it says so, rather than that it is empty', async () => {
+    renderField('content/about/team.md');
+    await typeAndEnter('！？');
+    expect(screen.getByRole('alert')).toHaveTextContent('Use letters or numbers in the address');
   });
 
   test('the homepage address is just text', () => {
