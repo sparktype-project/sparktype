@@ -1,4 +1,4 @@
-import { useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAppStore } from '@/core/state/useAppStore';
@@ -16,6 +16,14 @@ import type { StructureNode } from '@/core/types';
 interface AddressFieldProps {
   siteId: string;
   filePath: string;
+  /** The page's slug, including a pending one that will be applied by the next save. */
+  slug?: string;
+  /**
+   * Hold the address change in the working copy and apply it on Update, instead of renaming
+   * the file now. Used for a published page on a cloud site.
+   */
+  holdChanges?: boolean;
+  onSlugChange?: (slug: string) => void;
 }
 
 const NO_FILES: Array<{ path: string }> = [];
@@ -41,7 +49,7 @@ export default function AddressField(props: AddressFieldProps) {
   return <AddressFieldForPage key={props.filePath} {...props} />;
 }
 
-function AddressFieldForPage({ siteId, filePath }: AddressFieldProps) {
+function AddressFieldForPage({ siteId, filePath, slug, holdChanges = false, onSlugChange }: AddressFieldProps) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const pathnameRef = useRef(pathname);
@@ -56,13 +64,19 @@ function AddressFieldForPage({ siteId, filePath }: AddressFieldProps) {
   const isHomepage = !!site && site.manifest.structure[0]?.path === filePath;
   const isCollectionPage = !!file?.frontmatter.collection;
 
-  const segments = node ? node.slug.split('/') : [];
+  const segments = (slug ?? node?.slug ?? '').split('/');
   const lastSegment = segments[segments.length - 1] ?? '';
   const parentSlug = segments.slice(0, -1).join('/');
   const prefix = parentSlug ? `/${parentSlug}/` : '/';
 
   const [value, setValue] = useState(lastSegment);
   const [error, setError] = useState<string | null>(null);
+
+  // Follow the working copy: a held address change (and a discard) updates the field.
+  useEffect(() => {
+    setValue(lastSegment);
+    setError(null);
+  }, [lastSegment]);
   const [pending, setPending] = useState<{ next: string; fullSlug: string } | null>(null);
   // Set from confirming until the rename ends, so Enter again can't start a second one.
   const renaming = useRef(false);
@@ -125,7 +139,16 @@ function AddressFieldForPage({ siteId, filePath }: AddressFieldProps) {
 
   const confirm = (keepOldAddress: boolean) => {
     if (!pending) return;
-    const { fullSlug } = pending;
+    const { next, fullSlug } = pending;
+    if (holdChanges) {
+      // The file is renamed when the page is updated, so the held edits and the new address
+      // go live together.
+      setPending(null);
+      setValue(next);
+      setError(null);
+      onSlugChange?.(fullSlug);
+      return;
+    }
     const openedAt = pathname;
     setPending(null);
     renaming.current = true;
@@ -182,6 +205,7 @@ function AddressFieldForPage({ siteId, filePath }: AddressFieldProps) {
           to={`${prefix}${pending.next}`}
           confirmLabel="Change address"
           affectedCount={countDescendants(node)}
+          showKeepOldAddress={!holdChanges}
           onCancel={() => { setPending(null); revert(); }}
           onConfirm={({ keepOldAddress }) => confirm(keepOldAddress)}
         />

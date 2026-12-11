@@ -80,6 +80,24 @@ describe('ParentPagePicker', () => {
     expect(storeState.repositionNode).toHaveBeenCalledWith('s1', 'content/careers.md', 'content/about.md', 1, { keepOldAddress: true });
   });
 
+  test('refuses to move while a published page is holding edits', async () => {
+    storeState.getSiteById = () => site;
+    storeState.repositionNode = vi.fn();
+    render(
+      <MemoryRouter initialEntries={['/sites/s1/edit/content/careers']}>
+        <Routes>
+          <Route path="*" element={<ParentPagePicker siteId="s1" filePath="content/careers.md" blockedReason="Update or discard your changes before moving this page" />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Parent page' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'About' }));
+
+    expect(screen.queryByText('Move Careers under About?')).not.toBeInTheDocument();
+    expect(storeState.repositionNode).not.toHaveBeenCalled();
+  });
+
   test('confirming saves first, then moves, then follows the page to its new address', async () => {
     renderPicker('content/careers.md');
     await userEvent.click(screen.getByRole('combobox', { name: 'Parent page' }));

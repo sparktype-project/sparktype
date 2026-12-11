@@ -25,11 +25,13 @@ interface PersistenceParams {
   getEditorContent: () => string;
   initialSavedContent?: string;
   applyPendingSlugChange?: (getCurrentContent: () => string, getCurrentFrontmatter: () => MarkdownFrontmatter | null) => Promise<{ success: boolean; newFilePath?: string; error?: string }>;
+  /** Hold edits to a published cloud page instead of saving them automatically. */
+  holdEdits?: boolean;
 }
 
 export function useFilePersistence({
   siteId, filePath, isNewFileMode, frontmatter, slug, getEditorContent, applyPendingSlugChange,
-  initialSavedContent,
+  initialSavedContent, holdEdits = false,
 }: PersistenceParams) {
   // Use the navigate hook from react-router-dom
   const navigate = useNavigate(); 
@@ -46,6 +48,7 @@ export function useFilePersistence({
 
   // Autosave that updates state properly but doesn't trigger re-renders
   const handleAutosave = useCallback(async () => {
+    if (holdEdits) return; // A published cloud page waits for Update
     if (!frontmatter) return;
     if (!frontmatter.title.trim()) return; // Don't autosave without title
     if (isNewFileMode) return; // Never autosave new files
@@ -78,7 +81,7 @@ export function useFilePersistence({
       setSaveState('error');
       setTimeout(() => setSaveState('pending'), 3000); // Return to pending after error
     }
-  }, [siteId, filePath, isNewFileMode, frontmatter, getEditorContent, updateContentFileOnly, setContentHash, setSaveState, setLastSavedHash, setHasUnsavedChanges, hasUnsavedChanges]);
+  }, [holdEdits, siteId, filePath, isNewFileMode, frontmatter, getEditorContent, updateContentFileOnly, setContentHash, setSaveState, setLastSavedHash, setHasUnsavedChanges, hasUnsavedChanges]);
 
   const handleSave = useCallback(async () => {
     if (autosaveTimeoutRef.current) clearTimeout(autosaveTimeoutRef.current);
@@ -215,7 +218,7 @@ export function useFilePersistence({
   useEffect(() => {
     if (autosaveTimeoutRef.current) clearTimeout(autosaveTimeoutRef.current);
     
-    if (saveState === 'pending' && !isNewFileMode && frontmatter?.title?.trim()) {
+    if (!holdEdits && saveState === 'pending' && !isNewFileMode && frontmatter?.title?.trim()) {
       autosaveTimeoutRef.current = setTimeout(async () => {
         try {
           await handleAutosave();
@@ -225,10 +228,11 @@ export function useFilePersistence({
       }, AUTOSAVE_DELAY);
     }
     return () => { if (autosaveTimeoutRef.current) clearTimeout(autosaveTimeoutRef.current); };
-  }, [saveState, isNewFileMode, frontmatter?.title, handleAutosave]);
+  }, [holdEdits, saveState, isNewFileMode, frontmatter?.title, handleAutosave]);
 
-  // This hook handles the "Are you sure you want to leave?" prompt. No changes needed.
-  useUnloadPrompt(hasUnsavedChanges);
+  // Closing or reloading the tab asks first only when held edits would be lost. In-app
+  // navigation is guarded separately (HashRouter has no useBlocker).
+  useUnloadPrompt(holdEdits && hasUnsavedChanges);
 
   return { 
     handleDelete
