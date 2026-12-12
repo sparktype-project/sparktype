@@ -19,10 +19,16 @@ import {
   WEAK_PASSWORD_MESSAGE,
   getAuthClient,
 } from '@/core/services/sync/authClient';
-import { buildSignInErrorCallbackUrl } from '@/features/sync/signInReturn';
+import {
+  buildAccountCallbackUrl,
+  buildSignInErrorCallbackUrl,
+  FORGOT_PASSWORD_PARAM,
+  hasForgotPasswordMarker,
+} from '@/features/sync/signInReturn';
 import { SignInDialog } from '@/features/sync/SignInDialog';
 import { TurnstileWidget } from '@/features/sync/TurnstileWidget';
 import { useAccount } from '@/features/account/useAccount';
+import { removeUrlMarkers } from '@/features/sites/useSignInResume';
 
 const PASSWORD_HINT = "At least 10 characters. You'll be signed out on your other devices.";
 const LOAD_ERROR = "We couldn't load your account. Check your connection and try again.";
@@ -57,6 +63,8 @@ export default function AccountPage() {
   const [verifying, setVerifying] = useState(false);
 
   const [passwordForm, setPasswordForm] = useState<'idle' | 'open'>('idle');
+  /** `change` needs the current password; `set` sets or replaces it with a recent session. */
+  const [passwordMode, setPasswordMode] = useState<'change' | 'set'>('change');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [passwordBusy, setPasswordBusy] = useState(false);
@@ -70,10 +78,12 @@ export default function AccountPage() {
 
   const [devicesBusy, setDevicesBusy] = useState(false);
   const [devicesError, setDevicesError] = useState<string | null>(null);
+  const forgotHandledRef = useRef(false);
 
+  const accountName = account?.name;
   useEffect(() => {
-    if (account) setName(account.name);
-  }, [account]);
+    if (accountName !== undefined) setName(accountName);
+  }, [accountName]);
 
   useEffect(() => {
     if (status !== 'loading') headingRef.current?.focus();
@@ -110,7 +120,9 @@ export default function AccountPage() {
     try {
       await getAuthClient().resendVerification({
         email: account.email,
-        callbackURL: window.location.href,
+        // Return to the app root so a used or expired link lands in the verification-expired
+        // dialog the home page already handles.
+        callbackURL: window.location.origin,
       });
       setVerificationStatus('Verification email sent');
     } catch (failure) {
@@ -127,13 +139,55 @@ export default function AccountPage() {
     setPasswordError(null);
   };
 
-  const openPasswordForm = () => {
+  const showPasswordForm = (mode: 'change' | 'set') => {
+    setPasswordMode(mode);
     setPasswordForm('open');
+    setCurrentPassword('');
+    setNewPassword('');
     setPasswordError(null);
     setReauthRequired(false);
     setLinkStatus(null);
     setLinkError(null);
   };
+
+  const openPasswordForm = () => {
+    showPasswordForm(account?.hasPassword ? 'change' : 'set');
+  };
+
+  const openForgotPassword = () => {
+    if (!account) return;
+    if (account.hasPassword && !account.recentSignIn) {
+      setReauthRequired(true);
+      setPasswordForm('idle');
+      return;
+    }
+    showPasswordForm('set');
+  };
+
+  // A forgot-password link returns to `/#/account?forgot=1`: reveal the new-password-only
+  // form once (or the reauth notice when the session is no longer recent), then drop the
+  // marker so a reload keeps the default.
+  useEffect(() => {
+    if (!account || forgotHandledRef.current) return;
+    if (!hasForgotPasswordMarker(window.location)) return;
+
+    forgotHandledRef.current = true;
+    removeUrlMarkers([FORGOT_PASSWORD_PARAM]);
+
+    if (account.hasPassword && !account.recentSignIn) {
+      setReauthRequired(true);
+      setPasswordForm('idle');
+      return;
+    }
+    setPasswordMode('set');
+    setPasswordForm('open');
+    setCurrentPassword('');
+    setNewPassword('');
+    setPasswordError(null);
+    setReauthRequired(false);
+    setLinkStatus(null);
+    setLinkError(null);
+  }, [account]);
 
   const savePassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -148,9 +202,10 @@ export default function AccountPage() {
     setPasswordError(null);
 
     try {
-      if (account.hasPassword) {
+      if (passwordMode === 'change' && account.hasPassword) {
         await getAuthClient().changePassword({ currentPassword, newPassword });
       } else {
+        // The service sets or replaces the password when the session is recent.
         await getAuthClient().addPassword({ newPassword });
       }
 
@@ -158,6 +213,10 @@ export default function AccountPage() {
       toast.success(account.hasPassword ? 'Password changed' : 'Password added');
       closePasswordForm();
     } catch (failure) {
+      // Whatever the server decided, make the section match it: another tab may have set a
+      // password, and an old session cannot keep showing a stale `hasPassword`.
+      void reload();
+
       if (failure instanceof AuthError && failure.kind === 'reauth_required') {
         setReauthRequired(true);
         closePasswordForm();
@@ -183,7 +242,7 @@ export default function AccountPage() {
     try {
       await getAuthClient().sendMagicLink({
         email: account.email,
-        callbackURL: window.location.href,
+        callbackURL: buildAccountCallbackUrl(window.location.origin),
         errorCallbackURL: buildSignInErrorCallbackUrl(window.location.origin),
         captchaToken,
       });
@@ -411,14 +470,25 @@ export default function AccountPage() {
                 </div>
               ) : passwordForm === 'idle' ? (
                 <div className="space-y-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="rounded-full"
-                    onClick={openPasswordForm}
-                  >
-                    {account.hasPassword ? 'Change password' : 'Add a password'}
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="rounded-full"
+                      onClick={openPasswordForm}
+                    >
+                      {account.hasPassword ? 'Change password' : 'Add a password'}
+                    </Button>
+                    {account.hasPassword && (
+                      <button
+                        type="button"
+                        className="min-h-6 text-sm font-medium underline underline-offset-4 hover:text-foreground"
+                        onClick={openForgotPassword}
+                      >
+                        Forgot your current password?
+                      </button>
+                    )}
+                  </div>
                   {passwordError && (
                     <p role="alert" className="text-sm text-destructive">
                       {passwordError}
@@ -427,7 +497,7 @@ export default function AccountPage() {
                 </div>
               ) : (
                 <form onSubmit={savePassword} className="space-y-3">
-                  {account.hasPassword && (
+                  {passwordMode === 'change' && account.hasPassword && (
                     <div className="space-y-2">
                       <Label htmlFor="account-current-password">Current password</Label>
                       <Input
