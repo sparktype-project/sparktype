@@ -156,6 +156,7 @@ describe('SignInDialog', () => {
         email: 'alex@example.com',
         password: 'longenough',
         name: 'alex',
+        callbackURL: window.location.origin,
         captchaToken: null,
       }),
     );
