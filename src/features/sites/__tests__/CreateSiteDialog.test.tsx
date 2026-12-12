@@ -12,6 +12,14 @@ import {
 import { defaultBillingSummary } from '@/core/services/sync/__tests__/fakeServiceClient';
 import { CreateSiteDialog } from '../CreateSiteDialog';
 
+vi.mock('@/features/sync/TurnstileWidget', () => ({
+  TurnstileWidget: ({ onToken }: { onToken: (token: string | null) => void }) => (
+    <button type="button" onClick={() => onToken('captcha-token')}>
+      Turnstile test token
+    </button>
+  ),
+}));
+
 const {
   checkSlugMock,
   startCheckoutMock,
@@ -44,13 +52,6 @@ vi.mock('react-router-dom', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-router-dom')>();
   return { ...actual, useNavigate: () => navigateMock };
 });
-vi.mock('@/features/sync/TurnstileWidget', () => ({
-  TurnstileWidget: ({ onToken }: { onToken: (token: string | null) => void }) => (
-    <button type="button" onClick={() => onToken('captcha-token')}>
-      Turnstile test token
-    </button>
-  ),
-}));
 
 
 vi.mock('sonner', () => ({

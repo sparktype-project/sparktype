@@ -272,6 +272,34 @@ describe('useAccountStore', () => {
     expect(client.me).toHaveBeenCalledTimes(1);
   });
 
+  test('a forced refresh waits for an in-flight signed-out answer and asks again', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+
+    let rejectMe!: (error: unknown) => void;
+    client.me.mockImplementationOnce(
+      () =>
+        new Promise<{ id: string; email: string }>((_resolve, reject) => {
+          rejectMe = reject;
+        }),
+    );
+
+    // A refresh started before the sign-in cookie existed.
+    const first = useAccountStore.getState().refresh();
+    // The sign-in completes and forces a fresh answer.
+    const forced = useAccountStore.getState().refresh({ force: true });
+
+    expect(client.me).toHaveBeenCalledTimes(1);
+
+    rejectMe(unauthorized());
+    await first;
+    await forced;
+
+    expect(client.me).toHaveBeenCalledTimes(2);
+    expect(useAccountStore.getState().status).toBe('signed-in');
+    expect(useAccountStore.getState().email).toBe('person@example.test');
+  });
+
   test('refreshRemoteSites loads the list and marks it ready', async () => {
     const client = createFakeClient();
     setAccountClientGetter(() => client);

@@ -5,6 +5,14 @@ import { ServiceError } from '@/core/services/sync/serviceClient';
 import { LocalSiteExistsError } from '@/core/services/sync/syncEngine';
 import { OpenCloudSiteDialog } from '../OpenCloudSiteDialog';
 
+vi.mock('@/features/sync/TurnstileWidget', () => ({
+  TurnstileWidget: ({ onToken }: { onToken: (token: string | null) => void }) => (
+    <button type="button" onClick={() => onToken('captcha-token')}>
+      Turnstile test token
+    </button>
+  ),
+}));
+
 const { openRemoteMock } = vi.hoisted(() => ({ openRemoteMock: vi.fn() }));
 
 vi.mock('@/features/sync/engineInstance', () => ({
@@ -33,13 +41,6 @@ function holdDownload(): Deferred {
         resolve = res;
         reject = rej;
       });
-vi.mock('@/features/sync/TurnstileWidget', () => ({
-  TurnstileWidget: ({ onToken }: { onToken: (token: string | null) => void }) => (
-    <button type="button" onClick={() => onToken('captcha-token')}>
-      Turnstile test token
-    </button>
-  ),
-}));
 
     },
   );

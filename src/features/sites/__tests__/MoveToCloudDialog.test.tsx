@@ -9,6 +9,14 @@ import { defaultBillingSummary } from '@/core/services/sync/__tests__/fakeServic
 import { rememberIntent, SIGN_IN_INTENT_STORAGE_KEY } from '@/features/sync/signInIntent';
 import { MoveToCloudDialog } from '../MoveToCloudDialog';
 
+vi.mock('@/features/sync/TurnstileWidget', () => ({
+  TurnstileWidget: ({ onToken }: { onToken: (token: string | null) => void }) => (
+    <button type="button" onClick={() => onToken('captcha-token')}>
+      Turnstile test token
+    </button>
+  ),
+}));
+
 const {
   checkSlugMock,
   startCheckoutMock,
@@ -70,13 +78,6 @@ function signedIn(overrides: Partial<BillingSummary> = {}) {
     billing: billing(overrides),
     remoteSites: [],
   });
-vi.mock('@/features/sync/TurnstileWidget', () => ({
-  TurnstileWidget: ({ onToken }: { onToken: (token: string | null) => void }) => (
-    <button type="button" onClick={() => onToken('captcha-token')}>
-      Turnstile test token
-    </button>
-  ),
-}));
 
 }
 
