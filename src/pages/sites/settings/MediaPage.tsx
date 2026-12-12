@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import SettingsPage from '@/features/settings/SettingsPage';
 import UnsavedChangesBar from '@/features/settings/UnsavedChangesBar';
 import { Input } from '@/core/components/ui/input';
 import { Label } from '@/core/components/ui/label';
@@ -196,7 +197,7 @@ export default function ImageSettingsPage() {
     return (
       <>
         <title>{pageTitle}</title>
-        <div className="p-6">Loading image settings...</div>
+        <SettingsPage title="Media"><p className="text-muted-foreground">Loading...</p></SettingsPage>
       </>
     );
   }
@@ -204,13 +205,9 @@ export default function ImageSettingsPage() {
   return (
     <>
       <title>{pageTitle}</title>
-      <div className="space-y-6 max-w-2xl p-6">
-        <div>
-          <h1 className="text-2xl font-bold">Media</h1>
-          <p className="text-muted-foreground">Configure how images are stored, transformed, and restored for this site.</p>
-        </div>
+      <SettingsPage title="Media">
 
-        <div className="border-t pt-6 space-y-6">
+        <div className="space-y-6">
           <div className="space-y-2">
             <Label htmlFor="service-select">Image provider</Label>
             <Select value={selectedServiceId} onValueChange={handleServiceChange}>
@@ -276,7 +273,7 @@ export default function ImageSettingsPage() {
           </div>
         </div>
 
-      </div>
+      </SettingsPage>
       <UnsavedChangesBar dirty={hasChanges} onSave={handleSave} onDiscard={resetFromSite} />
     </>
   );

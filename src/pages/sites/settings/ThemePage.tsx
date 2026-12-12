@@ -1,5 +1,6 @@
 // src/pages/sites/settings/ThemePage.tsx
 
+import SettingsPage from '@/features/settings/SettingsPage';
 import { useCallback, useEffect, useState, type ChangeEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -132,13 +133,9 @@ export default function ThemePage() {
   return (
     <>
       <title>{pageTitle}</title>
-      <div className="max-w-3xl space-y-8 p-6">
-        <div>
-          <h1 className="text-2xl font-bold">Theme</h1>
-          <p className="text-muted-foreground">Choose how your site looks.</p>
-        </div>
+      <SettingsPage title="Theme" wide>
 
-        <section className="flex flex-col gap-4 border-t pt-6 sm:flex-row">
+        <section className="flex flex-col gap-4 sm:flex-row">
           <div className="w-64 shrink-0">
             <ThemePreviewCard siteId={siteId} themeId={themeName} name={currentName} />
           </div>
@@ -196,7 +193,7 @@ export default function ThemePage() {
             Upload a built and zipped theme package. Uploaded themes are only available to this site.
           </p>
         </section>
-      </div>
+      </SettingsPage>
 
       <AlertDialog open={pending !== null} onOpenChange={(open) => { if (!open && !isSwitching) setPending(null); }}>
         <AlertDialogContent>

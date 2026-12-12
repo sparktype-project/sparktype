@@ -10,6 +10,7 @@ import { useAppStore } from '@/core/state/useAppStore';
 import { type Manifest, type ImageRef } from '@/core/types';
 
 // UI Components
+import SettingsPage from '@/features/settings/SettingsPage';
 import UnsavedChangesBar from '@/features/settings/UnsavedChangesBar';
 import StoragePersistenceStatus from '@/features/site-settings/components/StoragePersistenceStatus';
 import SiteSettingsForm from '@/features/site-settings/components/SiteSettingsForm';
@@ -91,7 +92,7 @@ export default function SiteSettingsPage() {
     return (
       <>
         <title>{pageTitle}</title>
-        <div className="p-6">Loading settings...</div>
+        <SettingsPage title="Site details"><p className="text-muted-foreground">Loading...</p></SettingsPage>
       </>
     );
   }
@@ -99,13 +100,9 @@ export default function SiteSettingsPage() {
   return (
     <>
       <title>{pageTitle}</title>
-      <div className="space-y-6 max-w-2xl p-6">
-        <div>
-          <h1 className="text-2xl font-bold">Site details</h1>
-          <p className="text-muted-foreground">Manage the core details and identity of your website.</p>
-        </div>
+      <SettingsPage title="Site details">
 
-        <div className="border-t pt-6">
+        <div>
           <SiteSettingsForm
             siteId={siteId}
             formData={formData}
@@ -114,7 +111,7 @@ export default function SiteSettingsPage() {
         </div>
 
         <StoragePersistenceStatus siteId={siteId} />
-      </div>
+      </SettingsPage>
       <UnsavedChangesBar dirty={hasChanges} onSave={handleSave} onDiscard={resetFromSite} />
     </>
   );

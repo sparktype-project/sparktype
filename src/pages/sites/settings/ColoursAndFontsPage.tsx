@@ -10,6 +10,7 @@ import { getMergedThemeDataForForm } from '@/core/services/config/theme.service'
 import { type Manifest, type ThemeConfig } from '@/core/types';
 import { contrastRatio } from '@/features/editor/components/widgets/colourValue';
 import SchemaDrivenForm from '@/core/components/SchemaDrivenForm';
+import SettingsPage from '@/features/settings/SettingsPage';
 import UnsavedChangesBar from '@/features/settings/UnsavedChangesBar';
 
 /** The colour and font options the active theme defines in its `appearanceSchema`. */
@@ -111,13 +112,9 @@ export default function ColoursAndFontsPage() {
   return (
     <>
       <title>{pageTitle}</title>
-      <div className="max-w-2xl space-y-6 p-6">
-        <div>
-          <h1 className="text-2xl font-bold">Colours and fonts</h1>
-          <p className="text-muted-foreground">Set the colours and type your theme uses.</p>
-        </div>
+      <SettingsPage title="Colours and fonts">
 
-        <div className="border-t pt-6">
+        <div>
           {isLoading ? (
             <p className="text-muted-foreground">Loading...</p>
           ) : hasFields && schema ? (
@@ -133,7 +130,7 @@ export default function ColoursAndFontsPage() {
             <p className="text-sm text-muted-foreground">This theme has no colour or font options.</p>
           )}
         </div>
-      </div>
+      </SettingsPage>
       <UnsavedChangesBar
         dirty={hasChanges}
         onSave={handleSave}

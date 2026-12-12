@@ -10,6 +10,7 @@ import { getMergedThemeDataFieldsForForm } from '@/core/services/config/theme.se
 import { HtmlSanitizerService } from '@/core/services/htmlSanitizer.service';
 import { type Manifest } from '@/core/types';
 import SchemaDrivenForm from '@/core/components/SchemaDrivenForm';
+import SettingsPage from '@/features/settings/SettingsPage';
 import UnsavedChangesBar from '@/features/settings/UnsavedChangesBar';
 
 /** The content fields the active theme defines in its `themeDataSchema`, such as header and footer. */
@@ -73,13 +74,9 @@ export default function HeaderFooterPage() {
   return (
     <>
       <title>{pageTitle}</title>
-      <div className="max-w-2xl space-y-6 p-6">
-        <div>
-          <h1 className="text-2xl font-bold">Header and footer</h1>
-          <p className="text-muted-foreground">Add content to the header and footer of every page.</p>
-        </div>
+      <SettingsPage title="Header and footer">
 
-        <div className="border-t pt-6">
+        <div>
           {isLoading ? (
             <p className="text-muted-foreground">Loading...</p>
           ) : hasFields && schema ? (
@@ -88,7 +85,7 @@ export default function HeaderFooterPage() {
             <p className="text-sm text-muted-foreground">This theme has no header or footer options.</p>
           )}
         </div>
-      </div>
+      </SettingsPage>
       <UnsavedChangesBar dirty={hasChanges} onSave={handleSave} onDiscard={() => void loadFromSite()} />
     </>
   );

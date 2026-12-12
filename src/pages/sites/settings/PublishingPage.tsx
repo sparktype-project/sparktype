@@ -2,6 +2,7 @@ import { useCallback, useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAppStore } from '@/core/state/useAppStore';
 import { type AppStore } from '@/core/state/useAppStore';
+import SettingsPage from '@/features/settings/SettingsPage';
 import UnsavedChangesBar from '@/features/settings/UnsavedChangesBar';
 import { Label } from '@/core/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/core/components/ui/select';
@@ -153,13 +154,7 @@ function LocalPublishing() {
     <>
       <title>{pageTitle}</title>
 
-      <div className="space-y-6 max-w-2xl p-6">
-        <div>
-          <h1 className="text-2xl font-bold">Publishing</h1>
-          <p className="text-muted-foreground">
-            Configure how you want to publish your site
-          </p>
-        </div>
+      <SettingsPage title="Publishing">
 
         <div className="space-y-4">
           <div className="space-y-2">
@@ -217,7 +212,7 @@ function LocalPublishing() {
           </p>
           <Button variant="outline" onClick={() => setIsMoveOpen(true)}>Move to Sparktype Cloud</Button>
         </section>
-      </div>
+      </SettingsPage>
       <MoveToCloudDialog
         open={isMoveOpen}
         onOpenChange={setIsMoveOpen}
@@ -238,17 +233,13 @@ export default function PublishingSettingsPage() {
     return (
       <>
         <title>{`Publishing - ${site?.manifest?.title || 'Loading...'}`}</title>
-        <div className="max-w-2xl space-y-6 p-6">
-          <div>
-            <h1 className="text-2xl font-bold">Publishing</h1>
-            <p className="text-muted-foreground">This site is on Sparktype Cloud.</p>
-          </div>
+        <SettingsPage title="Publishing">
           <CloudPublishing
             siteId={siteId}
             siteName={site?.manifest?.title || 'Untitled site'}
             address={online.siteUrl}
           />
-        </div>
+        </SettingsPage>
       </>
     );
   }

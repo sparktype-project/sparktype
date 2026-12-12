@@ -1,3 +1,4 @@
+import SettingsPage from '@/features/settings/SettingsPage';
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAppStore } from '@/core/state/useAppStore';
@@ -122,21 +123,14 @@ export default function SecuritySettingsPage() {
   };
 
   const isProtected = authStatus?.requiresAuth || false;
-  const pageTitle = `Publishing - ${site?.manifest?.title || 'Loading...'}`;
+  const pageTitle = `Security - ${site?.manifest?.title || 'Loading...'}`;
 
   return (
     <>
       <title>{pageTitle}</title>
 
-      <div className="space-y-6 max-w-2xl p-6">
-        <div>
-          <h1 className="text-2xl font-bold">Security</h1>
-          <p className="text-muted-foreground">
-            Manage authentication for your site.
-          </p>
-        </div>
+      <SettingsPage title="Security">
 
-        <hr />
         <h2 className="mb-0.5 text-lg font-bold">Authentication</h2>
 
         <div className="space-y-6">
@@ -249,7 +243,7 @@ export default function SecuritySettingsPage() {
               )}
           </>
         </div>
-      </div>
+      </SettingsPage>
     </>
   );
 }
