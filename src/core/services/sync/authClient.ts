@@ -20,6 +20,7 @@ export type AuthErrorKind =
   | 'password_too_short'
   | 'reauth_required'
   | 'password_exists'
+  | 'captcha'
   | 'unauthorized'
   | 'invalid'
   | 'server'
@@ -29,8 +30,10 @@ export const BREACHED_PASSWORD_MESSAGE =
   'That password has appeared in a data breach. Choose a different one.';
 export const WEAK_PASSWORD_MESSAGE = 'Use at least 10 characters';
 export const INVALID_CREDENTIALS_MESSAGE = 'Email or password is incorrect';
-export const TOO_MANY_ATTEMPTS_MESSAGE =
-  'Too many attempts. Try again in a few minutes, or email yourself a sign-in link.';
+/** Neutral wording; the sign-in screen adds the sign-in-link suggestion where it belongs. */
+export const TOO_MANY_ATTEMPTS_MESSAGE = 'Too many attempts. Try again in a few minutes';
+export const CAPTCHA_FAILED_MESSAGE =
+  "We couldn't check you're human. Reload and try again";
 export const REAUTH_REQUIRED_MESSAGE = 'Sign in again to change your password';
 
 const AUTH_ERROR_MESSAGES: Record<AuthErrorKind, string> = {
@@ -41,6 +44,7 @@ const AUTH_ERROR_MESSAGES: Record<AuthErrorKind, string> = {
   password_too_short: WEAK_PASSWORD_MESSAGE,
   reauth_required: REAUTH_REQUIRED_MESSAGE,
   password_exists: 'That account already has a password.',
+  captcha: CAPTCHA_FAILED_MESSAGE,
   unauthorized: 'Sign in again to continue',
   invalid: "That didn't work. Check the details and try again.",
   server: 'Sparktype had a problem. Try again.',
@@ -73,6 +77,8 @@ export interface AuthAccount {
   name: string;
   emailVerified: boolean;
   hasPassword: boolean;
+  /** The session was created in the last 15 minutes, so a password may be set or replaced. */
+  recentSignIn: boolean;
 }
 
 export interface SignUpInput {
@@ -174,6 +180,29 @@ function mentionsLength(message: string | undefined, code: string | undefined): 
   );
 }
 
+/**
+ * The error codes the Better Auth captcha plugin returns. `UNKNOWN_ERROR` is generic, so it
+ * only counts when the message also names the captcha.
+ */
+const CAPTCHA_ERROR_CODES = new Set([
+  'MISSING_RESPONSE',
+  'VERIFICATION_FAILED',
+  'MISSING_SECRET_KEY',
+  'SERVICE_UNAVAILABLE',
+]);
+
+function mentionsCaptcha(message: string | undefined, code: string | undefined): boolean {
+  const haystack = `${message ?? ''} ${code ?? ''}`.toLowerCase();
+  return haystack.includes('captcha');
+}
+
+function isCaptchaError(status: number, code: string | undefined, message: string | undefined): boolean {
+  if (status !== 400 && status !== 403) return false;
+  const upper = code?.toUpperCase();
+  if (upper && CAPTCHA_ERROR_CODES.has(upper)) return true;
+  return (upper === 'UNKNOWN_ERROR' || !code) && mentionsCaptcha(message, code);
+}
+
 /** Turn a refused auth request into the kind the screens act on. */
 export async function authErrorFromResponse(
   response: Response,
@@ -184,6 +213,12 @@ export async function authErrorFromResponse(
   const code = stringField(body, 'code') ?? stringField(body, 'error');
   const message = stringField(body, 'message');
   const upper = code?.toUpperCase();
+
+  // Captcha rejections are checked first: their 400/403 would otherwise fall into the
+  // credential or authorization branches and show the wrong advice.
+  if (isCaptchaError(status, code, message)) {
+    return new AuthError('captcha', status, { message: CAPTCHA_FAILED_MESSAGE });
+  }
 
   if (status === 429 || code === 'too_many_attempts') {
     return new AuthError('too_many_attempts', status, {
@@ -277,6 +312,7 @@ export function createAuthClient(options: {
       name: typeof record.name === 'string' ? record.name : '',
       emailVerified: record.emailVerified === true,
       hasPassword: record.hasPassword === true,
+      recentSignIn: record.recentSignIn === true,
     };
   }
 
