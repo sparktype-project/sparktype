@@ -1,57 +1,69 @@
 import { describe, expect, test } from 'vitest';
 import {
+  buildAccountCallbackUrl,
   buildSignInErrorCallbackUrl,
+  FORGOT_PASSWORD_PARAM,
+  hasForgotPasswordMarker,
   parseSignInReturn,
   SIGN_IN_EXPIRED_PARAM,
   SIGN_IN_EXPIRED_VALUE,
 } from '../signInReturn';
 
+const magicLink = { expired: true, verificationExpired: false };
+const verificationLink = { expired: true, verificationExpired: true };
+const none = { expired: false, verificationExpired: false };
+
 describe('parseSignInReturn', () => {
-  test('finds the marker in the search string', () => {
-    expect(parseSignInReturn({ search: '?sparktype_signin=expired', hash: '#/' })).toEqual({
-      expired: true,
-    });
+  test('finds the magic-link marker in the search string', () => {
+    expect(parseSignInReturn({ search: '?sparktype_signin=expired', hash: '#/' })).toEqual(
+      magicLink,
+    );
   });
 
   test('finds the marker inside the hash route', () => {
-    expect(parseSignInReturn({ search: '', hash: '#/?sparktype_signin=expired' })).toEqual({
-      expired: true,
-    });
+    expect(parseSignInReturn({ search: '', hash: '#/?sparktype_signin=expired' })).toEqual(
+      magicLink,
+    );
   });
 
   test('finds the marker in a hash route with a path and other parameters', () => {
     expect(
       parseSignInReturn({ search: '', hash: '#/sites?tab=cloud&sparktype_signin=expired' }),
-    ).toEqual({ expired: true });
+    ).toEqual(magicLink);
   });
 
-  test('finds the marker in the hash when better-auth also put its error in the search', () => {
+  test('finds the marker when better-auth also put its error in the search', () => {
     expect(
       parseSignInReturn({
         search: '?error=INVALID_TOKEN&error_description=Invalid+token',
         hash: '#/?sparktype_signin=expired',
       }),
-    ).toEqual({ expired: true });
+    ).toEqual(magicLink);
   });
 
-  test("treats better-auth's INVALID_TOKEN error as an expired link", () => {
-    expect(parseSignInReturn({ search: '?error=INVALID_TOKEN', hash: '#/' })).toEqual({
-      expired: true,
-    });
+  test("treats better-auth's INVALID_TOKEN error without the marker as a verification link", () => {
+    expect(parseSignInReturn({ search: '?error=INVALID_TOKEN', hash: '#/' })).toEqual(
+      verificationLink,
+    );
+  });
+
+  test('recognises lowercase invalid_token and token_expired from the verify callback', () => {
+    expect(parseSignInReturn({ search: '?error=invalid_token', hash: '#/' })).toEqual(
+      verificationLink,
+    );
+    expect(parseSignInReturn({ search: '?error=token_expired', hash: '#/' })).toEqual(
+      verificationLink,
+    );
   });
 
   test('is false for an ordinary home URL', () => {
-    expect(parseSignInReturn({ search: '', hash: '#/' })).toEqual({ expired: false });
-    expect(parseSignInReturn({ search: '', hash: '' })).toEqual({ expired: false });
+    expect(parseSignInReturn({ search: '', hash: '#/' })).toEqual(none);
+    expect(parseSignInReturn({ search: '', hash: '' })).toEqual(none);
   });
 
   test('is false for other errors and other marker values', () => {
-    expect(parseSignInReturn({ search: '?error=ACCESS_DENIED', hash: '#/' })).toEqual({
-      expired: false,
-    });
-    expect(parseSignInReturn({ search: '', hash: '#/?sparktype_signin=other' })).toEqual({
-      expired: false,
-    });
+    expect(parseSignInReturn({ search: '?error=ACCESS_DENIED', hash: '#/' })).toEqual(none);
+    expect(parseSignInReturn({ search: '', hash: '#/?sparktype_signin=other' })).toEqual(none);
   });
 });
 
@@ -70,8 +82,41 @@ describe('buildSignInErrorCallbackUrl', () => {
 
     // What the browser receives: /?error=INVALID_TOKEN#/?sparktype_signin=expired
     expect(errorUrl.search).toBe('?error=INVALID_TOKEN');
-    expect(parseSignInReturn({ search: errorUrl.search, hash: errorUrl.hash })).toEqual({
-      expired: true,
-    });
+    expect(parseSignInReturn({ search: errorUrl.search, hash: errorUrl.hash })).toEqual(magicLink);
+  });
+
+  test('a failed forgot-password link still lands on the home marker', () => {
+    const errorUrl = new URL(
+      buildSignInErrorCallbackUrl(buildAccountCallbackUrl('https://editor.example', { forgot: true })),
+    );
+
+    expect(errorUrl.hash).toBe(`#/?${SIGN_IN_EXPIRED_PARAM}=${SIGN_IN_EXPIRED_VALUE}`);
+  });
+});
+
+describe('buildAccountCallbackUrl', () => {
+  test('builds the hash-route account URL', () => {
+    expect(buildAccountCallbackUrl('https://editor.example')).toBe(
+      'https://editor.example/#/account',
+    );
+  });
+
+  test('adds the forgot-password marker inside the hash route', () => {
+    expect(buildAccountCallbackUrl('https://editor.example', { forgot: true })).toBe(
+      `https://editor.example/#/account?${FORGOT_PASSWORD_PARAM}=1`,
+    );
+  });
+});
+
+describe('hasForgotPasswordMarker', () => {
+  test('reads the marker from inside the hash route', () => {
+    expect(hasForgotPasswordMarker({ hash: '#/account?forgot=1' })).toBe(true);
+    expect(hasForgotPasswordMarker({ hash: '#/account?tab=security&forgot=1' })).toBe(true);
+  });
+
+  test('is false for the ordinary account route and other values', () => {
+    expect(hasForgotPasswordMarker({ hash: '#/account' })).toBe(false);
+    expect(hasForgotPasswordMarker({ hash: '#/account?forgot=0' })).toBe(false);
+    expect(hasForgotPasswordMarker({ hash: '' })).toBe(false);
   });
 });

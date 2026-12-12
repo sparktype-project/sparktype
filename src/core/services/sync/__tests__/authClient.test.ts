@@ -2,6 +2,8 @@ import { describe, expect, test, vi } from 'vitest';
 import {
   AuthError,
   BREACHED_PASSWORD_MESSAGE,
+  CAPTCHA_FAILED_MESSAGE,
+  TOO_MANY_ATTEMPTS_MESSAGE,
   WEAK_PASSWORD_MESSAGE,
   createAuthClient,
 } from '../authClient';
@@ -157,6 +159,7 @@ describe('createAuthClient', () => {
         name: 'Alex',
         emailVerified: true,
         hasPassword: false,
+        recentSignIn: true,
       }),
     );
 
@@ -165,6 +168,7 @@ describe('createAuthClient', () => {
       name: 'Alex',
       emailVerified: true,
       hasPassword: false,
+      recentSignIn: true,
     });
 
     const { url, init } = lastCall(fetchImpl);
@@ -194,7 +198,10 @@ describe('createAuthClient', () => {
     await expect(client.signIn({ email: 'a@b.test', password: 'wrong' })).rejects.toMatchObject({
       kind: 'too_many_attempts',
       retryAfter: 120,
+      message: TOO_MANY_ATTEMPTS_MESSAGE,
     });
+    // The sign-in-link suggestion belongs to the sign-in screen, not the shared error.
+    expect(TOO_MANY_ATTEMPTS_MESSAGE).toBe('Too many attempts. Try again in a few minutes');
   });
 
   test('maps an unverified sign-in to the verify kind', async () => {
@@ -202,6 +209,53 @@ describe('createAuthClient', () => {
     await expectAuthError(
       client.signIn({ email: 'a@b.test', password: 'longenough' }),
       'email_not_verified',
+    );
+  });
+
+  test('maps a captcha rejection to the captcha kind in every captcha-protected context', async () => {
+    const missing = makeClient(() =>
+      jsonResponse({ code: 'MISSING_RESPONSE', message: 'Missing CAPTCHA response' }, 400),
+    );
+    await expect(
+      missing.client.signIn({ email: 'a@b.test', password: 'longenough' }),
+    ).rejects.toMatchObject({
+      kind: 'captcha',
+      message: CAPTCHA_FAILED_MESSAGE,
+    });
+
+    const rejected = makeClient(() =>
+      jsonResponse({ code: 'VERIFICATION_FAILED', message: 'Captcha verification failed' }, 403),
+    );
+    await expect(
+      rejected.client.signUp({ email: 'a@b.test', password: 'longenough', name: 'alex' }),
+    ).rejects.toMatchObject({
+      kind: 'captcha',
+      message: CAPTCHA_FAILED_MESSAGE,
+    });
+
+    await expect(
+      rejected.client.sendMagicLink({ email: 'a@b.test', callbackURL: 'https://editor.test' }),
+    ).rejects.toMatchObject({
+      kind: 'captcha',
+      message: CAPTCHA_FAILED_MESSAGE,
+    });
+  });
+
+  test('maps the captcha plugin service errors and a captcha-named unknown error', async () => {
+    const serviceDown = makeClient(() =>
+      jsonResponse({ code: 'SERVICE_UNAVAILABLE', message: 'CAPTCHA service unavailable' }, 403),
+    );
+    await expectAuthError(
+      serviceDown.client.signIn({ email: 'a@b.test', password: 'longenough' }),
+      'captcha',
+    );
+
+    const unknown = makeClient(() =>
+      jsonResponse({ code: 'UNKNOWN_ERROR', message: 'Captcha verification failed' }, 400),
+    );
+    await expectAuthError(
+      unknown.client.signUp({ email: 'a@b.test', password: 'longenough', name: 'alex' }),
+      'captcha',
     );
   });
 

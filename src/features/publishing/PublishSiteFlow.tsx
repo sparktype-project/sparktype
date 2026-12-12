@@ -35,7 +35,7 @@ import {
 } from './counts';
 import { buildSiteOnlineToast } from './publishToast';
 import { mapSiteOnlineError, type SiteOnlineError } from './siteOnlineError';
-import { CHOOSE_HOMEPAGE } from './messages';
+import { CHOOSE_HOMEPAGE, SITE_ONLINE_VERIFY_REQUIRED } from './messages';
 import { useRemoteSite } from './useRemoteSite';
 
 const FLOW_NAME = 'Take site online';
@@ -197,6 +197,9 @@ function SiteFlowBody({ siteId, site, siteUrl, remoteSiteId, onClose }: SiteFlow
       });
     } catch (failure) {
       if (failure instanceof ServiceError && failure.code === 'email_not_verified') {
+        // Nothing went online, so keep the review and say that plainly beside the verify
+        // dialog rather than implying the site is now live.
+        setOnlineError({ message: SITE_ONLINE_VERIFY_REQUIRED, fixBilling: false });
         setVerifyOpen(true);
       } else {
         setOnlineError(mapSiteOnlineError(failure));

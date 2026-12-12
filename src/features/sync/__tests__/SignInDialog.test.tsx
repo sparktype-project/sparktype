@@ -1,10 +1,16 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { AuthError, BREACHED_PASSWORD_MESSAGE, setAuthClient } from '@/core/services/sync/authClient';
-import { parseSignInReturn } from '../signInReturn';
-import { requestMagicLink, SignInDialog } from '../SignInDialog';
+import {
+  AuthError,
+  BREACHED_PASSWORD_MESSAGE,
+  CAPTCHA_FAILED_MESSAGE,
+  setAuthClient,
+  type AuthAccount,
+} from '@/core/services/sync/authClient';
+import { buildAccountCallbackUrl, parseSignInReturn } from '../signInReturn';
+import { requestMagicLink, SignInDialog, THROTTLED_NOTICE } from '../SignInDialog';
 
 const { refreshMock } = vi.hoisted(() => ({
   refreshMock: vi.fn().mockResolvedValue(undefined),
@@ -40,8 +46,14 @@ function renderDialog(props: Partial<DialogProps> = {}) {
   return render(<SignInDialog open onOpenChange={vi.fn()} {...props} />);
 }
 
+/** The mocked widget hands a token over when its button is clicked. */
+async function primeCaptcha(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Turnstile test token' }));
+}
+
 async function signInAs(email: string, password: string) {
   const user = userEvent.setup();
+  await primeCaptcha(user);
   await user.type(screen.getByLabelText('Email'), email);
   await user.type(screen.getByLabelText('Password'), password);
   await user.click(screen.getByRole('button', { name: 'Sign in' }));
@@ -56,6 +68,7 @@ describe('SignInDialog', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     setAuthClient(null);
   });
 
@@ -94,7 +107,7 @@ describe('SignInDialog', () => {
       password: 'longenough',
       captchaToken: 'captcha-token',
     });
-    await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(refreshMock).toHaveBeenCalledWith({ force: true }));
     expect(onSignedIn).toHaveBeenCalledTimes(1);
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
@@ -139,6 +152,7 @@ describe('SignInDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Create an account' }));
     expect(screen.getByRole('heading', { name: 'Create your account' })).toBeInTheDocument();
     expect(screen.getByText('At least 10 characters')).toBeInTheDocument();
+    await primeCaptcha(user);
 
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await user.type(screen.getByLabelText('Password'), 'short');
@@ -157,7 +171,7 @@ describe('SignInDialog', () => {
         password: 'longenough',
         name: 'alex',
         callbackURL: window.location.origin,
-        captchaToken: null,
+        captchaToken: 'captcha-token',
       }),
     );
     expect(
@@ -172,6 +186,7 @@ describe('SignInDialog', () => {
     renderDialog();
 
     await user.click(screen.getByRole('button', { name: 'Create an account' }));
+    await primeCaptcha(user);
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await user.type(screen.getByLabelText('Password'), 'longenough');
     await user.click(screen.getByRole('button', { name: 'Create account' }));
@@ -180,19 +195,31 @@ describe('SignInDialog', () => {
     expect(screen.getByLabelText('Password')).toHaveAttribute('aria-invalid', 'true');
   });
 
-  test('resends the verification email from the check-email screen', async () => {
+  test('resends the verification email once the cooldown counts down', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     auth.signUp.mockResolvedValue(undefined);
     auth.resendVerification.mockResolvedValue(undefined);
-    const user = userEvent.setup();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
     renderDialog();
 
     await user.click(screen.getByRole('button', { name: 'Create an account' }));
+    await primeCaptcha(user);
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await user.type(screen.getByLabelText('Password'), 'longenough');
     await user.click(screen.getByRole('button', { name: 'Create account' }));
     await screen.findByText(/Open it to verify your account/);
 
-    await user.click(screen.getByRole('button', { name: 'Resend email' }));
+    // The service holds a repeat for 60 seconds; the label counts it down.
+    const cooling = screen.getByRole('button', { name: 'Resend email (60)' });
+    expect(cooling).toBeDisabled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    const resend = screen.getByRole('button', { name: 'Resend email' });
+    expect(resend).not.toBeDisabled();
+    await user.click(resend);
 
     await waitFor(() =>
       expect(auth.resendVerification).toHaveBeenCalledWith({
@@ -217,9 +244,9 @@ describe('SignInDialog', () => {
     expect(
       screen.getByText('We sent a link to alex@example.com when you created your account.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Resend email' })).toHaveClass('bg-primary');
+    expect(screen.getByRole('button', { name: /Resend email/ })).toHaveClass('bg-primary');
 
-    await user.click(screen.getByRole('button', { name: 'Resend email' }));
+    await user.click(screen.getByRole('button', { name: /Resend email/ }));
     await waitFor(() => expect(auth.resendVerification).toHaveBeenCalledTimes(1));
 
     await user.click(screen.getByRole('button', { name: 'Back to sign in' }));
@@ -246,6 +273,7 @@ describe('SignInDialog', () => {
     renderDialog({ onSent });
 
     await user.type(screen.getByLabelText('Email'), '  alex@example.com  ');
+    await primeCaptcha(user);
     await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
 
     expect(
@@ -255,7 +283,7 @@ describe('SignInDialog', () => {
       screen.getByText('We sent a sign-in link to alex@example.com. It works for 5 minutes.'),
     ).toBeInTheDocument();
     expect(onSent).toHaveBeenCalledWith('alex@example.com');
-    expect(screen.getByRole('button', { name: 'Resend link' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Resend link/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Use a different email' })).toBeInTheDocument();
 
     const call = auth.sendMagicLink.mock.calls[0][0] as {
@@ -269,6 +297,7 @@ describe('SignInDialog', () => {
     errorUrl.searchParams.set('error', 'INVALID_TOKEN');
     expect(parseSignInReturn({ search: errorUrl.search, hash: errorUrl.hash })).toEqual({
       expired: true,
+      verificationExpired: false,
     });
   });
 
@@ -278,12 +307,39 @@ describe('SignInDialog', () => {
     renderDialog();
 
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+    await primeCaptcha(user);
     await user.click(screen.getByRole('button', { name: 'Forgot password?' }));
 
     await waitFor(() => expect(auth.sendMagicLink).toHaveBeenCalledTimes(1));
     expect(
+      (auth.sendMagicLink.mock.calls[0][0] as { callbackURL: string }).callbackURL,
+    ).toBe(buildAccountCallbackUrl(window.location.origin, { forgot: true }));
+    expect(
       await screen.findByRole('heading', { name: 'Check your email' }),
     ).toBeInTheDocument();
+  });
+
+  test('Resend link keeps the account callback for a forgotten password', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    auth.sendMagicLink.mockResolvedValue(undefined);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    renderDialog();
+
+    await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+    await primeCaptcha(user);
+    await user.click(screen.getByRole('button', { name: 'Forgot password?' }));
+    await screen.findByText('We sent a sign-in link to alex@example.com. It works for 5 minutes.');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    await primeCaptcha(user);
+    await user.click(screen.getByRole('button', { name: 'Resend link' }));
+
+    await waitFor(() => expect(auth.sendMagicLink).toHaveBeenCalledTimes(2));
+    expect(
+      (auth.sendMagicLink.mock.calls[1][0] as { callbackURL: string }).callbackURL,
+    ).toBe(buildAccountCallbackUrl(window.location.origin, { forgot: true }));
   });
 
   test('blocks a link request for an email that does not look right', async () => {
@@ -291,6 +347,7 @@ describe('SignInDialog', () => {
     renderDialog();
 
     await user.type(screen.getByLabelText('Email'), 'not-an-email');
+    await primeCaptcha(user);
     await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
 
     expect(auth.sendMagicLink).not.toHaveBeenCalled();
@@ -317,6 +374,7 @@ describe('SignInDialog', () => {
     renderDialog();
 
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+    await primeCaptcha(user);
     await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
     await screen.findByRole('heading', { name: 'Check your email' });
 
@@ -339,6 +397,7 @@ describe('SignInDialog', () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Email')).toHaveValue('alex@example.com');
 
+    await primeCaptcha(user);
     await user.click(screen.getByRole('button', { name: 'Email me a new link' }));
     await waitFor(() => expect(auth.sendMagicLink).toHaveBeenCalledTimes(1));
     expect(
@@ -355,6 +414,168 @@ describe('SignInDialog', () => {
 
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  test('keeps Sign in and Email me a sign-in link inactive until Turnstile hands over a token', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Email me a sign-in link' })).toBeDisabled();
+
+    await primeCaptcha(user);
+
+    expect(screen.getByRole('button', { name: 'Sign in' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Email me a sign-in link' })).not.toBeDisabled();
+  });
+
+  test('shows the captcha message on sign-in', async () => {
+    auth.signIn.mockRejectedValue(new AuthError('captcha'));
+    renderDialog();
+
+    await signInAs('alex@example.com', 'longenough');
+
+    expect(await screen.findByText(CAPTCHA_FAILED_MESSAGE)).toBeInTheDocument();
+  });
+
+  test('shows the captcha message when creating an account', async () => {
+    auth.signUp.mockRejectedValue(new AuthError('captcha'));
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.click(screen.getByRole('button', { name: 'Create an account' }));
+    await primeCaptcha(user);
+    await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+    await user.type(screen.getByLabelText('Password'), 'longenough');
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByText(CAPTCHA_FAILED_MESSAGE)).toBeInTheDocument();
+  });
+
+  test('shows the captcha message when asking for a magic link', async () => {
+    auth.sendMagicLink.mockRejectedValue(new AuthError('captcha'));
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+    await primeCaptcha(user);
+    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
+
+    expect(await screen.findByText(CAPTCHA_FAILED_MESSAGE)).toBeInTheDocument();
+  });
+
+  test('the link-sent screen renders its own widget and Resend waits for a token', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    auth.sendMagicLink.mockResolvedValue(undefined);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    renderDialog();
+
+    await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+    await primeCaptcha(user);
+    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
+    await screen.findByText('We sent a sign-in link to alex@example.com. It works for 5 minutes.');
+
+    // The first send used the token; the screen must ask for a new one and gate Resend on it.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    const resend = screen.getByRole('button', { name: 'Resend link' });
+    expect(resend).toBeDisabled();
+
+    await primeCaptcha(user);
+    expect(screen.getByRole('button', { name: 'Resend link' })).not.toBeDisabled();
+  });
+
+  test('a failed verification link opens the verification-expired state with a resend', async () => {
+    auth.resendVerification.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderDialog({ initialState: 'verification-expired', initialEmail: 'alex@example.com' });
+
+    expect(
+      screen.getByRole('heading', { name: 'This verification link has expired' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Verification links only work for a short time, and once. We can send you a new one.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Email')).toHaveValue('alex@example.com');
+
+    await user.click(screen.getByRole('button', { name: 'Resend email' }));
+
+    await waitFor(() =>
+      expect(auth.resendVerification).toHaveBeenCalledWith({
+        email: 'alex@example.com',
+        callbackURL: window.location.origin,
+      }),
+    );
+    expect(await screen.findByText('Email sent')).toBeInTheDocument();
+  });
+
+  test('clearing the throttle on an edit lets the person try again', async () => {
+    auth.signIn.mockRejectedValue(new AuthError('too_many_attempts'));
+    const user = userEvent.setup();
+    renderDialog();
+
+    await signInAs('alex@example.com', 'longenough');
+    expect(await screen.findByText(THROTTLED_NOTICE)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Email'), 'a');
+    expect(screen.queryByText(THROTTLED_NOTICE)).not.toBeInTheDocument();
+
+    await primeCaptcha(user);
+    expect(screen.getByRole('button', { name: 'Sign in' })).not.toBeDisabled();
+  });
+
+  test('a Retry-After throttle re-enables Sign in when it expires', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    auth.signIn.mockRejectedValue(
+      new AuthError('too_many_attempts', 429, { retryAfter: 5 }),
+    );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    renderDialog();
+
+    await signInAs('alex@example.com', 'longenough');
+    expect(await screen.findByText(THROTTLED_NOTICE)).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+
+    expect(screen.queryByText(THROTTLED_NOTICE)).not.toBeInTheDocument();
+    await primeCaptcha(user);
+    expect(screen.getByRole('button', { name: 'Sign in' })).not.toBeDisabled();
+  });
+
+  test('the verify-email gate fetches the email and shows Resend once it has one', async () => {
+    const account: AuthAccount = {
+      email: 'alex@example.com',
+      name: 'Alex',
+      emailVerified: false,
+      hasPassword: true,
+      recentSignIn: false,
+    };
+    auth.getAccount.mockResolvedValue(account);
+    renderDialog({ mode: 'verify-email' });
+
+    expect(
+      await screen.findByText(
+        'We sent a link to alex@example.com when you created your account.',
+      ),
+    ).toBeInTheDocument();
+    expect(auth.getAccount).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: /Resend email/ })).toBeInTheDocument();
+  });
+
+  test('the verify-email gate hides Resend while there is no address', async () => {
+    auth.getAccount.mockRejectedValue(new AuthError('offline'));
+    renderDialog({ mode: 'verify-email' });
+
+    expect(
+      await screen.findByText('Check your email for the verification link we sent.'),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(auth.getAccount).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('button', { name: /Resend email/ })).not.toBeInTheDocument();
   });
 });
 

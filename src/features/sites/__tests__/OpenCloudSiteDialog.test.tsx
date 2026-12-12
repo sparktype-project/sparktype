@@ -5,6 +5,14 @@ import { ServiceError } from '@/core/services/sync/serviceClient';
 import { LocalSiteExistsError } from '@/core/services/sync/syncEngine';
 import { OpenCloudSiteDialog } from '../OpenCloudSiteDialog';
 
+vi.mock('@/features/sync/TurnstileWidget', () => ({
+  TurnstileWidget: ({ onToken }: { onToken: (token: string | null) => void }) => (
+    <button type="button" onClick={() => onToken('captcha-token')}>
+      Turnstile test token
+    </button>
+  ),
+}));
+
 const { openRemoteMock } = vi.hoisted(() => ({ openRemoteMock: vi.fn() }));
 
 vi.mock('@/features/sync/engineInstance', () => ({
@@ -33,6 +41,7 @@ function holdDownload(): Deferred {
         resolve = res;
         reject = rej;
       });
+
     },
   );
 
@@ -191,6 +200,7 @@ describe('OpenCloudSiteDialog', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+    await user.click(screen.getByRole('button', { name: 'Turnstile test token' }));
     await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
 
     expect(await screen.findByText('Check your email')).toBeInTheDocument();

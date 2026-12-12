@@ -42,6 +42,8 @@ describe('TurnstileWidget', () => {
     resetTurnstileLoaderForTests();
     clearScripts();
     delete window.turnstile;
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   test('loads the Cloudflare script once for every widget on the page', () => {
@@ -87,6 +89,51 @@ describe('TurnstileWidget', () => {
 
     expect(await screen.findByText(TURNSTILE_LOAD_FAILED_MESSAGE)).toBeInTheDocument();
     expect(onToken).toHaveBeenCalledWith(null);
+  });
+
+  test('a failed load removes the script so a later mount retries and succeeds', async () => {
+    const onToken = vi.fn();
+    const first = render(<TurnstileWidget onToken={onToken} />);
+
+    act(() => {
+      turnstileScript().dispatchEvent(new Event('error'));
+    });
+
+    expect(await screen.findByText(TURNSTILE_LOAD_FAILED_MESSAGE)).toBeInTheDocument();
+    expect(
+      document.querySelector('script[src^="https://challenges.cloudflare.com/turnstile"]'),
+    ).toBeNull();
+
+    first.unmount();
+
+    // A later mount starts from a clean script, and the token arrives when it loads.
+    const api = fakeTurnstile();
+    const onRetryToken = vi.fn();
+    render(<TurnstileWidget onToken={onRetryToken} />);
+    const retryScript = turnstileScript();
+    window.turnstile = api as unknown as TurnstileApi;
+    act(() => {
+      retryScript.dispatchEvent(new Event('load'));
+    });
+
+    await waitFor(() => expect(api.render).toHaveBeenCalledTimes(1));
+    expect(onRetryToken).not.toHaveBeenCalledWith(expect.any(String));
+  });
+
+  test('a production build with no site key shows the failed state and logs once', async () => {
+    vi.stubEnv('DEV', false);
+    vi.stubEnv('MODE', 'production');
+    vi.stubEnv('VITE_TURNSTILE_SITE_KEY', '');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const onToken = vi.fn();
+    render(<TurnstileWidget onToken={onToken} />);
+
+    expect(await screen.findByText(TURNSTILE_LOAD_FAILED_MESSAGE)).toBeInTheDocument();
+    expect(onToken).toHaveBeenCalledWith(null);
+
+    render(<TurnstileWidget onToken={vi.fn()} />);
+    expect(errorSpy).toHaveBeenCalledTimes(1);
   });
 
   test('a new reset key discards the used token', async () => {

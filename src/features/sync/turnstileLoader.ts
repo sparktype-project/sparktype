@@ -9,11 +9,14 @@
 export const TURNSTILE_SCRIPT_URL =
   'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 
-/** Cloudflare's always-pass test key, used when no site key is configured. */
+/** Cloudflare's always-pass test key, used only in development and tests. */
 export const TURNSTILE_TEST_SITE_KEY = '1x00000000000000000000AA';
 
 export const TURNSTILE_LOAD_FAILED_MESSAGE =
   "We couldn't check you're human. Reload and try again";
+
+const MISSING_SITE_KEY_MESSAGE =
+  'Turnstile site key is missing: set VITE_TURNSTILE_SITE_KEY for this build.';
 
 export interface TurnstileApi {
   render(
@@ -38,16 +41,36 @@ declare global {
 }
 
 let scriptPromise: Promise<TurnstileApi> | null = null;
+let missingSiteKeyLogged = false;
 
-/** The configured site key, falling back to Cloudflare's always-pass test key. */
-export function getTurnstileSiteKey(): string {
-  const configured = import.meta.env.VITE_TURNSTILE_SITE_KEY;
-  return typeof configured === 'string' && configured.trim()
-    ? configured.trim()
-    : TURNSTILE_TEST_SITE_KEY;
+/** Whether the always-pass test key may stand in for a configured one. */
+function mayUseTestKey(): boolean {
+  return import.meta.env.DEV || import.meta.env.MODE === 'test';
 }
 
-/** Load the Turnstile script once; later callers share the same promise. */
+/**
+ * The configured site key. In development and tests a missing key falls back to Cloudflare's
+ * always-pass test key; a production build with no key returns null so the widget can show its
+ * failed state instead of silently accepting every request.
+ */
+export function getTurnstileSiteKey(): string | null {
+  const configured = import.meta.env.VITE_TURNSTILE_SITE_KEY;
+  if (typeof configured === 'string' && configured.trim()) return configured.trim();
+
+  if (mayUseTestKey()) return TURNSTILE_TEST_SITE_KEY;
+
+  if (!missingSiteKeyLogged) {
+    missingSiteKeyLogged = true;
+    console.error(MISSING_SITE_KEY_MESSAGE);
+  }
+  return null;
+}
+
+/**
+ * Load the Turnstile script once; later callers share the same promise. A failed load removes
+ * its `<script>` and forgets the promise, so the next mount starts a clean retry instead of
+ * attaching listeners to an element that will never fire again.
+ */
 export function loadTurnstile(): Promise<TurnstileApi> {
   if (typeof window === 'undefined') {
     return Promise.reject(new Error('Turnstile needs a browser'));
@@ -61,11 +84,25 @@ export function loadTurnstile(): Promise<TurnstileApi> {
     );
     const script = existing ?? document.createElement('script');
 
-    const onLoad = () => {
-      if (window.turnstile) resolve(window.turnstile);
-      else reject(new Error('Turnstile did not start'));
+    const cleanupListeners = () => {
+      script.removeEventListener('load', onLoad);
+      script.removeEventListener('error', onError);
     };
-    const onError = () => reject(new Error('Turnstile could not load'));
+    const fail = (error: Error) => {
+      cleanupListeners();
+      script.remove();
+      reject(error);
+    };
+
+    const onLoad = () => {
+      if (window.turnstile) {
+        cleanupListeners();
+        resolve(window.turnstile);
+        return;
+      }
+      fail(new Error('Turnstile did not start'));
+    };
+    const onError = () => fail(new Error('Turnstile could not load'));
 
     script.addEventListener('load', onLoad, { once: true });
     script.addEventListener('error', onError, { once: true });
@@ -88,4 +125,5 @@ export function loadTurnstile(): Promise<TurnstileApi> {
 /** Test only: forget the cached script promise so a fresh load can be observed. */
 export function resetTurnstileLoaderForTests(): void {
   scriptPromise = null;
+  missingSiteKeyLogged = false;
 }

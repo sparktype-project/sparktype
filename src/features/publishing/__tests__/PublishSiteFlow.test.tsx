@@ -10,6 +10,7 @@ import type { SiteOnlineState } from '@/features/sites/useSiteOnlineState';
 import {
   SITE_NOT_READY,
   SITE_ONLINE_FAILED,
+  SITE_ONLINE_VERIFY_REQUIRED,
   SITE_SUSPENDED,
 } from '../messages';
 
@@ -515,6 +516,9 @@ describe('PublishSiteFlow success and failures', () => {
       await screen.findByRole('heading', { name: 'Verify your email to continue' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Not now' })).toBeInTheDocument();
+    // Nothing went online, and the review says so plainly.
+    expect(await screen.findByText(SITE_ONLINE_VERIFY_REQUIRED)).toBeInTheDocument();
     expect(screen.queryByText(SITE_ONLINE_FAILED)).not.toBeInTheDocument();
+    expect(h.toastSuccess).not.toHaveBeenCalled();
   });
 });

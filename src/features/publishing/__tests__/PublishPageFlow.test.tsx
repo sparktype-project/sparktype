@@ -8,6 +8,8 @@ import { ServiceError } from '@/core/services/sync/serviceClient';
 import { formatScheduledAt } from '@/core/services/scheduleFormat';
 import type { PrePublishFinding } from '@/core/services/publishing/checks/prePublishChecks';
 import type { SiteOnlineState } from '@/features/sites/useSiteOnlineState';
+import { VerifyEmailDialogHost } from '@/features/sync/VerifyEmailDialogHost';
+import { useVerifyEmailDialogStore } from '@/features/sync/verifyEmailDialogStore';
 
 const h = vi.hoisted(() => ({
   site: null as unknown as LocalSiteData,
@@ -150,6 +152,7 @@ function renderFlow(entry = '/sites/s1/publish/page/about-us') {
         <Route path="/sites/:siteId/collections/:collectionId" element={<div>Collection list</div>} />
         <Route path="/sites/:siteId/edit/content/*" element={<div>Editor</div>} />
       </Routes>
+      <VerifyEmailDialogHost />
     </MemoryRouter>,
   );
 }
@@ -160,6 +163,7 @@ async function openReview(user: ReturnType<typeof userEvent.setup>) {
 }
 
 beforeEach(() => {
+  useVerifyEmailDialogStore.setState({ open: false, email: undefined });
   h.site = makeSite();
   h.findings = [];
   h.online = LOCAL;
@@ -541,7 +545,7 @@ describe('PublishPageFlow toasts', () => {
     );
   });
 
-  test('email_not_verified asks to verify and does not claim the page is published', async () => {
+  test('email_not_verified finishes the publish, says the site stayed offline and opens verify', async () => {
     h.online = CLOUD_OFFLINE;
     h.remoteSiteId = h.client.addSite('Test').id;
     h.client.failures.setSiteOnline = () => {
@@ -552,11 +556,19 @@ describe('PublishPageFlow toasts', () => {
     await openReview(user);
     await user.click(screen.getByRole('button', { name: 'Publish page' }));
 
+    // The page was already saved as published: finish the normal completion.
+    expect(await screen.findByText('Pages list')).toBeInTheDocument();
+    expect(h.toastSuccess).toHaveBeenLastCalledWith(
+      "About us is published. We couldn't take your site online.",
+      expect.objectContaining({
+        action: expect.objectContaining({ label: 'Take site online' }),
+      }),
+    );
+
+    // And ask the person to verify as well.
     expect(
       await screen.findByRole('heading', { name: 'Verify your email to continue' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Not now' })).toBeInTheDocument();
-    expect(screen.queryByText('Pages list')).not.toBeInTheDocument();
-    expect(h.toastSuccess).not.toHaveBeenCalled();
   });
 });

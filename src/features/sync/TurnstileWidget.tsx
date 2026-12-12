@@ -20,23 +20,52 @@ export interface TurnstileWidgetProps {
   onToken: (token: string | null) => void;
   /** Increment to discard the used token and render a fresh challenge. */
   resetKey?: number;
+  /** Called once when the widget cannot check the person, so its parent can stop waiting. */
+  onFailure?: () => void;
+  /** Called once the challenge is rendered and a token can be expected. */
+  onReady?: () => void;
   className?: string;
 }
 
-export function TurnstileWidget({ onToken, resetKey = 0, className }: TurnstileWidgetProps) {
+export function TurnstileWidget({
+  onToken,
+  resetKey = 0,
+  onFailure,
+  onReady,
+  className,
+}: TurnstileWidgetProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | number | null>(null);
   const onTokenRef = useRef(onToken);
+  const onFailureRef = useRef(onFailure);
+  const onReadyRef = useRef(onReady);
   const lastResetRef = useRef(resetKey);
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
     onTokenRef.current = onToken;
-  }, [onToken]);
+    onFailureRef.current = onFailure;
+    onReadyRef.current = onReady;
+  }, [onToken, onFailure, onReady]);
 
   useEffect(() => {
     let cancelled = false;
+
+    const fail = () => {
+      if (cancelled) return;
+      onTokenRef.current(null);
+      setFailed(true);
+      onFailureRef.current?.();
+    };
+
+    const siteKey = getTurnstileSiteKey();
+    if (!siteKey) {
+      fail();
+      return () => {
+        cancelled = true;
+      };
+    }
 
     loadTurnstile()
       .then((turnstile) => {
@@ -44,7 +73,7 @@ export function TurnstileWidget({ onToken, resetKey = 0, className }: TurnstileW
 
         widgetIdRef.current =
           turnstile.render(containerRef.current, {
-            sitekey: getTurnstileSiteKey(),
+            sitekey: siteKey,
             theme: 'auto',
             appearance: 'always',
             callback: (token) => onTokenRef.current(token),
@@ -52,12 +81,9 @@ export function TurnstileWidget({ onToken, resetKey = 0, className }: TurnstileW
             'error-callback': () => onTokenRef.current(null),
           }) ?? null;
         setReady(true);
+        onReadyRef.current?.();
       })
-      .catch(() => {
-        if (cancelled) return;
-        onTokenRef.current(null);
-        setFailed(true);
-      });
+      .catch(fail);
 
     return () => {
       cancelled = true;

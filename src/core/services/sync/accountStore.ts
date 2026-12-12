@@ -43,8 +43,12 @@ export interface AccountStore extends AccountData {
   /**
    * Ask `me()`, then load billing and cloud sites. One request is in flight at a time. Never
    * throws: an unreachable service becomes `unreachable` (or keeps the signed-in state).
+   *
+   * `force` is for the moment a session cookie has just been set (a password sign-in): an
+   * in-flight refresh that started before the cookie would answer signed-out, so wait for it
+   * and then ask again.
    */
-  refresh(): Promise<void>;
+  refresh(options?: { force?: boolean }): Promise<void>;
   /** Reload only the cloud site list, e.g. after creating or deleting a site. */
   refreshRemoteSites(): Promise<void>;
   /** Sign out on the service and locally. Local site data is untouched. */
@@ -197,21 +201,31 @@ async function refreshFromService(
 export const useAccountStore = create<AccountStore>()((set, get) => ({
   ...initialAccountState,
 
-  refresh() {
-    if (refreshInFlight) return refreshInFlight;
+  refresh(options = {}) {
+    const startRefresh = (): Promise<void> => {
+      const epoch = accountEpoch;
+      const isCurrent = () => epoch === accountEpoch;
+      const run: Promise<void> = refreshFromService(getAccountClient(), set, get, isCurrent)
+        .then(() => {
+          if (isCurrent() && get().status === 'signed-in') notifySignedIn();
+        })
+        .finally(() => {
+          if (refreshInFlight === run) refreshInFlight = null;
+        });
 
-    const epoch = accountEpoch;
-    const isCurrent = () => epoch === accountEpoch;
-    const run: Promise<void> = refreshFromService(getAccountClient(), set, get, isCurrent)
-      .then(() => {
-        if (isCurrent() && get().status === 'signed-in') notifySignedIn();
-      })
-      .finally(() => {
-        if (refreshInFlight === run) refreshInFlight = null;
-      });
+      refreshInFlight = run;
+      return run;
+    };
 
-    refreshInFlight = run;
-    return run;
+    if (!refreshInFlight) return startRefresh();
+    if (!options.force) return refreshInFlight;
+
+    // The in-flight request may have started before the new session cookie existed, so wait
+    // for its answer and then ask again. A refresh someone else started meanwhile is fresh.
+    const inFlight = refreshInFlight;
+    const afterInFlight = (): Promise<void> =>
+      refreshInFlight && refreshInFlight !== inFlight ? refreshInFlight : startRefresh();
+    return inFlight.then(afterInFlight, afterInFlight);
   },
 
   async refreshRemoteSites() {

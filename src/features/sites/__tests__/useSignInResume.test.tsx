@@ -21,6 +21,7 @@ function callbacks() {
     onCreateCloud: vi.fn(),
     onMoveToCloud: vi.fn(),
     onExpired: vi.fn(),
+    onVerificationExpired: vi.fn(),
   };
 }
 
@@ -140,14 +141,25 @@ describe('useSignInResume', () => {
     expect(localStorage.getItem(LAST_SIGN_IN_EMAIL_KEY)).toBe('alex@example.com');
   });
 
-  test('better-auth error markers are treated as an expired link', () => {
+  test("better-auth's token error without the magic-link marker is a verification link", () => {
     setUrl('/?error=INVALID_TOKEN#/');
 
     const handlers = callbacks();
     renderHook(() => useSignInResume({ signedIn: false, ...handlers }));
 
-    expect(handlers.onExpired).toHaveBeenCalledWith(null);
+    expect(handlers.onVerificationExpired).toHaveBeenCalledWith(null);
+    expect(handlers.onExpired).not.toHaveBeenCalled();
     expect(window.location.search).not.toContain('INVALID_TOKEN');
+  });
+
+  test('a lowercase token_expired error on the verify callback opens the verification state', () => {
+    setUrl('/?error=token_expired#/');
+
+    const handlers = callbacks();
+    renderHook(() => useSignInResume({ signedIn: false, ...handlers }));
+
+    expect(handlers.onVerificationExpired).toHaveBeenCalledWith(null);
+    expect(window.location.search).not.toContain('token_expired');
   });
 
   test('a move-to-cloud intent waits for the confirmed session and consumes the intent', () => {

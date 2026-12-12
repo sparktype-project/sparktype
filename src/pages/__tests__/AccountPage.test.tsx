@@ -2,7 +2,13 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { AuthError, setAuthClient, type AuthAccount } from '@/core/services/sync/authClient';
+import {
+  AuthError,
+  CAPTCHA_FAILED_MESSAGE,
+  setAuthClient,
+  type AuthAccount,
+} from '@/core/services/sync/authClient';
+import { buildAccountCallbackUrl } from '@/features/sync/signInReturn';
 import AccountPage from '../AccountPage';
 
 const { toastSuccess } = vi.hoisted(() => ({ toastSuccess: vi.fn() }));
@@ -36,6 +42,7 @@ const BASE_ACCOUNT: AuthAccount = {
   name: 'Alex',
   emailVerified: true,
   hasPassword: true,
+  recentSignIn: true,
 };
 
 function renderPage() {
@@ -65,6 +72,7 @@ describe('AccountPage', () => {
 
   afterEach(() => {
     setAuthClient(null);
+    window.history.replaceState({}, '', '/');
   });
 
   test('shows the name, the verified email, the password action and this device', async () => {
@@ -109,7 +117,7 @@ describe('AccountPage', () => {
     await waitFor(() =>
       expect(auth.resendVerification).toHaveBeenCalledWith({
         email: 'alex@example.com',
-        callbackURL: window.location.href,
+        callbackURL: window.location.origin,
       }),
     );
     expect(await screen.findByText('Verification email sent')).toBeInTheDocument();
@@ -171,6 +179,19 @@ describe('AccountPage', () => {
     expect(auth.changePassword).not.toHaveBeenCalled();
   });
 
+  test('shows the captcha message when the password save is rejected by Turnstile', async () => {
+    auth.changePassword.mockRejectedValue(new AuthError('captcha'));
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('button', { name: 'Change password' }));
+    await user.type(screen.getByLabelText('Current password'), 'old-password');
+    await user.type(screen.getByLabelText('New password'), 'new-password');
+    await user.click(screen.getByRole('button', { name: 'Save password' }));
+
+    expect(await screen.findByText(CAPTCHA_FAILED_MESSAGE)).toBeInTheDocument();
+  });
+
   test('an old session shows the reauth notice and offers an emailed link', async () => {
     auth.changePassword.mockRejectedValue(new AuthError('reauth_required'));
     auth.sendMagicLink.mockResolvedValue(undefined);
@@ -193,12 +214,91 @@ describe('AccountPage', () => {
       expect(auth.sendMagicLink).toHaveBeenCalledWith(
         expect.objectContaining({
           email: 'alex@example.com',
-          callbackURL: window.location.href,
+          callbackURL: buildAccountCallbackUrl(window.location.origin),
           captchaToken: 'captcha-token',
         }),
       ),
     );
     expect(await screen.findByText(/We sent a sign-in link/)).toBeInTheDocument();
+  });
+
+  test('Forgot your current password? sets a new one without the current password when recent', async () => {
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('button', { name: 'Forgot your current password?' }));
+
+    expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('New password'), 'new-password-long');
+    await user.click(screen.getByRole('button', { name: 'Save password' }));
+
+    await waitFor(() =>
+      expect(auth.addPassword).toHaveBeenCalledWith({ newPassword: 'new-password-long' }),
+    );
+    expect(auth.changePassword).not.toHaveBeenCalled();
+    expect(toastSuccess).toHaveBeenCalledWith('Password changed');
+  });
+
+  test('an old session offers the reauth notice instead of the new-password form', async () => {
+    auth.getAccount.mockResolvedValue({ ...BASE_ACCOUNT, recentSignIn: false });
+    auth.sendMagicLink.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('button', { name: 'Forgot your current password?' }));
+
+    expect(await screen.findByText('Sign in again to change your password')).toBeInTheDocument();
+    expect(screen.queryByLabelText('New password')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
+    await waitFor(() =>
+      expect(auth.sendMagicLink).toHaveBeenCalledWith(
+        expect.objectContaining({
+          callbackURL: buildAccountCallbackUrl(window.location.origin),
+        }),
+      ),
+    );
+  });
+
+  test('a forgot-password marker reveals the new-password form once and is removed', async () => {
+    window.history.replaceState({}, '', '/#/account?forgot=1');
+    await loaded();
+
+    expect(await screen.findByLabelText('New password')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument();
+    expect(window.location.hash).not.toContain('forgot=1');
+  });
+
+  test('a password save keeps an unsaved name edit', async () => {
+    const user = userEvent.setup();
+    await loaded();
+
+    const nameInput = screen.getByRole('textbox', { name: 'Name' });
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Alexandra');
+
+    await user.click(screen.getByRole('button', { name: 'Change password' }));
+    await user.type(screen.getByLabelText('Current password'), 'old-password');
+    await user.type(screen.getByLabelText('New password'), 'new-password');
+    await user.click(screen.getByRole('button', { name: 'Save password' }));
+
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Password changed'));
+    expect(nameInput).toHaveValue('Alexandra');
+  });
+
+  test('a failed password save reloads the account so the section matches the server', async () => {
+    auth.changePassword.mockRejectedValue(new AuthError('server'));
+    const user = userEvent.setup();
+    await loaded();
+
+    expect(auth.getAccount).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'Change password' }));
+    await user.type(screen.getByLabelText('Current password'), 'old-password');
+    await user.type(screen.getByLabelText('New password'), 'new-password');
+    await user.click(screen.getByRole('button', { name: 'Save password' }));
+
+    await waitFor(() => expect(auth.getAccount).toHaveBeenCalledTimes(2));
   });
 
   test('signs out the other devices and says so', async () => {
