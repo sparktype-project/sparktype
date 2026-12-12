@@ -119,7 +119,7 @@ export default function HomePageDashboard() {
   const [createInitial, setCreateInitial] = useState<CreateSiteDialogInitial | undefined>();
   const [isSignInOpen, setIsSignInOpen] = useState(false);
   const [signInInitialState, setSignInInitialState] = useState<
-    'expired' | 'verification-expired' | undefined
+    'expired' | 'expired-forgot' | 'verification-expired' | undefined
   >();
   const [signInEmail, setSignInEmail] = useState<string | undefined>();
   const [activeImportModal, setActiveImportModal] = useState<ImportModalMode | null>(null);
@@ -181,9 +181,9 @@ export default function HomePageDashboard() {
   }, []);
 
   const handleResumeExpired = useCallback(
-    (email: string | null) => {
+    (email: string | null, options: { forgotPassword: boolean }) => {
       setSignInEmail(email ?? undefined);
-      setSignInInitialState('expired');
+      setSignInInitialState(options.forgotPassword ? 'expired-forgot' : 'expired');
       setIsSignInOpen(true);
     },
     [],

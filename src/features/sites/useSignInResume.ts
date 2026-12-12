@@ -12,7 +12,11 @@
 import { useEffect, useRef } from 'react';
 import type { CreateSiteDialogInitial } from './CreateSiteDialog';
 import { parseCheckoutReturn, CHECKOUT_RETURN_PARAM } from './checkoutReturn';
-import { parseSignInReturn, SIGN_IN_EXPIRED_PARAM } from '@/features/sync/signInReturn';
+import {
+  FORGOT_PASSWORD_PARAM,
+  parseSignInReturn,
+  SIGN_IN_EXPIRED_PARAM,
+} from '@/features/sync/signInReturn';
 import { peekPendingIntent, takeIntent } from '@/features/sync/signInIntent';
 import { useAccountStore } from '@/core/services/sync/accountStore';
 
@@ -74,7 +78,7 @@ export interface UseSignInResumeOptions {
   signedIn: boolean;
   onCreateCloud(initial: CreateSiteDialogInitial): void;
   onMoveToCloud(request: MoveResumeRequest): void;
-  onExpired(email: string | null): void;
+  onExpired(email: string | null, options: { forgotPassword: boolean }): void;
   onVerificationExpired(email: string | null): void;
 }
 
@@ -130,8 +134,13 @@ export function useSignInResume({
       handled.current = true;
       const email = readLastSignInEmail();
       if (linkReturn.verificationExpired) onVerificationExpired(email);
-      else onExpired(email);
-      removeUrlMarkers([SIGN_IN_EXPIRED_PARAM, 'error', 'error_description']);
+      else onExpired(email, { forgotPassword: linkReturn.forgotPassword });
+      removeUrlMarkers([
+        SIGN_IN_EXPIRED_PARAM,
+        FORGOT_PASSWORD_PARAM,
+        'error',
+        'error_description',
+      ]);
       return;
     }
 

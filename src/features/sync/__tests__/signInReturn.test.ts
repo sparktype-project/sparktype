@@ -9,9 +9,10 @@ import {
   SIGN_IN_EXPIRED_VALUE,
 } from '../signInReturn';
 
-const magicLink = { expired: true, verificationExpired: false };
-const verificationLink = { expired: true, verificationExpired: true };
-const none = { expired: false, verificationExpired: false };
+const magicLink = { expired: true, verificationExpired: false, forgotPassword: false };
+const forgotLink = { expired: true, verificationExpired: false, forgotPassword: true };
+const verificationLink = { expired: true, verificationExpired: true, forgotPassword: false };
+const none = { expired: false, verificationExpired: false, forgotPassword: false };
 
 describe('parseSignInReturn', () => {
   test('finds the magic-link marker in the search string', () => {
@@ -30,6 +31,15 @@ describe('parseSignInReturn', () => {
     expect(
       parseSignInReturn({ search: '', hash: '#/sites?tab=cloud&sparktype_signin=expired' }),
     ).toEqual(magicLink);
+  });
+
+  test('keeps the forgot-password flag carried by the expired marker', () => {
+    expect(
+      parseSignInReturn({
+        search: '',
+        hash: '#/?sparktype_signin=expired&forgot=1',
+      }),
+    ).toEqual(forgotLink);
   });
 
   test('finds the marker when better-auth also put its error in the search', () => {
@@ -85,12 +95,21 @@ describe('buildSignInErrorCallbackUrl', () => {
     expect(parseSignInReturn({ search: errorUrl.search, hash: errorUrl.hash })).toEqual(magicLink);
   });
 
-  test('a failed forgot-password link still lands on the home marker', () => {
+  test('a failed forgot-password link keeps the forgot marker', () => {
     const errorUrl = new URL(
       buildSignInErrorCallbackUrl(buildAccountCallbackUrl('https://editor.example', { forgot: true })),
     );
 
-    expect(errorUrl.hash).toBe(`#/?${SIGN_IN_EXPIRED_PARAM}=${SIGN_IN_EXPIRED_VALUE}`);
+    expect(errorUrl.hash).toBe(
+      `#/?${SIGN_IN_EXPIRED_PARAM}=${SIGN_IN_EXPIRED_VALUE}&forgot=1`,
+    );
+    expect(parseSignInReturn({ search: '', hash: errorUrl.hash })).toEqual(forgotLink);
+  });
+
+  test('an ordinary failed link does not gain the forgot marker', () => {
+    const errorUrl = new URL(buildSignInErrorCallbackUrl('https://editor.example'));
+
+    expect(errorUrl.hash).not.toContain('forgot');
   });
 });
 

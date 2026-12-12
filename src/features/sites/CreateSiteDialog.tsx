@@ -198,11 +198,15 @@ export function CreateSiteDialog({
     setIsSignInOpen(next);
   }, []);
 
-  const handleSignInSent = useCallback((email: string) => {
-    signInSentRef.current = true;
-    rememberLastSignInEmail(email);
-    markIntentAwaiting('magic-link');
-  }, []);
+  const handleSignInSent = useCallback(
+    (email: string, context?: { forgotPassword?: boolean }) => {
+      signInSentRef.current = true;
+      rememberLastSignInEmail(email);
+      // A forgotten-password link goes to the account page, not back into this flow.
+      if (!context?.forgotPassword) markIntentAwaiting('magic-link');
+    },
+    [],
+  );
 
   const handleBack = () => {
     if (creating || phase === 'confirming') return;

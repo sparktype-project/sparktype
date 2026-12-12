@@ -14,7 +14,8 @@ export interface UseAccountResult {
   account: AuthAccount | null;
   status: AccountLoadStatus;
   error: string | null;
-  reload: () => Promise<void>;
+  /** Reload the account. `silent` keeps the current status so focus and layout do not move. */
+  reload: (options?: { silent?: boolean }) => Promise<void>;
   /** Replace the cached account after a successful save, without another request. */
   setAccount: (account: AuthAccount) => void;
 }
@@ -24,6 +25,8 @@ export function useAccount(): UseAccountResult {
   const [status, setStatus] = useState<AccountLoadStatus>('loading');
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
+  /** Only the newest request may write; a slow earlier answer is dropped. */
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -32,22 +35,31 @@ export function useAccount(): UseAccountResult {
     };
   }, []);
 
-  const reload = useCallback(async () => {
-    setStatus('loading');
-    setError(null);
+  const reload = useCallback(async (options: { silent?: boolean } = {}) => {
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
+
+    if (!options.silent) {
+      setStatus('loading');
+      setError(null);
+    }
 
     try {
       const next = await getAuthClient().getAccount();
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || requestId !== requestIdRef.current) return;
       setAccountState(next);
       setStatus('ready');
+      setError(null);
     } catch (failure) {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || requestId !== requestIdRef.current) return;
 
       if (failure instanceof AuthError && failure.kind === 'unauthorized') {
         setStatus('unauthorized');
         return;
       }
+
+      // A silent refresh exists to confirm a save; it never blanks a page that already has data.
+      if (options.silent) return;
 
       setStatus('error');
       setError(
@@ -68,6 +80,8 @@ export function useAccount(): UseAccountResult {
     error,
     reload,
     setAccount: (next) => {
+      // A save is newer than any request already in flight.
+      requestIdRef.current += 1;
       setAccountState(next);
       setStatus('ready');
     },

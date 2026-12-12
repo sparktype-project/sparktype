@@ -59,6 +59,14 @@ export function TurnstileWidget({
       onFailureRef.current?.();
     };
 
+    /** A challenge that expired, errored or timed out leaves the service as the final judge. */
+    const failChallenge = () => {
+      if (cancelled) return;
+      onTokenRef.current(null);
+      setFailed(true);
+      onFailureRef.current?.();
+    };
+
     const siteKey = getTurnstileSiteKey();
     if (!siteKey) {
       fail();
@@ -71,17 +79,30 @@ export function TurnstileWidget({
       .then((turnstile) => {
         if (cancelled || !containerRef.current) return;
 
-        widgetIdRef.current =
-          turnstile.render(containerRef.current, {
+        try {
+          const widgetId = turnstile.render(containerRef.current, {
             sitekey: siteKey,
             theme: 'auto',
             appearance: 'always',
             callback: (token) => onTokenRef.current(token),
-            'expired-callback': () => onTokenRef.current(null),
-            'error-callback': () => onTokenRef.current(null),
-          }) ?? null;
-        setReady(true);
-        onReadyRef.current?.();
+            'expired-callback': failChallenge,
+            'error-callback': failChallenge,
+            'timeout-callback': failChallenge,
+          });
+
+          // A render that returns nothing has not produced a widget; waiting for a token
+          // would disable the form forever.
+          if (widgetId === undefined || widgetId === null) {
+            fail();
+            return;
+          }
+
+          widgetIdRef.current = widgetId;
+          setReady(true);
+          onReadyRef.current?.();
+        } catch {
+          fail();
+        }
       })
       .catch(fail);
 

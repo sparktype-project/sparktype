@@ -17,8 +17,8 @@ export const SIGN_IN_EXPIRED_VALUE = 'expired';
 
 /** Marker inside the `/account` hash route that reveals the new-password-only form. */
 export const FORGOT_PASSWORD_PARAM = 'forgot';
-export const FORGOT_PASSWORD_VALUE = '1';
-export const ACCOUNT_HASH_PATH = '/account';
+const FORGOT_PASSWORD_VALUE = '1';
+const ACCOUNT_HASH_PATH = '/account';
 
 /** `https://origin/#/account`, optionally with the forgot-password marker. */
 export function buildAccountCallbackUrl(origin: string, options: { forgot?: boolean } = {}): string {
@@ -32,7 +32,6 @@ export function buildAccountCallbackUrl(origin: string, options: { forgot?: bool
 }
 
 /** better-auth's error codes for a token that is invalid, used or expired. */
-export const MAGIC_LINK_INVALID_TOKEN_ERROR = 'INVALID_TOKEN';
 const LINK_TOKEN_ERRORS = new Set([
   'INVALID_TOKEN',
   'TOKEN_EXPIRED',
@@ -46,15 +45,21 @@ export interface SignInReturn {
   expired: boolean;
   /** The failed link was an email verification link rather than a magic sign-in link. */
   verificationExpired: boolean;
+  /** The failed magic link was for a forgotten password and should return to that flow. */
+  forgotPassword: boolean;
 }
 
 /**
  * Where better-auth should send the browser when a magic link fails: the editor's home
- * route, carrying the expired marker inside the hash.
+ * route, carrying the expired marker inside the hash. A forgot-password link keeps its flag,
+ * so the replacement link it offers still returns to the new-password form.
  */
 export function buildSignInErrorCallbackUrl(callbackURL: string): string {
   const url = new URL(callbackURL);
-  url.hash = `#/?${SIGN_IN_EXPIRED_PARAM}=${SIGN_IN_EXPIRED_VALUE}`;
+  const forgot = hasForgotPasswordMarker({ hash: url.hash });
+  url.hash = `#/?${SIGN_IN_EXPIRED_PARAM}=${SIGN_IN_EXPIRED_VALUE}${
+    forgot ? `&${FORGOT_PASSWORD_PARAM}=${FORGOT_PASSWORD_VALUE}` : ''
+  }`;
   return url.toString();
 }
 
@@ -92,18 +97,22 @@ export function parseSignInReturn(location: { search: string; hash: string }): S
   for (const query of queries) {
     const params = new URLSearchParams(query);
     if (params.get(SIGN_IN_EXPIRED_PARAM) === SIGN_IN_EXPIRED_VALUE) {
-      return { expired: true, verificationExpired: false };
+      return {
+        expired: true,
+        verificationExpired: false,
+        forgotPassword: params.get(FORGOT_PASSWORD_PARAM) === FORGOT_PASSWORD_VALUE,
+      };
     }
   }
 
   for (const query of queries) {
     const params = new URLSearchParams(query);
     if (isLinkTokenError(params.get('error'))) {
-      return { expired: true, verificationExpired: true };
+      return { expired: true, verificationExpired: true, forgotPassword: false };
     }
   }
 
-  return { expired: false, verificationExpired: false };
+  return { expired: false, verificationExpired: false, forgotPassword: false };
 }
 
 /** Whether the `/account` hash route carries the marker a forgot-password link adds. */

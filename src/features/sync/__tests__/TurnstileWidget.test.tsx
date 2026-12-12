@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { TurnstileWidget } from '../TurnstileWidget';
 import {
   TURNSTILE_LOAD_FAILED_MESSAGE,
+  TURNSTILE_LOAD_TIMEOUT_MS,
   TURNSTILE_SCRIPT_URL,
   TURNSTILE_TEST_SITE_KEY,
   resetTurnstileLoaderForTests,
@@ -23,13 +24,27 @@ function turnstileScript(): HTMLScriptElement {
   return script;
 }
 
-function fakeTurnstile() {
+function fakeTurnstile(token?: string) {
   return {
-    render: vi.fn().mockReturnValue('widget-1'),
+    render: vi.fn().mockImplementation(
+      (
+        _container: HTMLElement,
+        options: { callback?: (value: string) => void },
+      ) => {
+        if (token) options.callback?.(token);
+        return 'widget-1';
+      },
+    ),
     reset: vi.fn(),
     remove: vi.fn(),
   };
 }
+
+type WidgetOptions = {
+  'expired-callback'?: () => void;
+  'error-callback'?: () => void;
+  'timeout-callback'?: () => void;
+};
 
 describe('TurnstileWidget', () => {
   beforeEach(() => {
@@ -42,6 +57,7 @@ describe('TurnstileWidget', () => {
     resetTurnstileLoaderForTests();
     clearScripts();
     delete window.turnstile;
+    vi.useRealTimers();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
@@ -91,6 +107,91 @@ describe('TurnstileWidget', () => {
     expect(onToken).toHaveBeenCalledWith(null);
   });
 
+  test('a challenge error falls back to the service and reports failure', async () => {
+    const api = fakeTurnstile();
+    window.turnstile = api as unknown as TurnstileApi;
+    const onToken = vi.fn();
+    const onFailure = vi.fn();
+
+    render(<TurnstileWidget onToken={onToken} onFailure={onFailure} />);
+    await waitFor(() => expect(api.render).toHaveBeenCalledTimes(1));
+
+    const [, options] = api.render.mock.calls[0] as [HTMLElement, WidgetOptions];
+    act(() => options['error-callback']?.());
+
+    expect(await screen.findByText(TURNSTILE_LOAD_FAILED_MESSAGE)).toBeInTheDocument();
+    expect(onToken).toHaveBeenLastCalledWith(null);
+    expect(onFailure).toHaveBeenCalledTimes(1);
+  });
+
+  test('an expired challenge reports failure so the form stops waiting for a token', async () => {
+    const api = fakeTurnstile();
+    window.turnstile = api as unknown as TurnstileApi;
+    const onToken = vi.fn();
+    const onFailure = vi.fn();
+
+    render(<TurnstileWidget onToken={onToken} onFailure={onFailure} />);
+    await waitFor(() => expect(api.render).toHaveBeenCalledTimes(1));
+
+    const [, options] = api.render.mock.calls[0] as [HTMLElement, WidgetOptions];
+    act(() => options['expired-callback']?.());
+
+    expect(await screen.findByText(TURNSTILE_LOAD_FAILED_MESSAGE)).toBeInTheDocument();
+    expect(onToken).toHaveBeenLastCalledWith(null);
+    expect(onFailure).toHaveBeenCalledTimes(1);
+  });
+
+  test('a challenge timeout reports failure', async () => {
+    const api = fakeTurnstile();
+    window.turnstile = api as unknown as TurnstileApi;
+    const onToken = vi.fn();
+    const onFailure = vi.fn();
+
+    render(<TurnstileWidget onToken={onToken} onFailure={onFailure} />);
+    await waitFor(() => expect(api.render).toHaveBeenCalledTimes(1));
+
+    const [, options] = api.render.mock.calls[0] as [HTMLElement, WidgetOptions];
+    act(() => options['timeout-callback']?.());
+
+    expect(await screen.findByText(TURNSTILE_LOAD_FAILED_MESSAGE)).toBeInTheDocument();
+    expect(onToken).toHaveBeenLastCalledWith(null);
+    expect(onFailure).toHaveBeenCalledTimes(1);
+  });
+
+  test('a render that returns no widget id counts as a failure', async () => {
+    const api = fakeTurnstile();
+    api.render.mockReturnValue(undefined);
+    window.turnstile = api as unknown as TurnstileApi;
+    const onToken = vi.fn();
+    const onFailure = vi.fn();
+    const onReady = vi.fn();
+
+    render(
+      <TurnstileWidget onToken={onToken} onFailure={onFailure} onReady={onReady} />,
+    );
+
+    expect(await screen.findByText(TURNSTILE_LOAD_FAILED_MESSAGE)).toBeInTheDocument();
+    expect(onToken).toHaveBeenLastCalledWith(null);
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    expect(onReady).not.toHaveBeenCalled();
+  });
+
+  test('a script that never settles gives up after the load timeout', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const onToken = vi.fn();
+    const onFailure = vi.fn();
+
+    render(<TurnstileWidget onToken={onToken} onFailure={onFailure} />);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(TURNSTILE_LOAD_TIMEOUT_MS);
+    });
+
+    expect(await screen.findByText(TURNSTILE_LOAD_FAILED_MESSAGE)).toBeInTheDocument();
+    expect(onToken).toHaveBeenLastCalledWith(null);
+    expect(onFailure).toHaveBeenCalledTimes(1);
+  });
+
   test('a failed load removes the script so a later mount retries and succeeds', async () => {
     const onToken = vi.fn();
     const first = render(<TurnstileWidget onToken={onToken} />);
@@ -107,7 +208,7 @@ describe('TurnstileWidget', () => {
     first.unmount();
 
     // A later mount starts from a clean script, and the token arrives when it loads.
-    const api = fakeTurnstile();
+    const api = fakeTurnstile('retry-token');
     const onRetryToken = vi.fn();
     render(<TurnstileWidget onToken={onRetryToken} />);
     const retryScript = turnstileScript();
@@ -117,7 +218,7 @@ describe('TurnstileWidget', () => {
     });
 
     await waitFor(() => expect(api.render).toHaveBeenCalledTimes(1));
-    expect(onRetryToken).not.toHaveBeenCalledWith(expect.any(String));
+    expect(onRetryToken).toHaveBeenCalledWith('retry-token');
   });
 
   test('a production build with no site key shows the failed state and logs once', async () => {

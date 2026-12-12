@@ -12,12 +12,15 @@ import {
 import { buildAccountCallbackUrl, parseSignInReturn } from '../signInReturn';
 import { requestMagicLink, SignInDialog, THROTTLED_NOTICE } from '../SignInDialog';
 
-const { refreshMock } = vi.hoisted(() => ({
+const { refreshMock, accountState } = vi.hoisted(() => ({
   refreshMock: vi.fn().mockResolvedValue(undefined),
+  accountState: { status: 'signed-in' as string },
 }));
 
 vi.mock('@/core/services/sync/accountStore', () => ({
-  useAccountStore: { getState: () => ({ refresh: refreshMock }) },
+  useAccountStore: {
+    getState: () => ({ refresh: refreshMock, status: accountState.status }),
+  },
 }));
 
 vi.mock('../TurnstileWidget', () => ({
@@ -51,8 +54,11 @@ async function primeCaptcha(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Turnstile test token' }));
 }
 
-async function signInAs(email: string, password: string) {
-  const user = userEvent.setup();
+async function signInAs(
+  email: string,
+  password: string,
+  user = userEvent.setup(),
+) {
   await primeCaptcha(user);
   await user.type(screen.getByLabelText('Email'), email);
   await user.type(screen.getByLabelText('Password'), password);
@@ -65,6 +71,7 @@ describe('SignInDialog', () => {
     for (const fn of Object.values(auth)) fn.mockReset();
     setAuthClient(auth);
     refreshMock.mockClear();
+    accountState.status = 'signed-in';
   });
 
   afterEach(() => {
@@ -110,6 +117,25 @@ describe('SignInDialog', () => {
     await waitFor(() => expect(refreshMock).toHaveBeenCalledWith({ force: true }));
     expect(onSignedIn).toHaveBeenCalledTimes(1);
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  test('keeps the dialog open when the account still looks signed out after sign-in', async () => {
+    const onOpenChange = vi.fn();
+    const onSignedIn = vi.fn();
+    auth.signIn.mockResolvedValue(undefined);
+    accountState.status = 'unreachable';
+    renderDialog({ onOpenChange, onSignedIn });
+
+    await signInAs('alex@example.com', 'longenough');
+
+    expect(
+      await screen.findByText(
+        "We couldn't confirm your sign-in. Check your connection and try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(onSignedIn).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
   });
 
   test('a wrong password shows the notice above the fields and marks the password', async () => {
@@ -230,13 +256,14 @@ describe('SignInDialog', () => {
     expect(await screen.findByText('Email sent')).toBeInTheDocument();
   });
 
-  test('an unverified sign-in asks the person to verify, with a resend', async () => {
+  test('an unverified sign-in asks the person to verify and starts the resend cooldown', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     auth.signIn.mockRejectedValue(new AuthError('email_not_verified'));
     auth.resendVerification.mockResolvedValue(undefined);
-    const user = userEvent.setup();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
     renderDialog();
 
-    await signInAs('alex@example.com', 'longenough');
+    await signInAs('alex@example.com', 'longenough', user);
 
     expect(
       await screen.findByRole('heading', { name: 'Verify your email to continue' }),
@@ -244,9 +271,16 @@ describe('SignInDialog', () => {
     expect(
       screen.getByText('We sent a link to alex@example.com when you created your account.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Resend email/ })).toHaveClass('bg-primary');
+    // The failed sign-in sent the email, so Resend is held for the service's 60 seconds.
+    expect(screen.getByRole('button', { name: 'Resend email (60)' })).toBeDisabled();
 
-    await user.click(screen.getByRole('button', { name: /Resend email/ }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    const resend = screen.getByRole('button', { name: 'Resend email' });
+    expect(resend).toHaveClass('bg-primary');
+    await user.click(resend);
     await waitFor(() => expect(auth.resendVerification).toHaveBeenCalledTimes(1));
 
     await user.click(screen.getByRole('button', { name: 'Back to sign in' }));
@@ -282,7 +316,7 @@ describe('SignInDialog', () => {
     expect(
       screen.getByText('We sent a sign-in link to alex@example.com. It works for 5 minutes.'),
     ).toBeInTheDocument();
-    expect(onSent).toHaveBeenCalledWith('alex@example.com');
+    expect(onSent).toHaveBeenCalledWith('alex@example.com', { forgotPassword: false });
     expect(screen.getByRole('button', { name: /Resend link/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Use a different email' })).toBeInTheDocument();
 
@@ -298,6 +332,7 @@ describe('SignInDialog', () => {
     expect(parseSignInReturn({ search: errorUrl.search, hash: errorUrl.hash })).toEqual({
       expired: true,
       verificationExpired: false,
+      forgotPassword: false,
     });
   });
 
@@ -405,6 +440,27 @@ describe('SignInDialog', () => {
     ).toBeInTheDocument();
   });
 
+  test('an expired forgot-password link offers a new link that keeps the account callback', async () => {
+    const onSent = vi.fn();
+    auth.sendMagicLink.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderDialog({
+      initialState: 'expired-forgot',
+      initialEmail: 'alex@example.com',
+      onSent,
+    });
+
+    expect(screen.getByRole('heading', { name: 'This link has expired' })).toBeInTheDocument();
+    await primeCaptcha(user);
+    await user.click(screen.getByRole('button', { name: 'Email me a new link' }));
+
+    await waitFor(() => expect(auth.sendMagicLink).toHaveBeenCalledTimes(1));
+    expect(
+      (auth.sendMagicLink.mock.calls[0][0] as { callbackURL: string }).callbackURL,
+    ).toBe(buildAccountCallbackUrl(window.location.origin, { forgot: true }));
+    expect(onSent).toHaveBeenCalledWith('alex@example.com', { forgotPassword: true });
+  });
+
   test('Escape closes and reports the close', async () => {
     const onOpenChange = vi.fn();
     const onClose = vi.fn();
@@ -486,6 +542,19 @@ describe('SignInDialog', () => {
     expect(screen.getByRole('button', { name: 'Resend link' })).not.toBeDisabled();
   });
 
+  test('the verification-expired resend refuses an address that does not look right', async () => {
+    const user = userEvent.setup();
+    renderDialog({ initialState: 'verification-expired', initialEmail: 'not-an-email' });
+
+    await user.click(screen.getByRole('button', { name: 'Resend email' }));
+
+    expect(auth.resendVerification).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("That doesn't look like an email address. Try name@example.com."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true');
+  });
+
   test('a failed verification link opens the verification-expired state with a resend', async () => {
     auth.resendVerification.mockResolvedValue(undefined);
     const user = userEvent.setup();
@@ -527,7 +596,7 @@ describe('SignInDialog', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).not.toBeDisabled();
   });
 
-  test('a Retry-After throttle re-enables Sign in when it expires', async () => {
+  test('a Retry-After throttle survives an edit and re-enables Sign in when it expires', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     auth.signIn.mockRejectedValue(
       new AuthError('too_many_attempts', 429, { retryAfter: 5 }),
@@ -535,8 +604,12 @@ describe('SignInDialog', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
     renderDialog();
 
-    await signInAs('alex@example.com', 'longenough');
+    await signInAs('alex@example.com', 'longenough', user);
     expect(await screen.findByText(THROTTLED_NOTICE)).toBeInTheDocument();
+
+    // An edit cannot cancel a server-imposed wait.
+    await user.type(screen.getByLabelText('Email'), 'a');
+    expect(screen.getByText(THROTTLED_NOTICE)).toBeInTheDocument();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_000);
@@ -545,6 +618,18 @@ describe('SignInDialog', () => {
     expect(screen.queryByText(THROTTLED_NOTICE)).not.toBeInTheDocument();
     await primeCaptcha(user);
     expect(screen.getByRole('button', { name: 'Sign in' })).not.toBeDisabled();
+  });
+
+  test('a Retry-After of zero still shows the too-many-attempts notice', async () => {
+    auth.signIn.mockRejectedValue(
+      new AuthError('too_many_attempts', 429, { retryAfter: 0 }),
+    );
+    renderDialog();
+
+    await signInAs('alex@example.com', 'longenough');
+
+    expect(await screen.findByText(THROTTLED_NOTICE)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
   });
 
   test('the verify-email gate fetches the email and shows Resend once it has one', async () => {
@@ -565,6 +650,31 @@ describe('SignInDialog', () => {
     ).toBeInTheDocument();
     expect(auth.getAccount).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: /Resend email/ })).toBeInTheDocument();
+  });
+
+  test('typing an address during a slow lookup does not leave Resend disabled', async () => {
+    let resolveAccount!: (account: AuthAccount) => void;
+    auth.getAccount.mockReturnValue(
+      new Promise<AuthAccount>((resolve) => {
+        resolveAccount = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    renderDialog({ initialState: 'verification-expired' });
+
+    await waitFor(() => expect(auth.getAccount).toHaveBeenCalledTimes(1));
+    await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+
+    expect(screen.getByRole('button', { name: 'Resend email' })).not.toBeDisabled();
+
+    await act(async () => {
+      resolveAccount({
+        email: 'someone@example.com',
+        name: 'Someone',
+        emailVerified: false,
+        hasPassword: true,
+      });
+    });
   });
 
   test('the verify-email gate hides Resend while there is no address', async () => {

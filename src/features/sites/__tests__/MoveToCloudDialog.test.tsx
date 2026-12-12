@@ -592,7 +592,7 @@ describe('MoveToCloudDialog', () => {
 
       await user.type(screen.getByLabelText('Email'), 'alex@example.com');
       await user.click(screen.getByRole('button', { name: 'Turnstile test token' }));
-    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
+      await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
 
       expect(await screen.findByText('Check your email')).toBeInTheDocument();
       expect(localStorage.getItem('sparktype:last-signin-email')).toBe('alex@example.com');
@@ -600,6 +600,41 @@ describe('MoveToCloudDialog', () => {
         intent: { type: 'move-to-cloud', localSiteId: 'local-1', slug: 'harbour-cafe' },
         awaiting: 'magic-link',
       });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('a forgot-password link does not mark the intent as waiting on a magic link', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 200 })));
+    useAccountStore.setState({
+      ...initialAccountState,
+      status: 'signed-out',
+      billing: null,
+      remoteSites: null,
+    });
+    const user = userEvent.setup();
+    renderDialog();
+
+    try {
+      await user.click(screen.getByRole('button', { name: 'Move to Sparktype Cloud' }));
+      await screen.findByRole('heading', { name: 'Sign in' });
+
+      await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+      await user.click(screen.getByRole('button', { name: 'Turnstile test token' }));
+      await user.click(screen.getByRole('button', { name: 'Forgot password?' }));
+
+      expect(await screen.findByText('Check your email')).toBeInTheDocument();
+      const stored = JSON.parse(
+        localStorage.getItem(SIGN_IN_INTENT_STORAGE_KEY) ?? '{}',
+      ) as { intent?: unknown; awaiting?: string };
+      expect(stored.intent).toMatchObject({
+        type: 'move-to-cloud',
+        localSiteId: 'local-1',
+        slug: 'harbour-cafe',
+      });
+      // The link goes to /account, not back into this flow.
+      expect(stored.awaiting).toBeUndefined();
     } finally {
       vi.unstubAllGlobals();
     }
