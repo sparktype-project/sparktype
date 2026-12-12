@@ -20,7 +20,7 @@ Both kinds are edited from a copy stored in this browser. Cloud adds sync and ho
 | --- | --- | --- |
 | Where you edit | This browser | This browser, kept in sync with Sparktype Cloud |
 | Other devices | Not available | Sign in and the site is there |
-| Hosting | None until you publish elsewhere | `name.sparktype.site`, optional custom domain |
+| Hosting | None until you publish elsewhere | `name.sparktype.site`, optional custom domain. Online or offline, the owner's choice |
 | Cost | Free | Paid, no free tier |
 | Needs an account | No | Yes, plus a subscription |
 | Editing later at `yoursite/admin` | No | Yes |
@@ -48,10 +48,10 @@ Say this once, plainly, in the create flow. Do not repeat it on the page.
 
 - Name.
 - Address, as a link ("Visit site").
-- Status: Live, Publishing, Not published yet, Unpublished by you, Suspended.
-- Sync state: Synced, Syncing, Not synced (with a reason). This is separate from the live status.
-- Last published time, in plain words ("2 hours ago").
-- Open (primary), and a menu with Settings, Visit site, Download a local copy.
+- Status: Online, Going online, Offline, Suspended (see "Site status" below). A new cloud site is Offline.
+- Sync state: Synced, Syncing, Not synced (with a reason). This is separate from the site status.
+- Last updated time, in plain words ("2 hours ago"). The service has no separate publish time, so this is when the cloud copy last changed.
+- Open (primary), and a menu with Settings, Visit the address, Download a local copy, and Take site online or Take site offline depending on the status.
 - If the site has a custom domain, show that as the address and the `sparktype.site` one in the menu.
 
 ### Local site row
@@ -59,7 +59,21 @@ Say this once, plainly, in the create flow. Do not repeat it on the page.
 - Name, last edited, size if useful.
 - Open (primary), and a menu with Move to Sparktype Cloud, Export, Delete.
 
-"Publishing" matters: the first publish can show a 404 for up to about a minute while the address warms up. The row should say "Publishing, this can take a minute" and not "Live" until the address responds.
+### Site status
+
+A cloud site is Online or Offline. This is the owner's choice (`docs/plans/2026-12-11-cloud-publishing-structure.md`); a page being published or a draft is a separate thing, set per page.
+
+| Status | Meaning | Row | Action |
+| --- | --- | --- | --- |
+| Offline | The owner has not taken the site online, or has taken it down. Visitors see an offline page. Editing and sync carry on. | Grey dot, "Offline" | Take site online |
+| Going online | The owner took it online in the last 90 seconds. The address can show a 404 for about a minute while it warms up. | Amber dot, "Going online", note "This can take a minute" | None |
+| Online | The address serves the site. | Green dot, "Online" | Take site offline |
+| Suspended | Billing has taken the site offline. The owner cannot change it. Wins over Online and Offline. | Red dot, "Suspended", note "Offline. Open to read only" | Fix billing |
+
+- A new cloud site is Offline, including one just moved from this browser. It stays Offline until the owner takes it online.
+- Taking a site online runs the pre-publish checks first. A draft or missing homepage blocks it.
+- Taking a site offline asks once: visitors will see an offline page and the owner can bring the site back any time.
+- Local sites have no status. Export or deploy is an action, not a state.
 
 ## Creating a site
 
@@ -75,13 +89,13 @@ One dialog, two steps.
 Cloud rules:
 
 - Not signed in: after choosing Cloud, ask them to sign in first, then return to the same step.
-- Signed in with no subscription: go to checkout (Stripe) before the site is created. On return, create the site and open it. If they cancel at checkout, return to step 1 with their entries kept.
-- Signed in with an active subscription: create and open it.
+- Signed in with no subscription: go to checkout (Stripe) before the site is created. On return, create the site and open it (Offline). If they cancel at checkout, return to step 2 with their entries kept.
+- Signed in with an active subscription: create and open it. The new site is Offline; the done state says so and offers Take site online.
 - The address field is the only place slug problems appear: taken, reserved, too short, invalid characters. Messages say what is wrong and offer a fix ("`blog` is taken, try `blog-2`").
 
 ## Moving a site
 
-- **Move to Sparktype Cloud** (local row menu): same requirements as creating a Cloud site. The site stays in this browser and starts syncing; a progress state shows while the first version uploads, then the new address. The row moves from "On this device" to "Cloud sites". Nothing is removed from the browser.
+- **Move to Sparktype Cloud** (local row menu): same requirements as creating a Cloud site. The site stays in this browser and starts syncing; a progress state shows while the first version uploads, then the new address. The site arrives Offline: the done state offers Edit site and Take site online. The row gains the cloud icon. Nothing is removed from the browser.
 - **Download a local copy** (cloud row menu): makes a separate local site in this browser that is not synced. It is for leaving the cloud or keeping a snapshot. The cloud site is untouched. Removing the cloud site is a separate, confirmed action in site settings.
 - **A cloud site that is not on this device yet** (signed in on a new browser): the row shows it with an "Open" action that downloads it into this browser first, with a progress state, then opens it.
 
@@ -91,7 +105,7 @@ Cloud rules:
 | --- | --- |
 | Signed out, no local sites | Welcome: Create a site, Sign in. |
 | Signed out, local sites | Local list, plus the "Sign in to see your cloud sites" line. |
-| Signed in, none yet | Both empty states with their actions. |
+| Signed in, none yet | One empty state with Create a site. |
 | Signed in, sites | Cloud list, then local list. |
 | Loading cloud sites | Skeleton rows in the cloud section only. Local sites show at once. |
 | Cloud list failed | "Couldn't load your cloud sites" with Retry. Local sites unaffected. |
@@ -118,13 +132,14 @@ Account screen, billing screen, site settings (address, custom domain wizard, da
 2. **Price display:** show the price in the create dialog, or only at checkout? This brief assumes in the dialog.
 3. **Order of sections:** decided. One mixed list with a cloud icon and filters.
 4. **Slug:** is the Cloud address chosen at creation, or derived from the site name and editable later? This brief assumes chosen at creation.
+5. **Site status:** decided (2026-12-12). Online and Offline, the owner's choice, replacing the earlier Live, Publishing, Not published yet, Unpublished and Couldn't publish. Suspended stays as the billing state.
 
 ## Design notes (Axo boards in the Sparktype file)
 
 Boards: Sites - signed in, Sites - cloud row menu, Sites - local row menu, Create site (where should it live, local details, cloud details, address taken), Delete site - confirm.
 
-- **Row status and sync.** Status (Live, Publishing, and so on) is always shown. A sync line appears only when something is wrong ("Not synced, you're offline"), so a healthy row stays quiet. Publishing says "This can take a minute" and does not become Live until the address responds.
-- **Cloud row menu.** Settings, Visit <address>, Download a local copy. A custom domain lists both addresses, the custom one first. No Delete: removing a cloud site is a confirmed action in Settings.
+- **Row status and sync.** Status (Online, Going online, Offline, Suspended) is always shown. A sync line appears only when something is wrong ("Not synced, you're offline"), so a healthy row stays quiet. Going online says "This can take a minute" for 90 seconds after the site is taken online, then becomes Online. The row does not check that the address responds.
+- **Cloud row menu.** Settings, Take site online (when Offline) or Take site offline (when Online or Going online), Visit <address>, Download a local copy. A custom domain lists both addresses, the custom one first. No Delete: removing a cloud site is a confirmed action in Settings.
 - **Local row menu.** Move to Sparktype Cloud, Export, then Delete in red below a divider. Move keeps the site in this browser; the row gains the cloud icon.
 - **Create dialog.** Step 1 shows two cards, On this device (Free) and On Sparktype Cloud (price, sync, own address, own domain), with the cloud card selected by default. This is the one place the two kinds are explained. The price shown ($8 a month) is a placeholder until it is set.
 - **Local details.** Site name only. Create site.
@@ -135,19 +150,19 @@ Boards: Sites - signed in, Sites - cloud row menu, Sites - local row menu, Creat
 - **Account menu.** Email and "4 of 10 cloud sites", then Account, Billing, Sign out.
 - **Signed out.** No sites: "Make a site" with Create a site (primary) and Sign in. With local sites: the list, plus a quiet strip "Sign in to see your cloud sites."
 - **Past due.** An amber banner under the header: "Your last payment failed. Update your card by <date> to keep your sites online." with Fix billing. Everything still works.
-- **Suspended.** A red banner: "Your sites are offline." and what still works (open to read, download). Cloud rows show Suspended and "Offline. Open to read only". Local sites are unaffected.
+- **Suspended.** A red banner: "Your sites are offline." and what still works (open to read, download). Cloud rows show Suspended and "Offline. Open to read only", with Fix billing in place of Take site online. Local sites are unaffected.
 - **Empty and loading.** Signed in with no sites: one empty state with Create a site. While cloud sites load, skeleton rows for them only; local sites show at once. If loading fails: an inline strip "Couldn't load your cloud sites." with Try again; local sites stay listed.
 - **Session expired.** Cloud sites already in this browser stay listed and editable with "Sign in to sync"; a strip says changes are kept and sync after sign-in. Cloud sites not on this device are hidden.
 - **No matches.** The search term is shown in the message, with Clear search.
 - **Payment.** With no subscription the cloud details button reads "Continue to payment", with a line "$8 a month. You'll pay on the next screen, and you can cancel any time." If they cancel at checkout they return to step 1 with their entries kept.
 - **Site limit.** Shown at the point of action, in the create dialog: the Cloud card is disabled and says "All 10 cloud sites used. Delete a cloud site you no longer need to make room for a new one." The person can still create on this device.
-- **Move to cloud.** Choose an address (prefilled from the name, same availability line), then an uploading state with progress ("12 of 20 files", keep this tab open), then a done state with the new address and Open <name>.
+- **Move to cloud.** Choose an address (prefilled from the name, same availability line), then an uploading state with progress ("12 of 20 files", keep this tab open), then a done state: "<name> is on Sparktype Cloud", the new address, and Edit site and Take site online. The site is Offline until taken online.
 - **Open a cloud site that is not on this device.** Progress dialog "Getting <name> ready", with Cancel, and a line that this only happens the first time.
 - **Sign in, other states.** Invalid email ("That doesn't look like an email address. Try name@example.com."), couldn't send (an error strip and Try again), link expired (email prefilled, "Email me a new link"), and arriving from Create or Move (title "Sign in to create a cloud site", and they return to that step).
 - **Address, other states.** While checking: a spinner line "Checking <address>" and Create site disabled. Too short: "Use at least 3 characters." The same line, in the same place, covers the other refusals: reserved ("<name> is reserved. Try <name>-2"), invalid characters ("Use letters, numbers and hyphens only."), and taken.
 - **Payment cancelled.** Back on step 2 with entries kept and a neutral strip: "Payment cancelled. You weren't charged."
 - **Upload failed.** "Couldn't move <name>": says how far it got, that the site is still on this device and nothing was lost, and offers Try again.
-- **Row statuses.** Not published yet (hollow dot), Unpublished (grey dot), Live (green), Publishing (amber), Couldn't publish (red, with "Open the site to see why"), Suspended (red). Sync lines: "Not synced, you're offline", "Not synced, payment needed", "Sign in to sync". Every status has a word as well as a dot.
+- **Row statuses.** Offline (grey dot), Going online (amber), Online (green), Suspended (red). Sync lines: "Not synced, you're offline", "Not synced, payment needed", "Sign in to sync". Every status has a word as well as a dot.
 - **Overflow.** Long site names, addresses and emails truncate with an ellipsis; the full text is available on hover and to screen readers.
 - **Download a local copy.** A toast: "A local copy of <name> is on this device." with Open. The copy is named "<name> (copy)".
 - **Steps.** The create dialog shows "Step 1 of 2" and "Step 2 of 2". Sign-in and payment sit between them when needed but are not counted.
