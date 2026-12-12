@@ -8,7 +8,6 @@ export default function MarketingHeaderContent() {
     <Button
       asChild
       variant="ghost"
-      onMouseDown={(e) => e.stopPropagation()} // Prevent dragging on button
     >
       <Link to="/sites">Dashboard</Link>
     </Button>

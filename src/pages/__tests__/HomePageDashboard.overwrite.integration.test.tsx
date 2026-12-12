@@ -55,9 +55,28 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
 
-vi.mock('@/core/components/CreateSiteModal', () => ({
-  default: () => null,
+vi.mock('@/features/sites/CreateSiteDialog', () => ({
+  CreateSiteDialog: () => null,
 }));
+
+// Keep the account store offline and signed out: these tests are about import persistence.
+vi.mock('@/core/services/sync/accountStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/core/services/sync/accountStore')>();
+  const state = {
+    ...actual.initialAccountState,
+    status: 'signed-out' as const,
+    refresh: vi.fn().mockResolvedValue(undefined),
+    refreshRemoteSites: vi.fn().mockResolvedValue(undefined),
+    signOut: vi.fn().mockResolvedValue(undefined),
+  };
+  return {
+    ...actual,
+    useAccountStore: Object.assign(
+      (selector: (value: typeof state) => unknown) => selector(state),
+      { getState: () => state },
+    ),
+  };
+});
 
 vi.mock('@/core/components/UnifiedHeader', () => ({
   default: ({ children }: { children: ReactNode }) => <div>{children}</div>,

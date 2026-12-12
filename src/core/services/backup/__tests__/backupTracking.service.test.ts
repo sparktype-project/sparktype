@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { resetIndexedDbForTests } from '@/test/support/storage';
 import {
   clearBackupRecord,
+  getFirstSeenAt,
   getLastBackupAt,
   recordBackup,
+  recordFirstSeen,
   subscribeToBackupChanges,
 } from '../backupTracking.service';
 
@@ -46,5 +48,20 @@ describe('backup tracking', () => {
     unsubscribe();
     await recordBackup('s1', new Date());
     expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  test('remembers when a site was first seen, and only the first time', async () => {
+    expect(await getFirstSeenAt('s1')).toBeNull();
+    await recordFirstSeen('s1', new Date('2026-06-01T10:00:00Z'));
+    await recordFirstSeen('s1', new Date('2026-06-09T10:00:00Z'));
+    expect(await getFirstSeenAt('s1')).toBe('2026-06-01T10:00:00.000Z');
+    expect(await getLastBackupAt('s1')).toBeNull();
+  });
+
+  test('recording a backup keeps the first-seen time', async () => {
+    await recordFirstSeen('s1', new Date('2026-06-01T10:00:00Z'));
+    await recordBackup('s1', new Date('2026-06-05T10:00:00Z'));
+    expect(await getFirstSeenAt('s1')).toBe('2026-06-01T10:00:00.000Z');
+    expect(await getLastBackupAt('s1')).toBe('2026-06-05T10:00:00.000Z');
   });
 });

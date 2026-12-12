@@ -45,6 +45,9 @@ export interface ThemeManifest extends BaseAssetManifest {
 
   // Layout IDs provided by this theme (convention: layouts/{id}/)
   layouts?: string[];
+
+  /** Path to a 1200 x 900 PNG, JPG or WebP preview inside the theme (docs/theme-thumbnails.md). */
+  thumbnail?: string;
 }
 
 export interface ImagePreset {
@@ -442,6 +445,14 @@ export interface LocalSiteData {
   themeFiles?: RawFile[];
   dataFiles?: Record<string, string>; // Added for storing data like categories.json
   secrets?: SiteSecrets;
+  /**
+   * Uploaded (custom) theme files, keyed theme name → file path → content.
+   *
+   * Sync-only transport: the services sync mapper fills this from (and writes it back to) the
+   * per-site `customThemeFiles` metadata store, which is the source of truth. It is never part of
+   * a stored site and other code must not depend on it.
+   */
+  customThemes?: Record<string, Record<string, string | Blob>>;
 }
 
 // ============================================================================

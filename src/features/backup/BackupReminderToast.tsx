@@ -21,9 +21,13 @@ export default function BackupReminderToast({ now = Date.now }: { now?: () => nu
     const [first] = [...overdue].sort(
       (a, b) => (a.lastBackupAt ? Date.parse(a.lastBackupAt) : -Infinity) - (b.lastBackupAt ? Date.parse(b.lastBackupAt) : -Infinity),
     );
-    toast.warning(overdue.length === 1 ? `Back up "${first.title}"` : `${overdue.length} sites need a backup`, {
-      description: `${first.title}: ${describeLastBackup(first.lastBackupAt, now()).toLowerCase()}.`,
-      duration: 15_000,
+    // A plain, short toast: a missing backup is worth knowing, not worth a warning.
+    toast(overdue.length === 1 ? `"${first.title}" isn't backed up` : `${overdue.length} sites aren't backed up`, {
+      // The title names the site when there is only one; with several, say which is longest overdue.
+      description: overdue.length === 1
+        ? describeLastBackup(first.lastBackupAt, now())
+        : `${first.title} · ${describeLastBackup(first.lastBackupAt, now())}`,
+      duration: 8_000,
       action: { label: 'Export backup', onClick: () => void exportBackup(first.siteId) },
     });
   }, [ready, active, overdue, now, exportBackup]);

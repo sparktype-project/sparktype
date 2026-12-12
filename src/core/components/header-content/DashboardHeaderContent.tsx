@@ -28,7 +28,6 @@ export default function DashboardHeaderContent({
             ref={importDropdownRef}
             variant="ghost"
             disabled={isImporting}
-            onMouseDown={(e) => e.stopPropagation()} // Prevent dragging on button
           >
             <Upload className="h-4 w-4" />
             {isImporting ? 'Importing...' : 'Import site'}
@@ -51,7 +50,6 @@ export default function DashboardHeaderContent({
       <Button
         variant="outline"
         onClick={onCreateSite}
-        onMouseDown={(e) => e.stopPropagation()} // Prevent dragging on button
       >
         <FilePlus2 className="h-4 w-4" />
         Create new site

@@ -55,7 +55,7 @@ function checkHomepage({ site, now }: PrePublishInput): PrePublishFinding[] {
       severity: 'blocking',
       message: 'The site has no homepage. Create a page and mark it as the homepage.',
       path: null,
-      fixHref: `/sites/${site.siteId}/edit`,
+      fixHref: `/sites/${site.siteId}/pages`,
     }];
   }
   if (!isPublishedFile(homepage)) {
@@ -256,7 +256,7 @@ function checkSchedules({ site }: PrePublishInput): PrePublishFinding[] {
 function checkScheduleSummary({ site, now, lastPublishedAt }: PrePublishInput): PrePublishFinding[] {
   const { heldBack, due } = getScheduleStatus(site, now, lastPublishedAt);
   const findings: PrePublishFinding[] = [];
-  const base = { severity: 'info' as const, path: null, fixHref: `/sites/${site.siteId}/edit` };
+  const base = { severity: 'info' as const, path: null, fixHref: `/sites/${site.siteId}/pages` };
 
   if (due.length > 0) {
     findings.push({

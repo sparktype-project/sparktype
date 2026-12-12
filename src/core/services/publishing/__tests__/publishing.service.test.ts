@@ -3,14 +3,10 @@ import { createSiteFixture } from '@/test/support/siteFixtures';
 
 const {
   exportSiteToZipMock,
-  isTauriAppMock,
-  downloadSiteZipMock,
   netlifyDeployMock,
   githubDeployMock,
 } = vi.hoisted(() => ({
   exportSiteToZipMock: vi.fn(),
-  isTauriAppMock: vi.fn(),
-  downloadSiteZipMock: vi.fn(),
   netlifyDeployMock: vi.fn(),
   githubDeployMock: vi.fn(),
 }));
@@ -31,16 +27,6 @@ vi.mock('../git.service', () => ({
   },
 }));
 
-vi.mock('@/core/services/tauri/fileDownload.service', () => ({
-  tauriFileDownloadService: {
-    downloadSiteZip: downloadSiteZipMock,
-  },
-}));
-
-vi.mock('@/core/utils/platform', () => ({
-  isTauriApp: isTauriAppMock,
-}));
-
 import { publishSite } from '../publishing.service';
 import type { PublishProgressEvent } from '../types';
 import { readPublishHistory } from '../history/publishHistory.service';
@@ -53,7 +39,6 @@ describe('publishing orchestration', () => {
     vi.clearAllMocks();
     exportSiteToZipMock.mockResolvedValue(new Blob(['zip']));
     objectUrlSpy.mockReturnValue('blob:zip-url');
-    isTauriAppMock.mockReturnValue(false);
   });
 
   test('defaults to zip export on the web', async () => {
@@ -66,21 +51,6 @@ describe('publishing orchestration', () => {
       success: true,
       message: 'Site bundle generated successfully!',
       downloadUrl: 'blob:zip-url',
-      filename: 'basic-site.zip',
-    });
-  });
-
-  test('uses the tauri download service for zip export in desktop mode', async () => {
-    const site = createSiteFixture('basicSite');
-    isTauriAppMock.mockReturnValue(true);
-    downloadSiteZipMock.mockResolvedValue('/Users/test/Downloads/basic-site.zip');
-
-    const result = await publishSite(site);
-
-    expect(downloadSiteZipMock).toHaveBeenCalled();
-    expect(result).toEqual({
-      success: true,
-      message: 'Site exported successfully to: /Users/test/Downloads/basic-site.zip',
       filename: 'basic-site.zip',
     });
   });

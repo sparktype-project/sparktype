@@ -1,13 +1,9 @@
 const {
   startRegistrationMock,
   startAuthenticationMock,
-  isTauriAppMock,
-  invokeMock,
 } = vi.hoisted(() => ({
   startRegistrationMock: vi.fn(),
   startAuthenticationMock: vi.fn(),
-  isTauriAppMock: vi.fn(),
-  invokeMock: vi.fn(),
 }));
 
 vi.mock('@simplewebauthn/browser', () => ({
@@ -15,21 +11,11 @@ vi.mock('@simplewebauthn/browser', () => ({
   startAuthentication: startAuthenticationMock,
 }));
 
-vi.mock('@/core/utils/platform', () => ({
-  isTauriApp: isTauriAppMock,
-}));
-
-vi.mock('@tauri-apps/api/core', () => ({
-  invoke: invokeMock,
-}));
-
-import { EDIT_PROTECTION_UNAVAILABLE_MESSAGE } from '../authPolicy.service';
 import { WebAuthnService } from '../webauthn.service';
 
 describe('webauthn.service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    isTauriAppMock.mockReturnValue(false);
     vi.stubGlobal('PublicKeyCredential', function PublicKeyCredential() {});
     Object.defineProperty(window, 'location', {
       value: { hostname: 'localhost' },
@@ -83,45 +69,5 @@ describe('webauthn.service', () => {
         registeredAt: '2025-01-01T00:00:00.000Z',
       })
     ).resolves.toEqual({ success: false, error: 'Credential verification failed' });
-  });
-
-  test('refuses desktop registration and authentication without native or browser calls', async () => {
-    const service = WebAuthnService.getInstance();
-    isTauriAppMock.mockReturnValue(true);
-
-    await expect(service.registerCredential('site-tauri', 'Desktop Site')).resolves.toEqual({
-      success: false,
-      error: EDIT_PROTECTION_UNAVAILABLE_MESSAGE,
-    });
-    await expect(
-      service.authenticateForSite('site-tauri', {
-        publicKey: 'pk',
-        credentialId: 'cred-tauri',
-        requiresAuth: true,
-        registeredAt: '2025-01-01T00:00:00.000Z',
-      })
-    ).resolves.toEqual({
-      success: false,
-      error: EDIT_PROTECTION_UNAVAILABLE_MESSAGE,
-    });
-
-    expect(invokeMock).not.toHaveBeenCalled();
-    expect(startRegistrationMock).not.toHaveBeenCalled();
-    expect(startAuthenticationMock).not.toHaveBeenCalled();
-  });
-
-  test('treats an unprotected configuration as needing no authentication on desktop', async () => {
-    const service = WebAuthnService.getInstance();
-    isTauriAppMock.mockReturnValue(true);
-
-    await expect(
-      service.authenticateForSite('site-tauri', {
-        publicKey: 'pk',
-        credentialId: 'cred-tauri',
-        requiresAuth: false,
-        registeredAt: '2025-01-01T00:00:00.000Z',
-      })
-    ).resolves.toEqual({ success: true });
-    expect(invokeMock).not.toHaveBeenCalled();
   });
 });

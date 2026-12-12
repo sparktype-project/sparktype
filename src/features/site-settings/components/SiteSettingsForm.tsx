@@ -7,8 +7,6 @@ import { Textarea } from '@/core/components/ui/textarea';
 import { Switch } from '@/core/components/ui/switch';
 import type { ImageRef } from '@/core/types';
 import SiteAssetUploader from './SiteAssetsUploader';
-import SchemaDrivenForm from '@/core/components/SchemaDrivenForm';
-import type { RJSFSchema } from '@rjsf/utils';
 
 interface SiteSettingsFormProps {
   siteId: string;
@@ -21,19 +19,13 @@ interface SiteSettingsFormProps {
     logo: ImageRef | undefined;
     favicon: ImageRef | undefined;
   };
-  themeDataSchema?: RJSFSchema;
-  themeData?: Record<string, unknown>;
   onFormChange: (newData: SiteSettingsFormProps['formData']) => void;
-  onThemeDataChange?: (newData: Record<string, unknown>) => void;
 }
 
 export default function SiteSettingsForm({
   siteId,
   formData,
   onFormChange,
-  themeDataSchema,
-  themeData,
-  onThemeDataChange
 }: SiteSettingsFormProps) {
 
   // FIX: Typed the 'value' parameter to 'unknown' for better type safety.
@@ -123,20 +115,6 @@ export default function SiteSettingsForm({
         </div>
       </div>
 
-      {themeDataSchema && onThemeDataChange && (
-        <div className="border-t pt-6 space-y-4">
-          <h2 className="text-lg font-semibold">Theme content</h2>
-          <p className="text-sm text-muted-foreground">
-            Configure additional content fields defined by your theme.
-          </p>
-          <SchemaDrivenForm
-            schema={themeDataSchema}
-            formData={themeData || {}}
-            onFormChange={(data: object) => onThemeDataChange(data as Record<string, unknown>)}
-            liveValidate={false}
-          />
-        </div>
-      )}
     </div>
   );
 }

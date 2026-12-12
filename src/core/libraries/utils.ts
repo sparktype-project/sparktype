@@ -15,7 +15,8 @@ export function slugify(text: string): string {
     .trim()
     .replace(/\s+/g, '-') // Replace spaces with -
     .replace(/[^\w-]+/g, '') // Remove all non-word chars except -
-    .replace(/--+/g, '-'); // Replace multiple - with single -
+    .replace(/--+/g, '-') // Replace multiple - with single -
+    .replace(/^-+|-+$/g, ''); // No hyphens at either end
 }
 
 export function generateSiteId(title: string): string {

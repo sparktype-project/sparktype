@@ -23,9 +23,9 @@ describe('buildPublishingSecrets', () => {
   });
 
   test('writes Netlify proxy settings with the token', () => {
-    const netlify = { ...defaultNetlifyConfig(), apiToken: 'tok', useAppProxy: false, customProxyUrl: 'https://p.example' };
+    const netlify = { ...defaultNetlifyConfig(), apiToken: 'tok', customProxyUrl: 'https://p.example' };
     expect(buildPublishingSecrets({}, 'netlify', netlify, defaultGitHubConfig())).toEqual({
-      publishing: { netlify: { apiToken: 'tok', proxySettings: { useAppProxy: false, customProxyUrl: 'https://p.example' } } },
+      publishing: { netlify: { apiToken: 'tok', proxySettings: { customProxyUrl: 'https://p.example' } } },
     });
   });
 

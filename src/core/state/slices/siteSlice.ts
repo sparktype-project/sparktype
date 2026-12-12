@@ -8,6 +8,7 @@ import { loadSiteSecretsFromDb } from '@/core/services/siteSecrets.service';
 import { ensureStoragePersistence } from '@/core/services/storage/storagePersistence.service';
 import { getStorageHealth } from '@/core/services/storage/siteStorage.service';
 import { requiresAuthentication } from '@/core/services/authPolicy.service';
+import { notifySiteOpened } from '@/core/services/sync/engineRegistry';
 import type { AuthSlice } from './authSlice';
 import { toast } from 'sonner';
 
@@ -16,6 +17,8 @@ export interface SiteSlice {
   loadingSites: Set<string>;
   getSiteById: (siteId: string) => LocalSiteData | undefined;
   loadSite: (siteId: string) => Promise<void>;
+  /** Reloads the stored site's data into the store entry, replacing what storage owns. */
+  refreshSiteFromStorage: (siteId: string) => Promise<void>;
   addSite: (siteData: LocalSiteData) => Promise<void>;
   updateManifest: (siteId: string, manifest: Manifest) => Promise<void>;
   deleteSiteAndState: (siteId: string) => Promise<void>;
@@ -88,9 +91,6 @@ export const createSiteSlice: StateCreator<SiteSlice, [], [], SiteSlice> = (set,
       console.log(`[loadSite] Manifest loaded for: ${siteId}`, rawManifest);
       const manifest = rawManifest;
 
-      // Edit protection is only enforced where the platform supports it (browsers).
-      // On desktop a protected site opens without a prompt; its `manifest.auth`
-      // block is preserved untouched, just not enforced.
       const auth = manifest.auth;
       if (auth && requiresAuthentication(manifest)) {
         const appStore = get() as SiteSlice & AuthSlice;
@@ -129,6 +129,9 @@ export const createSiteSlice: StateCreator<SiteSlice, [], [], SiteSlice> = (set,
         }
       }));
 
+      // A no-op unless a sync engine is registered; lets sync pull a newer revision on open.
+      notifySiteOpened(siteId);
+
 
       // Migration system available if needed in the future
       // Currently no automatic migrations are required
@@ -153,6 +156,34 @@ export const createSiteSlice: StateCreator<SiteSlice, [], [], SiteSlice> = (set,
   },
   
   // --- This action is now safe to use because loadSite is no longer destructive ---
+  refreshSiteFromStorage: async (siteId) => {
+    // Nothing to refresh into: a site the store has never opened stays unloaded.
+    if (!get().getSiteById(siteId)) return;
+
+    const manifest = await localSiteFs.getManifestById(siteId);
+    if (!manifest) return;
+
+    const [contentFiles, layoutFiles, themeFiles, secrets] = await Promise.all([
+      localSiteFs.getSiteContentFiles(siteId),
+      localSiteFs.getSiteLayoutFiles(siteId),
+      localSiteFs.getSiteThemeFiles(siteId),
+      loadSiteSecretsFromDb(siteId),
+    ]);
+
+    set(produce((draft: SiteSlice) => {
+      const site = draft.sites.find(entry => entry.siteId === siteId);
+      if (!site) return;
+      // Replace what storage owns rather than merging: a file a pull removed must disappear
+      // here too, or the next save would write the stale copy back over it. Fields storage
+      // does not refresh for a pull (data files, other in-memory state) are left untouched.
+      site.manifest = manifest;
+      site.contentFiles = contentFiles;
+      site.layoutFiles = layoutFiles;
+      site.themeFiles = themeFiles;
+      site.secrets = secrets;
+    }));
+  },
+
   updateManifest: async (siteId, newManifest) => {
     await localSiteFs.saveManifest(siteId, newManifest);
     ensureStoragePersistence();

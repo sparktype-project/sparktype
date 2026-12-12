@@ -7,8 +7,6 @@ vi.mock('@/core/services/siteBuilder.service', () => ({
 vi.mock('@/core/services/siteSecrets.service', () => ({
   loadSiteSecretsFromDb: vi.fn(async () => ({})),
 }));
-vi.mock('@/core/utils/platform', () => ({ isTauriApp: () => false }));
-
 import { NetlifyProvider } from '../netlify.service';
 
 const CONFIG = { apiToken: 'tok', siteId: 'site-1' };

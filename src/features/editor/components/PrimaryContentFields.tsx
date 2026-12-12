@@ -2,7 +2,6 @@
 
 
 import { Input } from '@/core/components/ui/input';
-import { Label } from '@/core/components/ui/label';
 import type { MarkdownFrontmatter } from '@/core/types';
 
 // FIXED: The interface is now much stricter and safer.
@@ -26,13 +25,11 @@ export default function PrimaryContentFields({
 
   return (
     <div className="space-y-4 shrink-0">
-      <div className="space-y-2 mb-6 border-b pb-3">
-        <Label htmlFor="content-title" className="text-[10px] font-medium uppercase text-gray-400">
-          Title
-        </Label>
+      <div className="mb-6">
         <Input
           id="content-title"
-          placeholder="Enter a title..."
+          aria-label="Title"
+          placeholder="Title"
           value={frontmatter.title || ''}
           onChange={(e) => handleChange(e.target.value)}
           // These classes create the large, "invisible" input style

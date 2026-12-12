@@ -6,10 +6,6 @@ import { useAppStore } from '@/core/state/useAppStore';
 
 // Services and Config
 import { generateSiteId } from '@/core/libraries/utils';
-import {
-  EDIT_PROTECTION_UNAVAILABLE_MESSAGE,
-  isEditProtectionSupported,
-} from '@/core/services/authPolicy.service';
 import { getMergedThemeDataForForm } from '@/core/services/config/theme.service';
 import { GENERATOR_VERSION, CORE_THEMES } from '@/config/editorConfig';
 
@@ -40,9 +36,8 @@ export default function CreateSiteModal({ open, onOpenChange }: CreateSiteModalP
   // Form state
   const [siteTitle, setSiteTitle] = useState('');
   const [siteDescription, setSiteDescription] = useState('');
-  const [enableEditProtection, setEnableEditProtection] = useState(true);
+  const [enableEditProtection, setEnableEditProtection] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const editProtectionSupported = isEditProtectionSupported();
   const availableThemes = useMemo(() => CORE_THEMES, []);
   const [selectedTheme, setSelectedTheme] = useState<ThemeInfo | null>(availableThemes[0] || null);
 
@@ -52,7 +47,7 @@ export default function CreateSiteModal({ open, onOpenChange }: CreateSiteModalP
       // Reset form when closing
       setSiteTitle('');
       setSiteDescription('');
-      setEnableEditProtection(true);
+      setEnableEditProtection(false);
       setSelectedTheme(availableThemes[0] || null);
       setIsLoading(false);
     }
@@ -92,8 +87,8 @@ export default function CreateSiteModal({ open, onOpenChange }: CreateSiteModalP
 
       await addSite(newSiteData);
 
-      // Handle edit protection setup — desktop never offers or registers it.
-      if (isEditProtectionSupported() && enableEditProtection) {
+      // Handle edit protection setup
+      if (enableEditProtection) {
         try {
           const authResult = await registerSiteAuthentication(
             newSiteId,
@@ -197,8 +192,7 @@ export default function CreateSiteModal({ open, onOpenChange }: CreateSiteModalP
           </div>
 
           <div className="space-y-3 pt-2 border-t">
-            {editProtectionSupported ? (
-              <>
+            <>
                 <div className="flex items-center justify-between">
                   <div className="space-y-0.5">
                     <Label
@@ -223,10 +217,7 @@ export default function CreateSiteModal({ open, onOpenChange }: CreateSiteModalP
                     You'll be prompted to set up a passkey after creating the site.
                   </p>
                 )}
-              </>
-            ) : (
-              <p className="text-xs text-muted-foreground">{EDIT_PROTECTION_UNAVAILABLE_MESSAGE}</p>
-            )}
+            </>
           </div>
         </div>
 

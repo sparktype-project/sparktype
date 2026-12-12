@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**Sparktype** is a static site generator built with React, TypeScript, and Tauri. It creates both web applications and desktop applications for site editing and management.
+**Sparktype** is a static site generator built with React, TypeScript, and Vite. It is a web application for site editing and management.
 
 ## Development Commands
 
@@ -17,22 +17,10 @@ npm install
 npm run dev
 
 # Build for web deployment
-npm run build:web
+npm run build
 
 # Preview web build
-npm run preview:web
-```
-
-### Desktop Development (Tauri)
-```bash
-# Start Tauri development (desktop app)
-npm run tauri:dev
-
-# Build desktop application
-npm run tauri:build
-
-# Alternative Tauri dev command
-npm run tauri:start
+npm run preview
 ```
 
 ### Code Quality
@@ -48,7 +36,6 @@ npm run build
 
 ### Core Structure
 - **Frontend**: React 19 + TypeScript + Tailwind CSS + Vite
-- **Desktop**: Tauri 2.x with Rust backend
 - **State Management**: Zustand with slice-based architecture
 - **Routing**: React Router with hash-based routing
 - **Rich Text Editing**: Plate.js editor with BlockNote integration
@@ -58,7 +45,6 @@ npm run build
 - `src/features/` - Feature-specific components and logic (editor, site-settings, viewer)
 - `src/pages/` - Top-level page components
 - `src/components/` - Reusable UI components and editor plugins
-- `src-tauri/` - Rust backend for desktop functionality
 
 ### State Management Architecture
 The application uses Zustand with a slice-based pattern:
@@ -83,8 +69,7 @@ The application uses Zustand with a slice-based pattern:
 - **Images**: Multi-service support (local, Cloudinary) with presets
 
 ### Build Configuration
-- **Tauri Config**: `src-tauri/tauri.conf.json` - Desktop app configuration
-- **Vite Config**: Separate configs for web (`vite.config.web.ts`) and Tauri (`vite.config.ts`)
+- **Vite Config**: `vite.config.ts` (app), `vite.config.e2e.ts` (Playwright)
 - **TypeScript**: Strict mode with path mapping (`@/*` → `./src/*`)
 
 ## Important Notes
@@ -102,11 +87,6 @@ The application uses Zustand with a slice-based pattern:
 ### Authentication
 - WebAuthn-based authentication system
 - Credential storage in manifest for site access control
-
-### Dual Build Targets
-- Web builds exclude Tauri APIs and desktop-specific features
-- Desktop builds include full Tauri integration
-- Use environment detection for feature toggling
 
 ### File System
 - Content stored as markdown files with YAML frontmatter

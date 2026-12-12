@@ -18,22 +18,27 @@ import { DEFAULT_PAGE_LAYOUT_PATH } from '@/config/editorConfig';
 
 interface NewPageDialogProps {
   siteId: string;
-  children: ReactNode;
+  /** The element that opens the dialog. Omit when the dialog is controlled with `open`. */
+  children?: ReactNode;
   onComplete?: () => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
-export default function NewPageDialog({ siteId, children, onComplete }: NewPageDialogProps) {
+export default function NewPageDialog({ siteId, children, onComplete, open, onOpenChange }: NewPageDialogProps) {
   const navigate = useNavigate(); // Use the navigate hook for routing
-  const [isOpen, setIsOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isOpen = open ?? internalOpen;
   const [title, setTitle] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const site = useAppStore((state) => state.getSiteById(siteId));
   const { addOrUpdateContentFile } = useAppStore.getState();
 
-  const handleOpenChange = (open: boolean) => {
-    setIsOpen(open);
-    if (!open) {
+  const handleOpenChange = (next: boolean) => {
+    setInternalOpen(next);
+    onOpenChange?.(next);
+    if (!next) {
       setTimeout(() => {
         setTitle('');
         setIsSubmitting(false);
@@ -62,6 +67,9 @@ export default function NewPageDialog({ siteId, children, onComplete }: NewPageD
       title: title.trim(),
       layout: DEFAULT_PAGE_LAYOUT_PATH,
       date: new Date().toISOString().split('T')[0],
+      // New content starts as a draft; the first page of a new site is made the published
+      // homepage by the content store so the site is never stuck.
+      published: false,
     };
 
     const initialContent = `---\n${yaml.dump(frontmatter)}---\n\nStart writing your content here.\n`;
@@ -86,7 +94,7 @@ export default function NewPageDialog({ siteId, children, onComplete }: NewPageD
 
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>{children}</DialogTrigger>
+      {children && <DialogTrigger asChild>{children}</DialogTrigger>}
       <DialogContent className="sm:max-w-[425px]">
         <DialogHeader>
           <DialogTitle>Create a new page</DialogTitle>

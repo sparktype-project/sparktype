@@ -7,8 +7,9 @@ import {
   getCollection,
   updateCollection,
   deleteCollection,
+  getCollectionContent,
 } from '@/core/services/collections.service';
-import type { LayoutManifest, ParsedMarkdownFile, LayoutInfo } from '@/core/types';
+import type { LayoutManifest, LayoutInfo } from '@/core/types';
 import { getAvailableLayouts } from '@/core/services/config/configHelpers.service';
 
 // UI Components
@@ -25,7 +26,6 @@ import {
 } from '@/core/components/ui/accordion';
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -71,6 +71,7 @@ export default function CollectionSettingsSidebar({ siteId, collectionId }: Coll
   // Store actions
   const getSiteById = useAppStore(state => state.getSiteById);
   const updateManifest = useAppStore(state => state.updateManifest);
+  const deleteContentFile = useAppStore(state => state.deleteContentFileAndState);
   const siteData = getSiteById(siteId);
 
   const collection = useMemo(() => {
@@ -80,7 +81,7 @@ export default function CollectionSettingsSidebar({ siteId, collectionId }: Coll
 
   const itemCount = useMemo(() => {
     if (!siteData || !collection) return 0;
-    return (siteData.contentFiles || []).filter((file: ParsedMarkdownFile) => file.path.startsWith(collection.contentPath)).length;
+    return getCollectionContent(siteData, collection.id).length;
   }, [siteData, collection]);
 
   // Load the manifest for the collection's default item layout
@@ -145,7 +146,7 @@ export default function CollectionSettingsSidebar({ siteId, collectionId }: Coll
       };
       const updatedManifest = updateCollection(siteData.manifest, collection.id, updates);
       await updateManifest(siteId, updatedManifest);
-      toast.success('Collection updated successfully');
+      toast.success('Collection saved');
     } catch (error) {
       toast.error(`Failed to update collection: ${(error as Error).message}`);
     } finally {
@@ -153,21 +154,29 @@ export default function CollectionSettingsSidebar({ siteId, collectionId }: Coll
     }
   }, [siteData, collection, name, description, defaultItemLayout, siteId, updateManifest]);
 
-  const handleDelete = useCallback(async () => {
+  const handleDelete = useCallback(async (alsoDeleteItems: boolean) => {
     if (!siteData || !collection) return;
     try {
       setIsLoading(true);
-      const { manifest: updatedManifest } = deleteCollection(siteData.manifest, collection.id);
+      if (alsoDeleteItems) {
+        const items = getCollectionContent(siteData, collection.id);
+        for (const item of items) {
+          await deleteContentFile(siteId, item.path);
+        }
+      }
+      // Deleting items changes the manifest, so remove the collection from the current one.
+      const current = getSiteById(siteId) ?? siteData;
+      const { manifest: updatedManifest } = deleteCollection(current.manifest, collection.id);
       await updateManifest(siteId, updatedManifest);
-      toast.success(`Collection "${collection.name}" deleted successfully`);
-      navigate(`/sites/${siteId}/edit`);
+      toast.success(`Deleted "${collection.name}"`);
+      navigate(`/sites/${siteId}/collections`);
     } catch (error) {
       toast.error(`Failed to delete collection: ${(error as Error).message}`);
     } finally {
       setIsLoading(false);
       setDeleteDialogOpen(false);
     }
-  }, [siteData, collection, siteId, updateManifest, navigate]);
+  }, [siteData, collection, siteId, getSiteById, updateManifest, deleteContentFile, navigate]);
 
   if (!collection) {
     return <div className="p-4"><p className="text-sm text-muted-foreground">Collection not found</p></div>;
@@ -190,9 +199,13 @@ export default function CollectionSettingsSidebar({ siteId, collectionId }: Coll
                   <Label htmlFor="collection-name">Name</Label>
                   <Input id="collection-name" value={name} onChange={(e) => setName(e.target.value)} disabled={isLoading} />
                 </div>
+                <div className="space-y-1">
+                  <Label>Address</Label>
+                  <p className="text-sm text-muted-foreground">{`/${collection.contentPath.replace(/^content\//, '').replace(/\/$/, '')}`}</p>
+                </div>
                 <div className="space-y-2">
                   <Label htmlFor="collection-description">Description</Label>
-                  <Textarea id="collection-description" value={description} onChange={(e) => setDescription(e.target.value)} disabled={isLoading} rows={3} placeholder="Optional description..." />
+                  <Textarea id="collection-description" value={description} onChange={(e) => setDescription(e.target.value)} disabled={isLoading} rows={3} placeholder="Optional" />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="item-layout-select">Item layout</Label>
@@ -211,7 +224,7 @@ export default function CollectionSettingsSidebar({ siteId, collectionId }: Coll
                 </div>
                 {hasChanges && (
                   <Button onClick={handleSave} disabled={isLoading || !name.trim() || !defaultItemLayout} className="w-full">
-                    {isLoading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Saving...</> : <><Save className="h-4 w-4 mr-2" />Save Changes</>}
+                    {isLoading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Saving</> : <><Save className="h-4 w-4 mr-2" />Save changes</>}
                   </Button>
                 )}
               </div>
@@ -225,21 +238,34 @@ export default function CollectionSettingsSidebar({ siteId, collectionId }: Coll
         <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
           <AlertDialogTrigger asChild>
             <Button variant="destructive" size="sm" className="w-full">
-              <Trash2 className="h-4 w-4 mr-2" />Delete Collection
+              <Trash2 className="h-4 w-4 mr-2" />Delete collection
             </Button>
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete Collection</AlertDialogTitle>
+              <AlertDialogTitle>{`Delete ${collection.name}?`}</AlertDialogTitle>
               <AlertDialogDescription>
-                Are you sure you want to delete "{collection.name}"? This will not delete the {itemCount} content files, but they will no longer be part of a collection. This action cannot be undone.
+                {itemCount === 0
+                  ? "It has no items. This can't be undone."
+                  : itemCount === 1
+                    ? "Keep its item as a page, or delete it too. This can't be undone."
+                    : `Keep its ${itemCount} items as pages, or delete them too. This can't be undone.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction onClick={handleDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90" disabled={isLoading}>
-                {isLoading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Deleting...</> : 'Delete Collection'}
-              </AlertDialogAction>
+              <AlertDialogCancel disabled={isLoading}>Cancel</AlertDialogCancel>
+              {itemCount > 0 && (
+                <Button variant="destructive" onClick={() => handleDelete(true)} disabled={isLoading}>
+                  {itemCount === 1 ? 'Delete collection and its item' : `Delete collection and ${itemCount} items`}
+                </Button>
+              )}
+              <Button
+                variant={itemCount > 0 ? 'outline' : 'destructive'}
+                onClick={() => handleDelete(false)}
+                disabled={isLoading}
+              >
+                {isLoading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Deleting</> : itemCount > 0 ? 'Delete collection, keep items' : 'Delete collection'}
+              </Button>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

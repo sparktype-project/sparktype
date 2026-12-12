@@ -18,20 +18,22 @@ export async function createUnprotectedSite(page: Page, siteTitle: string): Prom
   await page.getByLabel('Site Title').fill(siteTitle);
   await page.getByLabel('Site Description (Optional)').fill('Playwright smoke test site');
   const editProtectionSwitch = page.locator('#edit-protection');
-  await expect(editProtectionSwitch).toHaveAttribute('data-state', 'checked');
-  await editProtectionSwitch.evaluate((node) => {
-    if (!(node instanceof HTMLElement)) {
-      throw new Error('Edit protection switch not found');
-    }
-    node.click();
-  });
+  // Edit protection is off by default now; switch it off only if a build still has it on.
+  if ((await editProtectionSwitch.getAttribute('data-state')) === 'checked') {
+    await editProtectionSwitch.evaluate((node) => {
+      if (!(node instanceof HTMLElement)) {
+        throw new Error('Edit protection switch not found');
+      }
+      node.click();
+    });
+  }
   await expect(editProtectionSwitch).toHaveAttribute('data-state', 'unchecked');
   await page.getByRole('button', { name: 'Create Site' }).click();
 
-  await expect(page).toHaveURL(/#\/sites\/.+\/edit$/);
+  await expect(page).toHaveURL(/#\/sites\/.+\/pages$/);
   await expect(page.getByRole('heading', { name: 'Create your first page' })).toBeVisible();
 
-  const match = page.url().match(/#\/sites\/([^/]+)\/edit$/);
+  const match = page.url().match(/#\/sites\/([^/]+)\/pages$/);
   if (!match) {
     throw new Error(`Could not extract site id from URL: ${page.url()}`);
   }

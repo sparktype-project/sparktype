@@ -68,6 +68,8 @@ export function useFileContent(siteId: string, filePath: string, isNewFileMode: 
               layout: collectionContext.collectionItemLayout,
               displayCollection: false,
               date: new Date().toISOString().split('T')[0],
+              // New content starts as a draft.
+              published: false,
               // Add any collection-specific defaults here
             });
           } else {
@@ -77,6 +79,8 @@ export function useFileContent(siteId: string, filePath: string, isNewFileMode: 
               layout: DEFAULT_PAGE_LAYOUT_PATH,
               displayCollection: false,
               date: new Date().toISOString().split('T')[0],
+              // New content starts as a draft.
+              published: false,
             });
           }
 
@@ -164,6 +168,15 @@ export function useFileContent(siteId: string, filePath: string, isNewFileMode: 
     onContentModified();
   }, [isNewFileMode, onContentModified]);
 
+  /**
+   * Replaces the frontmatter wholesale rather than merging a partial update. Callers that hold
+   * the complete stored object (the sync reload) use this so deleted keys stay deleted. It does
+   * not mark the page as modified.
+   */
+  const replaceFrontmatter = useCallback((next: PageFrontmatter) => {
+    setFrontmatter(next);
+  }, []);
+
   // Store pending slug changes (for existing files, only applied on save)
   const [pendingSlug, setPendingSlug] = useState<string | null>(null);
 
@@ -179,6 +192,13 @@ export function useFileContent(siteId: string, filePath: string, isNewFileMode: 
       onContentModified(); // Mark as having unsaved changes
     }
   }, [isNewFileMode, onContentModified]);
+
+  /** Drop a pending address change and show the page's stored address again. */
+  const resetSlugChange = useCallback(() => {
+    const file = site?.contentFiles?.find(f => f.path === filePath);
+    setPendingSlug(null);
+    setSlugState(isNewFileMode ? '' : (file?.slug ?? filePath.replace(/^content\//, '').replace(/\.md$/, '')));
+  }, [site, filePath, isNewFileMode]);
 
   // Function to apply pending slug changes when saving
   const applyPendingSlugChange = useCallback(async (getCurrentContent: () => string, getCurrentFrontmatter: () => MarkdownFrontmatter | null) => {
@@ -246,8 +266,10 @@ export function useFileContent(siteId: string, filePath: string, isNewFileMode: 
     slug, 
     setSlug, 
     handleFrontmatterChange, 
+    replaceFrontmatter,
     onContentModified,
     applyPendingSlugChange,
+    resetSlugChange,
     hasPendingSlugChange: !!pendingSlug
   };
 }

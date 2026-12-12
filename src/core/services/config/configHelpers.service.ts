@@ -76,6 +76,26 @@ export async function getThemeAssetContent(
 }
 
 /**
+ * A theme file as bytes, for files that are not text (images, fonts): reading them as text
+ * would corrupt them. Core themes are fetched from `/themes`, custom themes from storage.
+ */
+export async function getThemeAssetBytes(
+  context: { siteId: string },
+  themeName: string,
+  assetPath: string
+): Promise<Blob | null> {
+    if (!isCoreTheme(themeName)) {
+        return assetStorage.getCustomThemeFileBlob(context.siteId, themeName, assetPath);
+    }
+    try {
+        const res = await fetch(`/themes/${themeName}/${assetPath}`);
+        return res.ok ? await res.blob() : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
  * Fetches the raw string content of any asset (theme or layout).
  * It intelligently delegates loading to the appropriate source: public assets for core types,
  * and the dedicated assetStorage service for all custom, site-specific types.

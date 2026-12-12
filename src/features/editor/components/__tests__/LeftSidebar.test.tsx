@@ -5,8 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import LeftSidebar from '../LeftSidebar';
 import { createSiteFixture } from '@/test/support/siteFixtures';
 
-const { isTauriAppMock, storeState, downloadSiteBackupMock, authenticateForSiteMock } = vi.hoisted(() => ({
-  isTauriAppMock: vi.fn(),
+const { storeState, downloadSiteBackupMock, authenticateForSiteMock } = vi.hoisted(() => ({
   storeState: {} as Record<string, unknown>,
   downloadSiteBackupMock: vi.fn(),
   authenticateForSiteMock: vi.fn(),
@@ -14,10 +13,6 @@ const { isTauriAppMock, storeState, downloadSiteBackupMock, authenticateForSiteM
 
 vi.mock('@/core/services/backup/downloadSiteBackup', () => ({
   downloadSiteBackup: downloadSiteBackupMock,
-}));
-
-vi.mock('@/core/utils/platform', () => ({
-  isTauriApp: isTauriAppMock,
 }));
 
 // Selector-aware store mock: the component reads one member per selector call.
@@ -68,26 +63,7 @@ describe('LeftSidebar export backup gate', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
   });
 
-  test('warns about exported credentials for a protected site on desktop', async () => {
-    isTauriAppMock.mockReturnValue(true);
-    const site = createSiteFixture('basicSite', { siteId: 'protected-desktop' });
-    site.manifest.auth = {
-      publicKey: 'pk-1',
-      credentialId: 'cred-1',
-      requiresAuth: true,
-      registeredAt: '2025-01-01T00:00:00.000Z',
-    };
-    storeState.getSiteById = () => site;
-
-    renderSidebar('protected-desktop');
-    await userEvent.click(screen.getByRole('button', { name: /export site backup/i }));
-
-    expect(screen.getByText(CREDENTIAL_WARNING)).toBeInTheDocument();
-    expect(screen.getByText('Keep this backup secure:')).toBeInTheDocument();
-  });
-
   test('warns about exported credentials for a protected site in the browser', async () => {
-    isTauriAppMock.mockReturnValue(false);
     const site = createSiteFixture('basicSite', { siteId: 'protected-browser' });
     site.manifest.auth = {
       publicKey: 'pk-1',
@@ -103,9 +79,8 @@ describe('LeftSidebar export backup gate', () => {
     expect(screen.getByText(CREDENTIAL_WARNING)).toBeInTheDocument();
   });
 
-  test('exports a protected site on desktop without prompting for authentication', async () => {
-    isTauriAppMock.mockReturnValue(true);
-    const site = createSiteFixture('basicSite', { siteId: 'protected-desktop-export' });
+  test('exports a protected site without prompting for authentication', async () => {
+    const site = createSiteFixture('basicSite', { siteId: 'protected-export' });
     site.manifest.auth = {
       publicKey: 'pk-1',
       credentialId: 'cred-1',
@@ -120,7 +95,7 @@ describe('LeftSidebar export backup gate', () => {
       revokeObjectURL: vi.fn(),
     });
 
-    renderSidebar('protected-desktop-export');
+    renderSidebar('protected-export');
     await userEvent.click(screen.getByRole('button', { name: /export site backup/i }));
     await userEvent.click(screen.getByRole('button', { name: 'I Understand, Export Backup' }));
 
@@ -131,7 +106,6 @@ describe('LeftSidebar export backup gate', () => {
   });
 
   test('exports an unprotected site without the credentials warning', () => {
-    isTauriAppMock.mockReturnValue(false);
     const site = createSiteFixture('basicSite', { siteId: 'unprotected-site' });
     storeState.getSiteById = () => site;
 

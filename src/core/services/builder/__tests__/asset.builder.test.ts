@@ -3,12 +3,14 @@ import { createSiteFixture } from '@/test/support/siteFixtures';
 const {
   getJsonAssetMock,
   getThemeAssetContentMock,
+  getThemeAssetBytesMock,
   getActiveImageServiceMock,
   cleanupOrphanedImagesMock,
   generateMediaManifestMock,
 } = vi.hoisted(() => ({
   getJsonAssetMock: vi.fn(),
   getThemeAssetContentMock: vi.fn(),
+  getThemeAssetBytesMock: vi.fn(),
   getActiveImageServiceMock: vi.fn(),
   cleanupOrphanedImagesMock: vi.fn(),
   generateMediaManifestMock: vi.fn(),
@@ -17,6 +19,7 @@ const {
 vi.mock('@/core/services/config/configHelpers.service', () => ({
   getJsonAsset: getJsonAssetMock,
   getThemeAssetContent: getThemeAssetContentMock,
+  getThemeAssetBytes: getThemeAssetBytesMock,
   getAssetContent: vi.fn(),
 }));
 
@@ -77,6 +80,25 @@ describe('asset.builder', () => {
     expect(bundle['_site/themes/starter/base.hbs']).toBe('<html>{{{body}}}</html>');
     expect(bundle['_site/themes/starter/layouts/page/index.hbs']).toBe('<main>{{{content}}}</main>');
     expect(bundle['_site/data/media.json']).toContain('assets/originals/logo.png');
+  });
+
+  test('a theme image or font is bundled as the file itself, not read as text', async () => {
+    const logo = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff])]);
+    getJsonAssetMock.mockResolvedValue({
+      files: [{ path: 'base.hbs' }, { path: 'images/logo.png' }, { path: 'fonts/body.woff2' }],
+      layouts: [],
+    });
+    getThemeAssetBytesMock.mockImplementation(async (_siteData, _themeName, assetPath) =>
+      assetPath === 'images/logo.png' || assetPath === 'fonts/body.woff2' ? logo : null,
+    );
+    const bundle: Record<string, Blob | string> = {};
+
+    await bundleAllAssets(bundle, createSiteFixture('imageHeavySite'));
+
+    expect(bundle['_site/themes/starter/images/logo.png']).toBe(logo);
+    expect(bundle['_site/themes/starter/fonts/body.woff2']).toBe(logo);
+    expect(getThemeAssetContentMock).not.toHaveBeenCalledWith(expect.anything(), 'starter', 'images/logo.png');
+    expect(bundle['_site/themes/starter/base.hbs']).toBe('<html>{{{body}}}</html>');
   });
 
   test('bundles local images that are referenced only from the markdown body', async () => {

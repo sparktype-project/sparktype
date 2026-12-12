@@ -5,14 +5,10 @@ import { resetIndexedDbForTests } from '@/test/support/storage';
 import { readPublishHistory, recordPublishEntry, type PublishHistoryEntry } from '../../history/publishHistory.service';
 import { gitSyncService } from '../../gitSync.service';
 
-const { rollbackGitHubMock, restoreDeployMock, isTauriAppMock } = vi.hoisted(() => ({
+const { rollbackGitHubMock } = vi.hoisted(() => ({
   rollbackGitHubMock: vi.fn(),
-  restoreDeployMock: vi.fn(),
-  isTauriAppMock: vi.fn(),
 }));
 vi.mock('../githubRollback', () => ({ rollbackGitHub: rollbackGitHubMock }));
-vi.mock('../../netlify.tauri.service', () => ({ netlifyTauriService: { restoreDeploy: restoreDeployMock } }));
-vi.mock('@/core/utils/platform', () => ({ isTauriApp: isTauriAppMock }));
 
 import { canRollbackTo, rollbackSite } from '../rollbackSite';
 
@@ -63,17 +59,12 @@ describe('canRollbackTo', () => {
     for (const candidate of all.slice(1)) expect(canRollbackTo(site, candidate, all)).toBe(false);
   });
 
-  test('Netlify needs a recorded deploy id and the desktop app', () => {
+  test('Netlify entries cannot be rolled back from the browser', () => {
     const site = netlifySite();
     const all = [
       entry('new', { provider: 'netlify', target: 'netlify:nl-1', commitSHA: undefined, deployId: 'd2' }),
       entry('old', { provider: 'netlify', target: 'netlify:nl-1', commitSHA: undefined, deployId: 'd1' }),
-      entry('noid', { provider: 'netlify', target: 'netlify:nl-1', commitSHA: undefined }),
     ];
-    isTauriAppMock.mockReturnValue(true);
-    expect(canRollbackTo(site, all[1], all)).toBe(true);
-    expect(canRollbackTo(site, all[2], all)).toBe(false);
-    isTauriAppMock.mockReturnValue(false);
     expect(canRollbackTo(site, all[1], all)).toBe(false);
   });
 
@@ -92,7 +83,6 @@ describe('canRollbackTo', () => {
 describe('rollbackSite', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
-    isTauriAppMock.mockReturnValue(true);
     await resetIndexedDbForTests();
   });
 
@@ -141,20 +131,6 @@ describe('rollbackSite', () => {
     expect(recorded.commitSHA).toBeUndefined();
     expect(previous).toEqual(old);
     expect(await gitSyncService.getSyncState(site.siteId)).toBeNull();
-  });
-
-  test('Netlify: restores the recorded deploy through the API and records the result', async () => {
-    const site = netlifySite();
-    const old = entry('old', { provider: 'netlify', target: 'netlify:nl-1', commitSHA: undefined, deployId: 'deploy-1' });
-    await recordPublishEntry(site.siteId, old);
-    restoreDeployMock.mockResolvedValue({ success: true, message: 'Previous deploy restored.', deployId: 'deploy-1', url: 'https://d1.netlify.app' });
-
-    const result = await rollbackSite(site, old);
-
-    expect(restoreDeployMock).toHaveBeenCalledWith('nl-token', 'nl-1', 'deploy-1');
-    expect(result.success).toBe(true);
-    const [recorded] = await readPublishHistory(site.siteId);
-    expect(recorded).toMatchObject({ kind: 'rollback', provider: 'netlify', deployId: 'deploy-1', restoredFrom: 'old', url: 'https://d1.netlify.app' });
   });
 
   test('refuses an entry that cannot be rolled back, without calling any provider or recording', async () => {

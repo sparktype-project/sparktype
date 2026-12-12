@@ -5,8 +5,6 @@ import { exportSiteToZip } from './download.service';
 import { NetlifyProvider } from '../publishing/netlify.service';
 import { GitHubProvider } from '../publishing/git.service';
 import { slugify } from '@/core/libraries/utils';
-import { tauriFileDownloadService } from '../tauri/fileDownload.service';
-import { isTauriApp } from '@/core/utils/platform';
 import { createStepReporter, trackProgress } from './progress';
 import type { PublishLogLine } from './history/publishHistory.service';
 import { recordPublishEntry } from './history/publishHistory.service';
@@ -154,40 +152,18 @@ async function publishToZip(siteData: LocalSiteData, onProgress: PublishProgress
     progress.start('upload');
     const siteName = siteData.manifest.title || 'sparktype-site';
 
-    if (isTauriApp()) {
-      // Use Tauri file download service to save to Downloads folder
-      const savedPath = await tauriFileDownloadService.downloadSiteZip(blob, siteName, true);
+    const filename = `${slugify(siteName)}.zip`;
+    const downloadUrl = URL.createObjectURL(blob);
+    progress.complete('upload');
+    progress.start('finalise');
+    progress.complete('finalise');
 
-      if (savedPath) {
-        progress.complete('upload');
-        progress.start('finalise');
-        progress.complete('finalise');
-        return {
-          success: true,
-          message: `Site exported successfully to: ${savedPath}`,
-          filename: savedPath.split('/').pop() || 'export.zip'
-        };
-      } else {
-        return {
-          success: false,
-          message: 'Export cancelled by user'
-        };
-      }
-    } else {
-      // Web fallback - create download URL
-      const filename = `${slugify(siteName)}.zip`;
-      const downloadUrl = URL.createObjectURL(blob);
-      progress.complete('upload');
-      progress.start('finalise');
-      progress.complete('finalise');
-
-      return {
-        success: true,
-        message: 'Site bundle generated successfully!',
-        downloadUrl,
-        filename
-      };
-    }
+    return {
+      success: true,
+      message: 'Site bundle generated successfully!',
+      downloadUrl,
+      filename
+    };
   } catch (error) {
     console.error('[Publishing Service] ZIP export failed:', error);
     return {

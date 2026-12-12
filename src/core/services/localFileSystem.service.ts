@@ -1,6 +1,7 @@
 import localforage from 'localforage';
 import { type LocalSiteData, type ParsedMarkdownFile, type Manifest, type RawFile } from '@/core/types';
 import { stringifyToMarkdown, parseMarkdownString } from '@/core/libraries/markdownParser';
+import { emitSiteChange } from '@/core/services/sync/changeBus';
 import {
   clearBlobNamespace,
   getStorageHealth,
@@ -33,6 +34,32 @@ const STORE_NAMES = {
   themes: 'siteThemeFiles',
   dataFiles: 'siteDataFiles',
 } as const;
+
+/**
+ * Per-site async mutex for local writes.
+ *
+ * A pull's apply and every editor write for the same site must never interleave: without this a
+ * save that lands mid-apply is silently overwritten by the applied tree, and a save that starts
+ * before the apply is not noticed by the engine's generation check. Distinct sites never block
+ * each other, and a throwing operation releases the lock for the next caller.
+ */
+const siteWriteLocks = new Map<string, Promise<void>>();
+
+export function runExclusiveForSite<T>(siteId: string, fn: () => Promise<T>): Promise<T> {
+  const previous = siteWriteLocks.get(siteId) ?? Promise.resolve();
+  const result = previous.then(fn, fn);
+  const settled = result.then(
+    () => undefined,
+    () => undefined,
+  );
+
+  siteWriteLocks.set(siteId, settled);
+  void settled.then(() => {
+    if (siteWriteLocks.get(siteId) === settled) siteWriteLocks.delete(siteId);
+  });
+
+  return result;
+}
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   return Promise.race([
@@ -176,7 +203,12 @@ export async function getSiteThemeFiles(siteId: string): Promise<RawFile[]> {
   return (await readMetadata<RawFile[]>(STORE_NAMES.themes, siteId)) ?? [];
 }
 
-export async function saveSite(siteData: LocalSiteData): Promise<void> {
+export function saveSite(siteData: LocalSiteData): Promise<void> {
+  return runExclusiveForSite(siteData.siteId, () => saveSiteWithinLock(siteData));
+}
+
+/** `saveSite` for a caller that already holds `runExclusiveForSite` for the site. */
+export async function saveSiteWithinLock(siteData: LocalSiteData): Promise<void> {
   await withSiteOperation(siteData.siteId, 'site-save', async () => {
     await Promise.all([
       writeMetadata(STORE_NAMES.manifests, siteData.siteId, siteData.manifest),
@@ -188,9 +220,15 @@ export async function saveSite(siteData: LocalSiteData): Promise<void> {
       writeMetadata(STORE_NAMES.dataFiles, siteData.siteId, siteData.dataFiles ?? {}),
     ]);
   });
+
+  emitSiteChange(siteData.siteId, 'site');
 }
 
-export async function deleteSite(siteId: string): Promise<void> {
+export function deleteSite(siteId: string): Promise<void> {
+  return runExclusiveForSite(siteId, () => deleteSiteWithinLock(siteId));
+}
+
+async function deleteSiteWithinLock(siteId: string): Promise<void> {
   const { clearSiteDerivativeCache } = await import('./images/derivativeCache.service');
   const { deleteSiteSecretsFromDb } = await import('./siteSecrets.service');
   const { deleteImageRegistry } = await import('./images/imageRegistry.service');
@@ -198,6 +236,7 @@ export async function deleteSite(siteId: string): Promise<void> {
   const { gitSyncService } = await import('./publishing/gitSync.service');
   const { clearPublishHistory } = await import('./publishing/history/publishHistory.service');
   const { clearBackupRecord } = await import('./backup/backupTracking.service');
+  const { servicesSyncState } = await import('./sync/syncState');
 
   await withSiteOperation(siteId, 'site-delete', async () => {
     await Promise.all([
@@ -210,6 +249,7 @@ export async function deleteSite(siteId: string): Promise<void> {
       deleteImageRegistry(siteId),
       deleteCustomAssetsForSite(siteId),
       gitSyncService.clearSyncState(siteId),
+      servicesSyncState.clear(siteId),
       clearPublishHistory(siteId),
       clearBlobNamespace('images', siteId),
       clearSiteDerivativeCache(siteId),
@@ -219,37 +259,50 @@ export async function deleteSite(siteId: string): Promise<void> {
   });
 }
 
-export async function saveManifest(siteId: string, manifest: Manifest): Promise<void> {
-  await withSiteOperation(siteId, 'manifest-save', async () => {
-    await writeMetadata(STORE_NAMES.manifests, siteId, manifest);
-  }, { title: manifest.title });
+export function saveManifest(siteId: string, manifest: Manifest): Promise<void> {
+  return runExclusiveForSite(siteId, async () => {
+    await withSiteOperation(siteId, 'manifest-save', async () => {
+      await writeMetadata(STORE_NAMES.manifests, siteId, manifest);
+    }, { title: manifest.title });
+
+    emitSiteChange(siteId, 'manifest');
+  });
 }
 
-export async function saveContentFile(siteId: string, filePath: string, rawMarkdownContent: string): Promise<ParsedMarkdownFile> {
-  return withSiteOperation(siteId, 'content-save', async () => {
-    const contentFiles = (await readMetadata<ParsedMarkdownFile[]>(STORE_NAMES.content, siteId)) ?? [];
-    const { frontmatter, content } = parseMarkdownString(rawMarkdownContent);
-    const fileSlug = filePath.replace(/^content\//, '').replace(/\.md$/, '');
-    const savedFile: ParsedMarkdownFile = { slug: fileSlug, path: filePath, frontmatter, content };
+export function saveContentFile(siteId: string, filePath: string, rawMarkdownContent: string): Promise<ParsedMarkdownFile> {
+  return runExclusiveForSite(siteId, async () => {
+    const savedFile = await withSiteOperation(siteId, 'content-save', async () => {
+      const contentFiles = (await readMetadata<ParsedMarkdownFile[]>(STORE_NAMES.content, siteId)) ?? [];
+      const { frontmatter, content } = parseMarkdownString(rawMarkdownContent);
+      const fileSlug = filePath.replace(/^content\//, '').replace(/\.md$/, '');
+      const savedFile: ParsedMarkdownFile = { slug: fileSlug, path: filePath, frontmatter, content };
 
-    const fileIndex = contentFiles.findIndex((file) => file.path === filePath);
-    if (fileIndex > -1) {
-      contentFiles[fileIndex] = savedFile;
-    } else {
-      contentFiles.push(savedFile);
-    }
+      const fileIndex = contentFiles.findIndex((file) => file.path === filePath);
+      if (fileIndex > -1) {
+        contentFiles[fileIndex] = savedFile;
+      } else {
+        contentFiles.push(savedFile);
+      }
 
-    await writeMetadata(STORE_NAMES.content, siteId, contentFiles);
+      await writeMetadata(STORE_NAMES.content, siteId, contentFiles);
+      return savedFile;
+    }, { filePath });
+
+    emitSiteChange(siteId, 'content');
     return savedFile;
-  }, { filePath });
+  });
 }
 
-export async function deleteContentFile(siteId: string, filePath: string): Promise<void> {
-  await withSiteOperation(siteId, 'content-delete', async () => {
-    const contentFiles = (await readMetadata<ParsedMarkdownFile[]>(STORE_NAMES.content, siteId)) ?? [];
-    const updatedContentFiles = contentFiles.filter((file) => file.path !== filePath);
-    await writeMetadata(STORE_NAMES.content, siteId, updatedContentFiles);
-  }, { filePath });
+export function deleteContentFile(siteId: string, filePath: string): Promise<void> {
+  return runExclusiveForSite(siteId, async () => {
+    await withSiteOperation(siteId, 'content-delete', async () => {
+      const contentFiles = (await readMetadata<ParsedMarkdownFile[]>(STORE_NAMES.content, siteId)) ?? [];
+      const updatedContentFiles = contentFiles.filter((file) => file.path !== filePath);
+      await writeMetadata(STORE_NAMES.content, siteId, updatedContentFiles);
+    }, { filePath });
+
+    emitSiteChange(siteId, 'content');
+  });
 }
 
 export async function getContentFileRaw(siteId: string, filePath: string): Promise<string | null> {
@@ -262,25 +315,29 @@ export async function getContentFileRaw(siteId: string, filePath: string): Promi
   return stringifyToMarkdown(fileData.frontmatter, fileData.content);
 }
 
-export async function moveContentFiles(siteId: string, pathsToMove: { oldPath: string; newPath: string }[]): Promise<void> {
-  await withSiteOperation(siteId, 'content-move', async () => {
-    const contentFiles = (await readMetadata<ParsedMarkdownFile[]>(STORE_NAMES.content, siteId)) ?? [];
+export function moveContentFiles(siteId: string, pathsToMove: { oldPath: string; newPath: string }[]): Promise<void> {
+  return runExclusiveForSite(siteId, async () => {
+    await withSiteOperation(siteId, 'content-move', async () => {
+      const contentFiles = (await readMetadata<ParsedMarkdownFile[]>(STORE_NAMES.content, siteId)) ?? [];
 
-    const updatedFiles = contentFiles.map((file) => {
-      const moveInstruction = pathsToMove.find((pathMapping) => pathMapping.oldPath === file.path);
-      if (!moveInstruction) {
-        return file;
-      }
+      const updatedFiles = contentFiles.map((file) => {
+        const moveInstruction = pathsToMove.find((pathMapping) => pathMapping.oldPath === file.path);
+        if (!moveInstruction) {
+          return file;
+        }
 
-      const newSlug = moveInstruction.newPath.replace(/^content\//, '').replace(/\.md$/, '');
-      return { ...file, path: moveInstruction.newPath, slug: newSlug };
-    });
+        const newSlug = moveInstruction.newPath.replace(/^content\//, '').replace(/\.md$/, '');
+        return { ...file, path: moveInstruction.newPath, slug: newSlug };
+      });
 
-    await writeMetadata(STORE_NAMES.content, siteId, updatedFiles);
-  }, { count: pathsToMove.length });
+      await writeMetadata(STORE_NAMES.content, siteId, updatedFiles);
+    }, { count: pathsToMove.length });
+
+    emitSiteChange(siteId, 'content');
+  });
 }
 
-export async function saveImageAsset(siteId: string, imagePath: string, imageData: Blob): Promise<void> {
+export function saveImageAsset(siteId: string, imagePath: string, imageData: Blob): Promise<void> {
   if (!(imageData instanceof Blob)) {
     throw new Error(`Invalid image data: expected Blob, got ${typeof imageData}`);
   }
@@ -289,9 +346,13 @@ export async function saveImageAsset(siteId: string, imagePath: string, imageDat
     throw new Error('Cannot save empty image data');
   }
 
-  await withSiteOperation(siteId, 'image-upload', async () => {
-    await writeBlob('images', siteId, imagePath, imageData);
-  }, { imagePath, sizeBytes: imageData.size });
+  return runExclusiveForSite(siteId, async () => {
+    await withSiteOperation(siteId, 'image-upload', async () => {
+      await writeBlob('images', siteId, imagePath, imageData);
+    }, { imagePath, sizeBytes: imageData.size });
+
+    emitSiteChange(siteId, 'image');
+  });
 }
 
 export async function getImageAsset(siteId: string, imagePath: string): Promise<Blob | null> {
@@ -349,7 +410,12 @@ export async function getAllImageAssetsForSite(siteId: string): Promise<Record<s
  * without destroying the rest of the site's images. Image cleanup must not use it to prune —
  * removing an original means calling `deleteImageAsset` for that path.
  */
-export async function saveAllImageAssetsForSite(siteId: string, assets: Record<string, Blob>): Promise<void> {
+export function saveAllImageAssetsForSite(siteId: string, assets: Record<string, Blob>): Promise<void> {
+  return runExclusiveForSite(siteId, () => saveAllImageAssetsForSiteWithinLock(siteId, assets));
+}
+
+/** `saveAllImageAssetsForSite` for a caller that already holds `runExclusiveForSite`. */
+export async function saveAllImageAssetsForSiteWithinLock(siteId: string, assets: Record<string, Blob>): Promise<void> {
   await withSiteOperation(siteId, 'image-bulk-import', async () => {
     await Promise.all(
       Object.entries(assets).map(async ([path, blob]) => {
@@ -357,6 +423,8 @@ export async function saveAllImageAssetsForSite(siteId: string, assets: Record<s
       })
     );
   }, { count: Object.keys(assets).length });
+
+  emitSiteChange(siteId, 'image');
 }
 
 /**
@@ -368,7 +436,12 @@ export async function saveAllImageAssetsForSite(siteId: string, assets: Record<s
  * because `readBlob` reports a failed read as absence. Callers must only drop the image's
  * registry record after this resolves.
  */
-export async function deleteImageAsset(siteId: string, imagePath: string): Promise<void> {
+export function deleteImageAsset(siteId: string, imagePath: string): Promise<void> {
+  return runExclusiveForSite(siteId, () => deleteImageAssetWithinLock(siteId, imagePath));
+}
+
+/** `deleteImageAsset` for a caller that already holds `runExclusiveForSite`. */
+export async function deleteImageAssetWithinLock(siteId: string, imagePath: string): Promise<void> {
   await withSiteOperation(siteId, 'image-delete', async () => {
     await removeBlob('images', siteId, imagePath);
     await removeLegacyImageAsset(siteId, imagePath);
@@ -378,12 +451,18 @@ export async function deleteImageAsset(siteId: string, imagePath: string): Promi
       throw new Error(`Stored image could not be deleted: ${imagePath}`);
     }
   }, { imagePath });
+
+  emitSiteChange(siteId, 'image');
 }
 
-export async function saveDataFile(siteId: string, dataFilePath: string, content: string): Promise<void> {
-  const dataFileMap = (await readMetadata<Record<string, string>>(STORE_NAMES.dataFiles, siteId)) ?? {};
-  dataFileMap[dataFilePath] = content;
-  await writeMetadata(STORE_NAMES.dataFiles, siteId, dataFileMap);
+export function saveDataFile(siteId: string, dataFilePath: string, content: string): Promise<void> {
+  return runExclusiveForSite(siteId, async () => {
+    const dataFileMap = (await readMetadata<Record<string, string>>(STORE_NAMES.dataFiles, siteId)) ?? {};
+    dataFileMap[dataFilePath] = content;
+    await writeMetadata(STORE_NAMES.dataFiles, siteId, dataFileMap);
+
+    emitSiteChange(siteId, 'data');
+  });
 }
 
 export async function getDataFileContent(siteId: string, dataFilePath: string): Promise<string | null> {

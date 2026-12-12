@@ -25,6 +25,9 @@ interface PageMetadataFormProps {
 
   /** The parsed manifest of the currently selected Content Type (Layout). Can be null if none is selected. */
   layoutManifest: LayoutManifest | null;
+
+  /** Frontmatter keys to leave out of the form because another control edits them. */
+  hiddenFields?: string[];
 }
 
 /**
@@ -37,6 +40,7 @@ export default function PageMetadataForm({
   frontmatter,
   onFrontmatterChange,
   layoutManifest,
+  hiddenFields,
 }: PageMetadataFormProps) {
 
   // Define the custom widgets that can be used by the SchemaDrivenForm.
@@ -83,8 +87,12 @@ export default function PageMetadataForm({
       Object.assign(finalUiSchema, customUiSchema);
     }
 
+    for (const field of hiddenFields ?? []) {
+      if (finalSchema.properties) delete finalSchema.properties[field];
+    }
+
     return { schema: finalSchema, uiSchema: finalUiSchema };
-  }, [layoutManifest]);
+  }, [layoutManifest, hiddenFields]);
 
 
   // Check if there are any fields to render after merging.

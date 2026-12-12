@@ -3,7 +3,6 @@
 import { type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/core/libraries/utils';
-import { usePlatformContext } from '@/core/providers/PlatformContext.shared';
 
 interface UnifiedHeaderProps {
   children: ReactNode;
@@ -18,53 +17,9 @@ export default function UnifiedHeader({
   showLogo = true,
   className
 }: UnifiedHeaderProps) {
-  const { isTauri, isDesktop } = usePlatformContext();
-
-  // For Tauri Desktop: Custom titlebar with draggable area and native traffic lights
-  if (isTauri && isDesktop) {
-    return (
-      <header
-        data-tauri-drag-region
-        className={cn(
-          "sticky top-0 z-[90] w-full  pl-18",
-          // Transparent background for Tauri to maintain rounded corners and native appearance
-          "bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl supports-[backdrop-filter]:backdrop-blur-xl border-b",
-          className
-        )}
-      >
-        <div
-        
-          className="flex items-center justify-between h-[45px] px-2 md:px-4"
-          data-tauri-drag-region
-        >
-          {/* Logo section */}
-          {showLogo && (
-            <div
-              className="flex items-center space-x-2 shrink-0"
-              data-tauri-drag-region
-            >
-              <Link to="/" className="flex items-center space-x-2">
-                <span className="text-sm font-bold text-foreground hidden sm:inline">
-                  {title || 'Sparktype'}
-                </span>
-              </Link>
-            </div>
-          )}
-
-          {/* Content area */}
-          <div className="flex-1 flex items-center justify-end"
-          data-tauri-drag-region>
-             {children}
-          </div>
-        </div>
-      </header>
-    );
-  }
-
-  // For web: Standard header without drag regions
   return (
     <header className={cn(
-      "sticky top-0 z-[100] w-full  bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b",
+      "sticky top-0 z-[100] w-full  bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60",
       className
     )}>
       <div className="flex h-[45px] items-center justify-between px-4">

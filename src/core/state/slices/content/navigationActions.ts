@@ -12,6 +12,9 @@ import type { ContentSlice, ContentSliceFragment } from '@/core/state/slices/con
 import { buildCollectionItemRefs } from './collectionRefs';
 import { syncImageReferencesForMoves } from './contentActions';
 import { updateContentFilePaths } from './slugPaths';
+import { buildAddressMoves } from '@/core/services/addressMoves.service';
+import { getPageAddress } from '@/core/services/pageAddress.service';
+import { recordRedirects } from './redirectRecording';
 
 /**
  * Navigation ordering and placement.
@@ -21,9 +24,9 @@ import { updateContentFilePaths } from './slugPaths';
  * and moves that node to the top of `manifest.structure`.
  */
 export const createNavigationActions: ContentSliceFragment<
-  Pick<ContentSlice, 'repositionNode' | 'setAsHomepage'>
+  Pick<ContentSlice, 'repositionNode' | 'setAsHomepage' | 'setNavVisibility'>
 > = (set, get) => ({
-  repositionNode: async (siteId, activeNodePath, newParentPath, newIndex) => {
+  repositionNode: async (siteId, activeNodePath, newParentPath, newIndex, options) => {
     const site = get().getSiteById(siteId);
     if (!site?.contentFiles || !site.manifest) {
       toast.error("Site data not ready. Cannot move page.");
@@ -81,12 +84,53 @@ export const createNavigationActions: ContentSliceFragment<
       const finalManifest = get().getSiteById(siteId)!.manifest;
       await localSiteFs.saveManifest(siteId, finalManifest);
 
+      // Addresses were read from the site as it was before the move. The move itself has
+      // happened, so a failure here is reported as that, not as something reverted.
+      if (options?.keepOldAddress) {
+        try {
+          await recordRedirects(get, siteId, buildAddressMoves(site, activeNode, finalActiveNode));
+        } catch (error) {
+          console.error("Failed to record the old address:", error);
+          toast.error("The page moved, but its old address couldn't be kept. Links to the old address may stop working.");
+          return;
+        }
+      }
+
       toast.success("Site structure updated successfully.");
     } catch (error) {
       console.error("Failed to reposition node:", error);
       toast.error("An error occurred while updating the site structure. Reverting changes.");
       get().loadSite(siteId);
     }
+  },
+
+  setNavVisibility: async (siteId, path, visible) => {
+    const site = get().getSiteById(siteId);
+    if (!site?.manifest || !findNodeByPath(site.manifest.structure, path)) return;
+
+    const structure = produce(site.manifest.structure, (draft: StructureNode[]) => {
+      const siblingsOf = (nodes: StructureNode[]): StructureNode[] | undefined => {
+        if (nodes.some(n => n.path === path)) return nodes;
+        for (const n of nodes) {
+          const found = n.children && siblingsOf(n.children);
+          if (found) return found;
+        }
+      };
+      const siblings = siblingsOf(draft);
+      const target = siblings?.find(n => n.path === path);
+      if (!siblings || !target) return;
+      if (visible) {
+        if (target.navOrder === undefined) {
+          // A page added to the menu goes last among its siblings. Same parent, so no file moves.
+          siblings.splice(siblings.indexOf(target), 1);
+          siblings.push(target);
+          target.navOrder = siblings.length - 1;
+        }
+      } else {
+        delete target.navOrder;
+      }
+    });
+    await get().updateManifest(siteId, { ...site.manifest, structure });
   },
 
   // Set a page as the site homepage
@@ -97,6 +141,11 @@ export const createNavigationActions: ContentSliceFragment<
         toast.error("Site data not found");
         return;
       }
+
+      const oldAddress = (() => {
+        const node = findNodeByPath(site.manifest.structure, filePath);
+        return node ? getPageAddress(node, site) : null;
+      })();
 
       // Find the current homepage
       const currentHomepage = site.contentFiles.find(f => f.frontmatter.homepage === true);
@@ -171,6 +220,18 @@ export const createNavigationActions: ContentSliceFragment<
       const finalSite = get().getSiteById(siteId);
       if (finalSite?.manifest) {
         await localSiteFs.saveManifest(siteId, finalSite.manifest);
+      }
+
+      // The new homepage's old address would now be a dead link: send it to the root.
+      if (oldAddress && oldAddress !== '/') await recordRedirects(get, siteId, [{ path: filePath, oldAddress, newAddress: '/' }]);
+
+      // The demoted homepage is now served at its own path: drop any redirect that points there.
+      if (currentHomepage) {
+        const after = get().getSiteById(siteId);
+        const demoted = after ? findNodeByPath(after.manifest.structure, currentHomepage.path) : undefined;
+        if (after && demoted) {
+          await recordRedirects(get, siteId, [{ path: demoted.path, oldAddress: '/', newAddress: getPageAddress(demoted, after) }]);
+        }
       }
 
       toast.success("Homepage updated successfully");

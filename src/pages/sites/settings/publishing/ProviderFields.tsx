@@ -3,7 +3,6 @@
 import { Input } from '@/core/components/ui/input';
 import { Label } from '@/core/components/ui/label';
 import { Separator } from '@/core/components/ui/separator';
-import { isTauriApp } from '@/core/utils/platform';
 import type { GitHubConfigUI, NetlifyConfigUI } from './providerConfig';
 
 interface FieldsProps<T> {
@@ -66,58 +65,20 @@ export function NetlifyFields({ config, onChange }: FieldsProps<NetlifyConfigUI>
             Configure how Sparktype connects to Netlify API
           </p>
 
-          <div className="space-y-3">
-            <div className="flex items-center space-x-2">
-              <input
-                id="use-app-proxy"
-                type="radio"
-                name="proxy-type"
-                checked={config.useAppProxy}
-                onChange={() => onChange({ ...config, useAppProxy: true })}
-                className="w-4 h-4 text-blue-600 border-gray-300 focus:ring-blue-500"
-              />
-              <Label htmlFor="use-app-proxy" className="text-sm font-normal">
-                Use Sparktype app {isTauriApp() ? '(Recommended)' : '(Desktop app only)'}
-              </Label>
-            </div>
-            {isTauriApp() && config.useAppProxy && (
-              <p className="text-xs text-muted-foreground ml-6">
-                Direct connection through the desktop app - no external proxy needed
-              </p>
-            )}
-            {!isTauriApp() && config.useAppProxy && (
-              <p className="text-xs text-orange-600 ml-6">
-                ⚠️ App proxy is only available in the desktop version of Sparktype
-              </p>
-            )}
-
-            <div className="flex items-center space-x-2">
-              <input
-                id="use-custom-proxy"
-                type="radio"
-                name="proxy-type"
-                checked={!config.useAppProxy}
-                onChange={() => onChange({ ...config, useAppProxy: false })}
-                className="w-4 h-4 text-blue-600 border-gray-300 focus:ring-blue-500"
-              />
-              <Label htmlFor="use-custom-proxy" className="text-sm font-normal">
-                Use custom proxy URL {!isTauriApp() ? '(Required)' : '(Advanced)'}
-              </Label>
-            </div>
-
-            {!config.useAppProxy && (
-              <div className="ml-6 space-y-2">
-                <Input
-                  value={config.customProxyUrl}
-                  onChange={(e) => onChange({ ...config, customProxyUrl: e.target.value })}
-                  placeholder="https://your-proxy.example.com/netlify-proxy"
-                  className="text-sm"
-                />
-                <p className="text-xs text-muted-foreground">
-                  External proxy function to bypass browser CORS restrictions
-                </p>
-              </div>
-            )}
+          <div className="space-y-2">
+            <Label htmlFor="custom-proxy-url" className="text-sm font-normal">
+              Proxy URL
+            </Label>
+            <Input
+              id="custom-proxy-url"
+              value={config.customProxyUrl}
+              onChange={(e) => onChange({ ...config, customProxyUrl: e.target.value })}
+              placeholder="https://your-proxy.example.com/netlify-proxy"
+              className="text-sm"
+            />
+            <p className="text-xs text-muted-foreground">
+              External proxy function to bypass browser CORS restrictions
+            </p>
           </div>
         </div>
       </div>

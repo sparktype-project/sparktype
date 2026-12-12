@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Button } from '@/core/components/ui/button';
+import UnsavedChangesBar from '@/features/settings/UnsavedChangesBar';
 import { Input } from '@/core/components/ui/input';
 import { Label } from '@/core/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/core/components/ui/select';
@@ -55,7 +55,6 @@ export default function ImageSettingsPage() {
   const [publicConfig, setPublicConfig] = useState<Record<string, string>>({});
   const [secretConfig, setSecretConfig] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
   const [validationMessage, setValidationMessage] = useState<{ valid: boolean; text: string }>({
     valid: true,
@@ -64,19 +63,25 @@ export default function ImageSettingsPage() {
 
   const selectedService = getImageServiceById(selectedServiceId) || services[0];
 
+  // Puts the form back to what is stored: on opening, when the stored site changes, and for Discard.
+  const resetFromSite = useCallback(() => {
+    if (!site?.manifest) return;
+    const configuredServiceId = getConfiguredImageServiceId(site.manifest);
+    setSelectedServiceId(configuredServiceId);
+    setPublicConfig(getInitialPublicConfig(site, configuredServiceId));
+    setSecretConfig(getInitialSecretConfig(site, configuredServiceId));
+    setHasChanges(false);
+  }, [site]);
+
   useEffect(() => {
     if (!site?.manifest) {
       return;
     }
 
     setIsLoading(true);
-    const configuredServiceId = getConfiguredImageServiceId(site.manifest);
-    setSelectedServiceId(configuredServiceId);
-    setPublicConfig(getInitialPublicConfig(site, configuredServiceId));
-    setSecretConfig(getInitialSecretConfig(site, configuredServiceId));
-    setHasChanges(false);
+    resetFromSite();
     setIsLoading(false);
-  }, [site]);
+  }, [site, resetFromSite]);
 
   useEffect(() => {
     if (!site?.manifest || !selectedService?.validateConfig) {
@@ -141,13 +146,9 @@ export default function ImageSettingsPage() {
     setHasChanges(true);
   };
 
+  // Rejects when the save fails: the save bar says so, and keeps the edits.
   const handleSave = async () => {
-    if (!site?.manifest || !selectedService) {
-      toast.error('Site data not available. Cannot save settings.');
-      return;
-    }
-
-    setIsSaving(true);
+    if (!site?.manifest || !selectedService) throw new Error('Site data not available.');
 
     const newManifest: Manifest = {
       ...site.manifest,
@@ -183,16 +184,10 @@ export default function ImageSettingsPage() {
         : site.secrets?.cloudinary,
     };
 
-    try {
-      await updateManifestAction(siteId, newManifest);
-      await updateSiteSecretsAction(siteId, newSecrets);
-      setHasChanges(false);
-      toast.success('Image provider settings saved.');
-    } catch (error) {
-      console.error('An error occurred during save:', error);
-    } finally {
-      setIsSaving(false);
-    }
+    await updateManifestAction(siteId, newManifest);
+    await updateSiteSecretsAction(siteId, newSecrets);
+    setHasChanges(false);
+    toast.success('Image provider settings saved.');
   };
 
   const pageTitle = `Image Settings - ${site?.manifest?.title || 'Loading...'}`;
@@ -281,12 +276,8 @@ export default function ImageSettingsPage() {
           </div>
         </div>
 
-        <div className="pt-4">
-          <Button onClick={handleSave} disabled={isSaving || !hasChanges} size="lg">
-            {isSaving ? 'Saving...' : 'Save settings'}
-          </Button>
-        </div>
       </div>
+      <UnsavedChangesBar dirty={hasChanges} onSave={handleSave} onDiscard={resetFromSite} />
     </>
   );
 }

@@ -16,10 +16,24 @@ describe('isBackupOverdue', () => {
     expect(isBackupOverdue({ ...base, storage: 'best-effort', lastBackupAt: ago(3) })).toBe(true);
   });
 
-  test('a site that was never backed up is overdue, an invalid record too', () => {
-    const base = { hasContent: true, now: NOW, storage: 'persisted' as const };
-    expect(isBackupOverdue({ ...base, lastBackupAt: null })).toBe(true);
-    expect(isBackupOverdue({ ...base, lastBackupAt: 'garbage' })).toBe(true);
+  test('a site that was never backed up is not overdue until the clock has run its course', () => {
+    const base = { hasContent: true, now: NOW };
+    // No first-seen time yet: the clock has not started, so a new site is left alone.
+    expect(isBackupOverdue({ ...base, storage: 'best-effort', lastBackupAt: null })).toBe(false);
+    expect(isBackupOverdue({ ...base, storage: 'best-effort', lastBackupAt: null, firstSeenAt: ago(2.9) })).toBe(false);
+    expect(isBackupOverdue({ ...base, storage: 'best-effort', lastBackupAt: null, firstSeenAt: ago(3) })).toBe(true);
+    expect(isBackupOverdue({ ...base, storage: 'persisted', lastBackupAt: null, firstSeenAt: ago(6.9) })).toBe(false);
+    expect(isBackupOverdue({ ...base, storage: 'persisted', lastBackupAt: null, firstSeenAt: ago(7) })).toBe(true);
+  });
+
+  test('an invalid backup record counts as never backed up', () => {
+    const base = { hasContent: true, now: NOW, storage: 'persisted' as const, lastBackupAt: 'garbage' };
+    expect(isBackupOverdue({ ...base, firstSeenAt: ago(1) })).toBe(false);
+    expect(isBackupOverdue({ ...base, firstSeenAt: ago(8) })).toBe(true);
+  });
+
+  test('a real backup wins over the first-seen time', () => {
+    expect(isBackupOverdue({ hasContent: true, now: NOW, storage: 'persisted', lastBackupAt: ago(1), firstSeenAt: ago(30) })).toBe(false);
   });
 
   test('a site without content is never overdue', () => {

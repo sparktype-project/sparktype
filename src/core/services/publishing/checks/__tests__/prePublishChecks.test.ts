@@ -47,7 +47,7 @@ describe('checkSiteForPublishing', () => {
       site.contentFiles = [];
       const [finding] = ids(check(site), 'homepage');
       expect(finding).toMatchObject({ severity: 'blocking', path: null });
-      expect(finding.fixHref).toBe(`/sites/${site.siteId}/edit`);
+      expect(finding.fixHref).toBe(`/sites/${site.siteId}/pages`);
     });
 
     test('blocks when the homepage is unpublished, pointing at the page', () => {

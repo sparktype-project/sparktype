@@ -12,6 +12,8 @@ import type { AppStore } from '@/core/state/useAppStore';
 import type { SiteSlice } from '@/core/state/slices/siteSlice';
 import type { ContentSlice, ContentSliceFragment } from '@/core/state/slices/contentSlice';
 import { syncImageReferencesForMoves } from './contentActions';
+import { buildAddressMoves } from '@/core/services/addressMoves.service';
+import { recordRedirects } from './redirectRecording';
 import { buildCollectionItemRefs } from './collectionRefs';
 import {
   calculateSlugPathChanges,
@@ -32,8 +34,23 @@ import {
  * removed rather than carried into this split.
  */
 export const createSlugActions: ContentSliceFragment<
-  Pick<ContentSlice, 'changePageSlugWithContent'>
+  Pick<ContentSlice, 'changePageSlugWithContent' | 'renamePageKeepingAddress'>
 > = (set, get) => ({
+  renamePageKeepingAddress: async (siteId, path, newSlug, keepOldAddress) => {
+    const before = get().getSiteById(siteId);
+    const file = before?.contentFiles?.find((f) => f.path === path);
+    const oldNode = before ? findNodeByPath(before.manifest.structure, path) : undefined;
+    if (!before || !file) return { success: false, error: 'Page not found' };
+
+    const result = await get().changePageSlugWithContent(siteId, path, newSlug, file.frontmatter, file.content);
+    if (!result.success || !keepOldAddress || !result.newFilePath || !oldNode) return result;
+
+    const after = get().getSiteById(siteId);
+    const newNode = after ? findNodeByPath(after.manifest.structure, result.newFilePath) : undefined;
+    if (newNode) await recordRedirects(get, siteId, buildAddressMoves(before, oldNode, newNode));
+    return result;
+  },
+
   changePageSlugWithContent: async (siteId: string, currentFilePath: string, newSlug: string, frontmatter: MarkdownFrontmatter, content: string) => {
     const appStore = get() as AppStore;
 

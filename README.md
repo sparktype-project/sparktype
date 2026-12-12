@@ -44,25 +44,18 @@ Node 26). The same suite is green on Node 22. `npm test` runs a `pretest` guard
 
 ```bash
 npm run dev        # web dev server
-npm run build:web  # production web build (also type-checks)
+npm run build      # production web build (also type-checks)
 npm test           # Vitest unit and integration suite
 npm run test:e2e   # Playwright browser smoke suite
 npm run lint       # ESLint
 ```
 
-### Releasing the desktop app
-
-Releases are built and signed by GitHub Actions from a `v*` tag. See
-[`docs/RELEASING.md`](docs/RELEASING.md) for the steps, the required secrets and how to verify a build.
-
 ### Notes
 
 - **Editor**: TipTap 3.x (`src/components/editor/tiptap/`).
-- **Desktop edit protection**: unavailable in the desktop app
-  (`src/core/services/authPolicy.service.ts` is the single decision point:
-  `isEditProtectionSupported()`, `requiresAuthentication(manifest)`,
-  `EDIT_PROTECTION_UNAVAILABLE_MESSAGE`). `manifest.auth` is preserved untouched
-  through load, save, export, and backup; desktop stops enforcing it, browsers are unchanged.
+- **Edit protection**: `src/core/services/authPolicy.service.ts` is the single decision point
+  (`requiresAuthentication(manifest)`, `hasStoredEditProtection(manifest)`). `manifest.auth` is
+  preserved untouched through load, save, export, and backup.
 - **Backups**: ZIP archives rooted at `_site/` (see `src/core/services/backup/backupFormat.ts`
   for the contract). Legacy archives carrying originals but no media index are still restored
   via the legacy-originals path; damaged archives are rejected before storage is touched.

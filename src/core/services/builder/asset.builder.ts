@@ -1,7 +1,7 @@
 // src/core/services/builder/asset.builder.ts
 
 import type { LocalSiteData, SiteBundle, ImageRef, ThemeManifest, LayoutManifest } from '@/core/types';
-import { getAssetContent, getJsonAsset, getThemeAssetContent } from '@/core/services/config/configHelpers.service';
+import { getAssetContent, getJsonAsset, getThemeAssetBytes, getThemeAssetContent } from '@/core/services/config/configHelpers.service';
 import { getActiveImageService } from '@/core/services/images/images.service';
 import { generateMediaManifest } from '../images/mediaManifest.service';
 import { pruneUnpublishedMediaReferences } from './publication';
@@ -26,6 +26,10 @@ function findAllImageRefs(siteData: LocalSiteData): ImageRef[] {
     }
     return refList;
 }
+
+/** Theme files that are bytes, not text: reading them as text would corrupt them. */
+const BINARY_THEME_FILE = /\.(png|jpe?g|webp|gif|avif|ico|woff2?|ttf|otf)$/i;
+const isBinaryThemeFile = (path: string) => BINARY_THEME_FILE.test(path);
 
 /**
  * Bundles all files associated with a single theme or layout.
@@ -165,7 +169,9 @@ export async function bundleAllAssets(bundle: SiteBundle, siteData: LocalSiteDat
 
         // Bundle theme files (base.hbs, partials, stylesheets)
         await Promise.all(themeManifest.files.map(async (file) => {
-            const content = await getThemeAssetContent(siteData, themeName, file.path);
+            const content = isBinaryThemeFile(file.path)
+                ? await getThemeAssetBytes(siteData, themeName, file.path)
+                : await getThemeAssetContent(siteData, themeName, file.path);
             if (content) {
                 bundle[`_site/themes/${themeName}/${file.path}`] = content;
             }

@@ -1,5 +1,6 @@
 // src/core/services/gitSync.service.ts
 import { listMetadataValues, readMetadata, removeMetadata, writeMetadata } from '@/core/services/storage/siteStorage.service';
+import { withSiteSyncLock } from '@/core/services/sync/syncEngine';
 
 export interface GitSyncState {
   siteId: string;
@@ -41,7 +42,11 @@ export class GitSyncService {
   /**
    * Update the sync state for a site
    */
-  async updateSyncState(siteId: string, updates: Partial<GitSyncState>): Promise<void> {
+  updateSyncState(siteId: string, updates: Partial<GitSyncState>): Promise<void> {
+    return withSiteSyncLock(siteId, () => this.applySyncState(siteId, updates));
+  }
+
+  private async applySyncState(siteId: string, updates: Partial<GitSyncState>): Promise<void> {
     const existing = await this.getSyncState(siteId) || {
       siteId,
       lastKnownCommitSHA: '',
@@ -58,14 +63,16 @@ export class GitSyncService {
   /**
    * Initialize sync state for a new repository
    */
-  async initializeSyncState(siteId: string, commitSHA: string, branch: string = 'main'): Promise<void> {
-    await this.updateSyncState(siteId, {
-      siteId,
-      lastKnownCommitSHA: commitSHA,
-      syncStatus: 'synced',
-      branch,
-      conflictedFiles: []
-    });
+  initializeSyncState(siteId: string, commitSHA: string, branch: string = 'main'): Promise<void> {
+    return withSiteSyncLock(siteId, () =>
+      this.applySyncState(siteId, {
+        siteId,
+        lastKnownCommitSHA: commitSHA,
+        syncStatus: 'synced',
+        branch,
+        conflictedFiles: []
+      })
+    );
   }
 
   /**
@@ -81,9 +88,11 @@ export class GitSyncService {
   /**
    * Clear sync state (useful for cleanup)
    */
-  async clearSyncState(siteId: string): Promise<void> {
-    await removeMetadata('gitSyncState', siteId);
-    console.log(`[GitSyncService] Cleared sync state for ${siteId}`);
+  clearSyncState(siteId: string): Promise<void> {
+    return withSiteSyncLock(siteId, async () => {
+      await removeMetadata('gitSyncState', siteId);
+      console.log(`[GitSyncService] Cleared sync state for ${siteId}`);
+    });
   }
 
   /**
