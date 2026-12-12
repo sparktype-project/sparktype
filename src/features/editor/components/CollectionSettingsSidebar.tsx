@@ -17,13 +17,6 @@ import { Button } from '@/core/components/ui/button';
 import { Input } from '@/core/components/ui/input';
 import { Label } from '@/core/components/ui/label';
 import { Textarea } from '@/core/components/ui/textarea';
-import { Separator } from '@/core/components/ui/separator';
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from '@/core/components/ui/accordion';
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -187,54 +180,42 @@ export default function CollectionSettingsSidebar({ siteId, collectionId }: Coll
     defaultItemLayout !== collection.defaultItemLayout;
 
   return (
-    <div className="h-full flex flex-col">
-
-      <div className="flex-grow overflow-y-auto">
-        <Accordion type="multiple" defaultValue={['basic', 'info']}>
-          <AccordionItem value="basic">
-            <AccordionTrigger className="px-4">Collection settings</AccordionTrigger>
-            <AccordionContent>
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="collection-name">Name</Label>
-                  <Input id="collection-name" value={name} onChange={(e) => setName(e.target.value)} disabled={isLoading} />
-                </div>
-                <div className="space-y-1">
-                  <Label>Address</Label>
-                  <p className="text-sm text-muted-foreground">{`/${collection.contentPath.replace(/^content\//, '').replace(/\/$/, '')}`}</p>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="collection-description">Description</Label>
-                  <Textarea id="collection-description" value={description} onChange={(e) => setDescription(e.target.value)} disabled={isLoading} rows={3} placeholder="Optional" />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="item-layout-select">Item layout</Label>
-                  <Select value={defaultItemLayout} onValueChange={setDefaultItemLayout} disabled={isLoading || loadingLayouts}>
-                    <SelectTrigger id="item-layout-select">
-                      <SelectValue placeholder={loadingLayouts ? "Loading layouts..." : "Choose a layout for items..."} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {itemLayouts.map((layout) => (
-                        <SelectItem key={layout.id} value={layout.id}>
-                          {layout.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                {hasChanges && (
-                  <Button onClick={handleSave} disabled={isLoading || !name.trim() || !defaultItemLayout} className="w-full">
-                    {isLoading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Saving</> : <><Save className="h-4 w-4 mr-2" />Save changes</>}
-                  </Button>
-                )}
-              </div>
-            </AccordionContent>
-          </AccordionItem>
-
-        </Accordion>
+    <div className="space-y-6 px-4 pb-4">
+      <div className="space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor="collection-name">Name</Label>
+          <Input id="collection-name" value={name} onChange={(e) => setName(e.target.value)} disabled={isLoading} />
+        </div>
+        <div className="space-y-1">
+          <Label>Address</Label>
+          <p className="text-sm text-muted-foreground">{`/${collection.contentPath.replace(/^content\//, '').replace(/\/$/, '')}`}</p>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="collection-description">Description</Label>
+          <Textarea id="collection-description" value={description} onChange={(e) => setDescription(e.target.value)} disabled={isLoading} rows={3} placeholder="Optional" />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="item-layout-select">Item layout</Label>
+          <Select value={defaultItemLayout} onValueChange={setDefaultItemLayout} disabled={isLoading || loadingLayouts}>
+            <SelectTrigger id="item-layout-select">
+              <SelectValue placeholder={loadingLayouts ? "Loading layouts..." : "Choose a layout for items..."} />
+            </SelectTrigger>
+            <SelectContent>
+              {itemLayouts.map((layout) => (
+                <SelectItem key={layout.id} value={layout.id}>
+                  {layout.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {hasChanges && (
+          <Button onClick={handleSave} disabled={isLoading || !name.trim() || !defaultItemLayout} className="w-full">
+            {isLoading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Saving</> : <><Save className="h-4 w-4 mr-2" />Save changes</>}
+          </Button>
+        )}
       </div>
-      <div className="p-4 border-t">
-        <Separator className="mb-4" />
+      <div className="border-t pt-4">
         <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
           <AlertDialogTrigger asChild>
             <Button variant="destructive" size="sm" className="w-full">
