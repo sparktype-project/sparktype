@@ -79,6 +79,8 @@ export interface SignUpInput {
   email: string;
   password: string;
   name: string;
+  /** Where the verification link sends the person after verifying. */
+  callbackURL?: string;
   captchaToken?: string | null;
 }
 
@@ -284,7 +286,12 @@ export function createAuthClient(options: {
         '/api/auth/sign-up/email',
         {
           method: 'POST',
-          body: { email: input.email, password: input.password, name: input.name },
+          body: {
+            email: input.email,
+            password: input.password,
+            name: input.name,
+            ...(input.callbackURL ? { callbackURL: input.callbackURL } : {}),
+          },
           captchaToken: input.captchaToken,
         },
         'password',

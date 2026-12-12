@@ -298,6 +298,7 @@ export function SignInDialog({
         email: address,
         password,
         name: address.split('@')[0] || address,
+        callbackURL: window.location.origin,
         captchaToken,
       });
       setEmail(address);

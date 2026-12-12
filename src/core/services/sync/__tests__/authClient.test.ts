@@ -64,6 +64,7 @@ describe('createAuthClient', () => {
       email: 'a@b.test',
       password: 'longenough',
       name: 'alex',
+      callbackURL: 'https://app.test',
       captchaToken: 'turnstile-2',
     });
 
@@ -74,6 +75,7 @@ describe('createAuthClient', () => {
       email: 'a@b.test',
       password: 'longenough',
       name: 'alex',
+      callbackURL: 'https://app.test',
     });
   });
 
