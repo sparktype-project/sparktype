@@ -1,0 +1,516 @@
+/**
+ * The account page: display name, email verification, password, and other devices.
+ *
+ * It sits outside the site shell and behind `AuthGuard`. The page asks `GET /v1/account` for the
+ * details the account menu does not need, and every section saves on its own so a failure in one
+ * never hides the others. A password change that the service refuses for an old session offers
+ * an emailed sign-in link instead of a dead end.
+ */
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowLeft, Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/core/components/ui/button';
+import { Input } from '@/core/components/ui/input';
+import { Label } from '@/core/components/ui/label';
+import {
+  AuthError,
+  REAUTH_REQUIRED_MESSAGE,
+  WEAK_PASSWORD_MESSAGE,
+  getAuthClient,
+} from '@/core/services/sync/authClient';
+import { buildSignInErrorCallbackUrl } from '@/features/sync/signInReturn';
+import { SignInDialog } from '@/features/sync/SignInDialog';
+import { TurnstileWidget } from '@/features/sync/TurnstileWidget';
+import { useAccount } from '@/features/account/useAccount';
+
+const PASSWORD_HINT = "At least 10 characters. You'll be signed out on your other devices.";
+const LOAD_ERROR = "We couldn't load your account. Check your connection and try again.";
+const PASSWORD_SAVE_ERROR = "We couldn't save your password. Check your connection and try again.";
+const NAME_SAVE_ERROR = "We couldn't save your name. Check your connection and try again.";
+const DEVICES_ERROR = "We couldn't sign out your other devices. Check your connection and try again.";
+const MAGIC_LINK_SENT = 'We sent a sign-in link. It works for 5 minutes.';
+const LINK_ERROR = "We couldn't send the link. Check your connection and try again.";
+
+function initialsFor(email: string | null): string {
+  if (!email) return '?';
+  return email.slice(0, 2).toUpperCase();
+}
+
+function messageFor(error: unknown, fallback: string): string {
+  if (error instanceof AuthError && error.message.trim()) return error.message;
+  if (error instanceof Error && error.message.trim()) return error.message;
+  return fallback;
+}
+
+export default function AccountPage() {
+  const { account, status, error, reload, setAccount } = useAccount();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const [isSignInOpen, setIsSignInOpen] = useState(false);
+
+  const [name, setName] = useState('');
+  const [nameSaving, setNameSaving] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+
+  const [verificationStatus, setVerificationStatus] = useState<string | null>(null);
+  const [verificationError, setVerificationError] = useState<string | null>(null);
+  const [verifying, setVerifying] = useState(false);
+
+  const [passwordForm, setPasswordForm] = useState<'idle' | 'open'>('idle');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [reauthRequired, setReauthRequired] = useState(false);
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [linkStatus, setLinkStatus] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
+
+  const [devicesBusy, setDevicesBusy] = useState(false);
+  const [devicesError, setDevicesError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (account) setName(account.name);
+  }, [account]);
+
+  useEffect(() => {
+    if (status !== 'loading') headingRef.current?.focus();
+  }, [status]);
+
+  const saveName = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!account || nameSaving) return;
+
+    const trimmed = name.trim();
+    if (trimmed === account.name) return;
+
+    setNameSaving(true);
+    setNameError(null);
+
+    try {
+      await getAuthClient().updateName(trimmed);
+      setAccount({ ...account, name: trimmed });
+      toast.success('Name saved');
+    } catch (failure) {
+      setNameError(messageFor(failure, NAME_SAVE_ERROR));
+    } finally {
+      setNameSaving(false);
+    }
+  };
+
+  const resendVerification = async () => {
+    if (!account || verifying) return;
+
+    setVerifying(true);
+    setVerificationError(null);
+    setVerificationStatus(null);
+
+    try {
+      await getAuthClient().resendVerification({
+        email: account.email,
+        callbackURL: window.location.href,
+      });
+      setVerificationStatus('Verification email sent');
+    } catch (failure) {
+      setVerificationError(messageFor(failure, LINK_ERROR));
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const closePasswordForm = () => {
+    setPasswordForm('idle');
+    setCurrentPassword('');
+    setNewPassword('');
+    setPasswordError(null);
+  };
+
+  const openPasswordForm = () => {
+    setPasswordForm('open');
+    setPasswordError(null);
+    setReauthRequired(false);
+    setLinkStatus(null);
+    setLinkError(null);
+  };
+
+  const savePassword = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!account || passwordBusy) return;
+
+    if (newPassword.length < 10) {
+      setPasswordError(WEAK_PASSWORD_MESSAGE);
+      return;
+    }
+
+    setPasswordBusy(true);
+    setPasswordError(null);
+
+    try {
+      if (account.hasPassword) {
+        await getAuthClient().changePassword({ currentPassword, newPassword });
+      } else {
+        await getAuthClient().addPassword({ newPassword });
+      }
+
+      setAccount({ ...account, hasPassword: true });
+      toast.success(account.hasPassword ? 'Password changed' : 'Password added');
+      closePasswordForm();
+    } catch (failure) {
+      if (failure instanceof AuthError && failure.kind === 'reauth_required') {
+        setReauthRequired(true);
+        closePasswordForm();
+        return;
+      }
+      setPasswordError(messageFor(failure, PASSWORD_SAVE_ERROR));
+      if (failure instanceof AuthError && failure.kind === 'password_breached') {
+        // The message is the service's verbatim breach notice.
+        setPasswordError(failure.message);
+      }
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
+
+  const emailSignInLink = async () => {
+    if (!account || linkBusy) return;
+
+    setLinkBusy(true);
+    setLinkError(null);
+    setLinkStatus(null);
+
+    try {
+      await getAuthClient().sendMagicLink({
+        email: account.email,
+        callbackURL: window.location.href,
+        errorCallbackURL: buildSignInErrorCallbackUrl(window.location.origin),
+        captchaToken,
+      });
+      setLinkStatus(MAGIC_LINK_SENT);
+    } catch (failure) {
+      setLinkError(messageFor(failure, LINK_ERROR));
+    } finally {
+      setLinkBusy(false);
+      setCaptchaToken(null);
+      setCaptchaResetKey((key) => key + 1);
+    }
+  };
+
+  const signOutOtherDevices = async () => {
+    if (devicesBusy) return;
+
+    setDevicesBusy(true);
+    setDevicesError(null);
+
+    try {
+      await getAuthClient().revokeOtherSessions();
+      toast.success('Signed out of your other devices');
+    } catch (failure) {
+      setDevicesError(messageFor(failure, DEVICES_ERROR));
+    } finally {
+      setDevicesBusy(false);
+    }
+  };
+
+  const header = (
+    <header className="sticky top-0 z-50 w-full bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+      <div className="flex h-[45px] items-center justify-between px-4">
+        <Link
+          to="/"
+          className="flex min-h-6 items-center gap-1.5 text-sm font-semibold text-foreground"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Sites
+        </Link>
+        <span
+          className="flex h-7 w-7 items-center justify-center rounded-full bg-foreground text-[10px] font-semibold text-background"
+          aria-hidden="true"
+        >
+          {initialsFor(account?.email ?? null)}
+        </span>
+      </div>
+    </header>
+  );
+
+  if (status === 'unauthorized') {
+    return (
+      <>
+        <title>Account | Sparktype</title>
+        {header}
+        <main className="mx-auto w-full max-w-[640px] px-4 py-10">
+          <h1 ref={headingRef} tabIndex={-1} className="font-serif text-4xl text-foreground outline-none">
+            Account
+          </h1>
+          <p className="mt-6 text-sm text-muted-foreground">Sign in to see your account.</p>
+          <Button
+            type="button"
+            className="mt-4 rounded-full"
+            onClick={() => setIsSignInOpen(true)}
+          >
+            Sign in
+          </Button>
+        </main>
+        <SignInDialog
+          open={isSignInOpen}
+          onOpenChange={setIsSignInOpen}
+          onSignedIn={() => void reload()}
+        />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <title>Account | Sparktype</title>
+      {header}
+
+      <main className="mx-auto w-full max-w-[640px] px-4 py-10">
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="font-serif text-4xl text-foreground outline-none"
+        >
+          Account
+        </h1>
+
+        {status === 'loading' && !account ? (
+          <p role="status" className="mt-8 flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            Loading your account
+          </p>
+        ) : null}
+
+        {status === 'error' && !account ? (
+          <div className="mt-8 space-y-3">
+            <p role="alert" className="text-sm text-destructive">
+              {error ?? LOAD_ERROR}
+            </p>
+            <Button type="button" variant="outline" onClick={() => void reload()}>
+              Try again
+            </Button>
+          </div>
+        ) : null}
+
+        {account ? (
+          <div className="mt-8 space-y-10">
+            <section aria-labelledby="account-name-heading" className="space-y-3">
+              <h2 id="account-name-heading" className="text-base font-semibold">
+                Name
+              </h2>
+              <form onSubmit={saveName} className="space-y-2">
+                <Label htmlFor="account-name" className="sr-only">
+                  Name
+                </Label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    id="account-name"
+                    value={name}
+                    placeholder="Add your name"
+                    autoComplete="name"
+                    className="max-w-sm"
+                    aria-invalid={nameError ? true : undefined}
+                    aria-describedby={nameError ? 'account-name-error' : undefined}
+                    onChange={(event) => {
+                      setName(event.target.value);
+                      setNameError(null);
+                    }}
+                  />
+                  <Button
+                    type="submit"
+                    className="rounded-full"
+                    disabled={nameSaving || name.trim() === account.name}
+                  >
+                    Save name
+                  </Button>
+                </div>
+                {nameError && (
+                  <p id="account-name-error" role="alert" className="text-sm text-destructive">
+                    {nameError}
+                  </p>
+                )}
+              </form>
+            </section>
+
+            <section aria-labelledby="account-email-heading" className="space-y-3">
+              <h2 id="account-email-heading" className="text-base font-semibold">
+                Email
+              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm text-foreground">{account.email}</p>
+                {account.emailVerified ? (
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+                    Verified
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
+                    Not verified
+                  </span>
+                )}
+              </div>
+              {!account.emailVerified && (
+                <div className="space-y-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="rounded-full"
+                    disabled={verifying}
+                    onClick={() => void resendVerification()}
+                  >
+                    Resend verification email
+                  </Button>
+                  {verificationStatus && (
+                    <p role="status" className="text-sm text-muted-foreground">
+                      {verificationStatus}
+                    </p>
+                  )}
+                  {verificationError && (
+                    <p role="alert" className="text-sm text-destructive">
+                      {verificationError}
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
+
+            <section aria-labelledby="account-password-heading" className="space-y-3">
+              <h2 id="account-password-heading" className="text-base font-semibold">
+                Password
+              </h2>
+
+              {reauthRequired ? (
+                <div className="space-y-3">
+                  <p
+                    role="alert"
+                    className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
+                  >
+                    {REAUTH_REQUIRED_MESSAGE}
+                  </p>
+                  <Button
+                    type="button"
+                    className="rounded-full"
+                    disabled={linkBusy}
+                    onClick={() => void emailSignInLink()}
+                  >
+                    Email me a sign-in link
+                  </Button>
+                  <TurnstileWidget
+                    onToken={setCaptchaToken}
+                    resetKey={captchaResetKey}
+                  />
+                  {linkStatus && (
+                    <p role="status" className="text-sm text-muted-foreground">
+                      {linkStatus}
+                    </p>
+                  )}
+                  {linkError && (
+                    <p role="alert" className="text-sm text-destructive">
+                      {linkError}
+                    </p>
+                  )}
+                </div>
+              ) : passwordForm === 'idle' ? (
+                <div className="space-y-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="rounded-full"
+                    onClick={openPasswordForm}
+                  >
+                    {account.hasPassword ? 'Change password' : 'Add a password'}
+                  </Button>
+                  {passwordError && (
+                    <p role="alert" className="text-sm text-destructive">
+                      {passwordError}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <form onSubmit={savePassword} className="space-y-3">
+                  {account.hasPassword && (
+                    <div className="space-y-2">
+                      <Label htmlFor="account-current-password">Current password</Label>
+                      <Input
+                        id="account-current-password"
+                        type="password"
+                        autoComplete="current-password"
+                        value={currentPassword}
+                        onChange={(event) => {
+                          setCurrentPassword(event.target.value);
+                          setPasswordError(null);
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <Label htmlFor="account-new-password">New password</Label>
+                    <Input
+                      id="account-new-password"
+                      type="password"
+                      autoComplete="new-password"
+                      value={newPassword}
+                      aria-invalid={passwordError ? true : undefined}
+                      aria-describedby={
+                        passwordError ? 'account-password-error' : 'account-password-hint'
+                      }
+                      onChange={(event) => {
+                        setNewPassword(event.target.value);
+                        setPasswordError(null);
+                      }}
+                    />
+                    {passwordError ? (
+                      <p id="account-password-error" role="alert" className="text-sm text-destructive">
+                        {passwordError}
+                      </p>
+                    ) : (
+                      <p id="account-password-hint" className="text-sm text-muted-foreground">
+                        {PASSWORD_HINT}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="submit" className="rounded-full" disabled={passwordBusy}>
+                      {account.hasPassword ? 'Save password' : 'Add password'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="rounded-full"
+                      disabled={passwordBusy}
+                      onClick={closePasswordForm}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </section>
+
+            <section aria-labelledby="account-devices-heading" className="space-y-3">
+              <h2 id="account-devices-heading" className="text-base font-semibold">
+                Devices
+              </h2>
+              <p className="text-sm text-muted-foreground">You&apos;re signed in on this device</p>
+              <Button
+                type="button"
+                variant="outline"
+                className="rounded-full"
+                disabled={devicesBusy}
+                onClick={() => void signOutOtherDevices()}
+              >
+                Sign out other devices
+              </Button>
+              {devicesError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {devicesError}
+                </p>
+              )}
+            </section>
+          </div>
+        ) : null}
+      </main>
+    </>
+  );
+}

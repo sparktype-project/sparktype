@@ -540,4 +540,23 @@ describe('PublishPageFlow toasts', () => {
       }),
     );
   });
+
+  test('email_not_verified asks to verify and does not claim the page is published', async () => {
+    h.online = CLOUD_OFFLINE;
+    h.remoteSiteId = h.client.addSite('Test').id;
+    h.client.failures.setSiteOnline = () => {
+      throw new ServiceError('email_not_verified', 403);
+    };
+    const user = userEvent.setup();
+    renderFlow();
+    await openReview(user);
+    await user.click(screen.getByRole('button', { name: 'Publish page' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Verify your email to continue' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Not now' })).toBeInTheDocument();
+    expect(screen.queryByText('Pages list')).not.toBeInTheDocument();
+    expect(h.toastSuccess).not.toHaveBeenCalled();
+  });
 });

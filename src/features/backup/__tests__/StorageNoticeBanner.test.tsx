@@ -59,7 +59,9 @@ describe('StorageNoticeBanner', () => {
 
     await user.click(screen.getByRole('button', { name: 'Remind me tomorrow' }));
     expect(screen.queryByText(/may clear data/)).not.toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem(REMINDERS_KEY) ?? '{}').snoozedUntil).toBeGreaterThan(Date.now());
+    expect(JSON.parse(localStorage.getItem(REMINDERS_KEY) ?? '{}').snoozedUntil).toBe(
+      NOW + 24 * 60 * 60 * 1000,
+    );
   });
 
   it('stays hidden when backup reminders are turned off', () => {

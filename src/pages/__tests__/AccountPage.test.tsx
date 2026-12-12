@@ -1,0 +1,237 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { AuthError, setAuthClient, type AuthAccount } from '@/core/services/sync/authClient';
+import AccountPage from '../AccountPage';
+
+const { toastSuccess } = vi.hoisted(() => ({ toastSuccess: vi.fn() }));
+
+vi.mock('sonner', () => ({
+  toast: { success: toastSuccess, error: vi.fn() },
+}));
+
+vi.mock('@/features/sync/TurnstileWidget', () => ({
+  TurnstileWidget: ({ onToken }: { onToken: (token: string | null) => void }) => (
+    <button type="button" onClick={() => onToken('captcha-token')}>
+      Turnstile test token
+    </button>
+  ),
+}));
+
+const auth = {
+  signUp: vi.fn(),
+  signIn: vi.fn(),
+  sendMagicLink: vi.fn(),
+  resendVerification: vi.fn(),
+  changePassword: vi.fn(),
+  addPassword: vi.fn(),
+  revokeOtherSessions: vi.fn(),
+  updateName: vi.fn(),
+  getAccount: vi.fn(),
+};
+
+const BASE_ACCOUNT: AuthAccount = {
+  email: 'alex@example.com',
+  name: 'Alex',
+  emailVerified: true,
+  hasPassword: true,
+};
+
+function renderPage() {
+  render(
+    <MemoryRouter>
+      <AccountPage />
+    </MemoryRouter>,
+  );
+}
+
+async function loaded() {
+  renderPage();
+  expect(await screen.findByText('alex@example.com')).toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Alex'),
+  );
+}
+
+describe('AccountPage', () => {
+  beforeEach(() => {
+    for (const fn of Object.values(auth)) fn.mockReset();
+    for (const fn of Object.values(auth)) fn.mockResolvedValue(undefined);
+    auth.getAccount.mockResolvedValue(BASE_ACCOUNT);
+    setAuthClient(auth);
+    toastSuccess.mockClear();
+  });
+
+  afterEach(() => {
+    setAuthClient(null);
+  });
+
+  test('shows the name, the verified email, the password action and this device', async () => {
+    await loaded();
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Account' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Name' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Alex'),
+    );
+    expect(screen.getByRole('button', { name: 'Save name' })).toBeDisabled();
+    expect(screen.getByText('Verified')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Change password' })).toBeInTheDocument();
+    expect(screen.getByText("You're signed in on this device")).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Sites' })).toHaveAttribute('href', '/');
+  });
+
+  test('saves a changed display name', async () => {
+    auth.updateName.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    await loaded();
+
+    const input = screen.getByRole('textbox', { name: 'Name' });
+    await user.clear(input);
+    await user.type(input, 'Alexandra');
+    await user.click(screen.getByRole('button', { name: 'Save name' }));
+
+    await waitFor(() => expect(auth.updateName).toHaveBeenCalledWith('Alexandra'));
+    expect(toastSuccess).toHaveBeenCalledWith('Name saved');
+  });
+
+  test('an unverified email shows the tag and resends verification', async () => {
+    auth.getAccount.mockResolvedValue({ ...BASE_ACCOUNT, emailVerified: false });
+    auth.resendVerification.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    await loaded();
+
+    expect(screen.getByText('Not verified')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Resend verification email' }));
+
+    await waitFor(() =>
+      expect(auth.resendVerification).toHaveBeenCalledWith({
+        email: 'alex@example.com',
+        callbackURL: window.location.href,
+      }),
+    );
+    expect(await screen.findByText('Verification email sent')).toBeInTheDocument();
+  });
+
+  test('changes a password with the current one', async () => {
+    auth.changePassword.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('button', { name: 'Change password' }));
+    expect(screen.getByLabelText('Current password')).toBeInTheDocument();
+    expect(screen.getByText(/You'll be signed out on your other devices/)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Current password'), 'old-password');
+    await user.type(screen.getByLabelText('New password'), 'new-password');
+    await user.click(screen.getByRole('button', { name: 'Save password' }));
+
+    await waitFor(() =>
+      expect(auth.changePassword).toHaveBeenCalledWith({
+        currentPassword: 'old-password',
+        newPassword: 'new-password',
+      }),
+    );
+    expect(toastSuccess).toHaveBeenCalledWith('Password changed');
+    expect(screen.getByRole('button', { name: 'Change password' })).toBeInTheDocument();
+  });
+
+  test('an account without a password adds one', async () => {
+    auth.getAccount.mockResolvedValue({ ...BASE_ACCOUNT, hasPassword: false });
+    auth.addPassword.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    await loaded();
+
+    expect(screen.getByRole('button', { name: 'Add a password' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add a password' }));
+
+    expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('New password'), 'longenough');
+    await user.click(screen.getByRole('button', { name: 'Add password' }));
+
+    await waitFor(() =>
+      expect(auth.addPassword).toHaveBeenCalledWith({ newPassword: 'longenough' }),
+    );
+    expect(toastSuccess).toHaveBeenCalledWith('Password added');
+    expect(await screen.findByRole('button', { name: 'Change password' })).toBeInTheDocument();
+  });
+
+  test('a weak new password is refused before the request', async () => {
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('button', { name: 'Change password' }));
+    await user.type(screen.getByLabelText('Current password'), 'old-password');
+    await user.type(screen.getByLabelText('New password'), 'short');
+    await user.click(screen.getByRole('button', { name: 'Save password' }));
+
+    expect(await screen.findByText('Use at least 10 characters')).toBeInTheDocument();
+    expect(auth.changePassword).not.toHaveBeenCalled();
+  });
+
+  test('an old session shows the reauth notice and offers an emailed link', async () => {
+    auth.changePassword.mockRejectedValue(new AuthError('reauth_required'));
+    auth.sendMagicLink.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('button', { name: 'Change password' }));
+    await user.type(screen.getByLabelText('Current password'), 'old-password');
+    await user.type(screen.getByLabelText('New password'), 'new-password');
+    await user.click(screen.getByRole('button', { name: 'Save password' }));
+
+    expect(await screen.findByText('Sign in again to change your password')).toBeInTheDocument();
+    const link = screen.getByRole('button', { name: 'Email me a sign-in link' });
+    expect(link).toHaveClass('bg-primary');
+
+    await user.click(screen.getByRole('button', { name: 'Turnstile test token' }));
+    await user.click(link);
+
+    await waitFor(() =>
+      expect(auth.sendMagicLink).toHaveBeenCalledWith(
+        expect.objectContaining({
+          email: 'alex@example.com',
+          callbackURL: window.location.href,
+          captchaToken: 'captcha-token',
+        }),
+      ),
+    );
+    expect(await screen.findByText(/We sent a sign-in link/)).toBeInTheDocument();
+  });
+
+  test('signs out the other devices and says so', async () => {
+    auth.revokeOtherSessions.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('button', { name: 'Sign out other devices' }));
+
+    await waitFor(() => expect(auth.revokeOtherSessions).toHaveBeenCalledTimes(1));
+    expect(toastSuccess).toHaveBeenCalledWith('Signed out of your other devices');
+  });
+
+  test('offers a sign-in when the account request is unauthorized', async () => {
+    auth.getAccount.mockRejectedValue(new AuthError('unauthorized'));
+    renderPage();
+
+    expect(await screen.findByText('Sign in to see your account.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+  });
+
+  test('a failed load can be retried', async () => {
+    auth.getAccount
+      .mockRejectedValueOnce(new AuthError('server'))
+      .mockResolvedValueOnce(BASE_ACCOUNT);
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(
+      await screen.findByText('Sparktype had a problem. Try again.'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('alex@example.com')).toBeInTheDocument();
+  });
+});

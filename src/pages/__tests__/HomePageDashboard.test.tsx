@@ -486,7 +486,7 @@ describe('HomePageDashboard', () => {
     expect(screen.getByText('Sign in to sync your changes.')).toBeInTheDocument();
   });
 
-  test('the signed-in header shows the email, cloud count, billing and sign out', async () => {
+  test('the signed-in header shows the email, cloud count, account, billing and sign out', async () => {
     const user = userEvent.setup();
     setAccount({
       email: 'alex@example.com',
@@ -499,12 +499,24 @@ describe('HomePageDashboard', () => {
     await user.click(screen.getByRole('button', { name: /alex@example\.com/ }));
 
     expect(screen.getAllByText('4 of 10 cloud sites').length).toBeGreaterThan(0);
-    expect(screen.queryByRole('menuitem', { name: 'Account' })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Account' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Billing' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('menuitem', { name: 'Billing' }));
     expect(h.fixBilling).toHaveBeenCalledTimes(1);
+  });
+
+  test('the account menu opens the account page', async () => {
+    const user = userEvent.setup();
+    setAccount({ email: 'alex@example.com' });
+    setRows([localRow()]);
+    renderPage();
+
+    await user.click(screen.getByRole('button', { name: /alex@example\.com/ }));
+    await user.click(screen.getByRole('menuitem', { name: 'Account' }));
+
+    expect(h.navigate).toHaveBeenCalledWith('/account');
   });
 
   test('signing out clears the account and leaves local sites alone', async () => {

@@ -30,7 +30,8 @@ export type ServiceErrorCode =
   | 'forbidden'
   | 'slug_taken'
   | 'slug_invalid'
-  | 'not_ready';
+  | 'not_ready'
+  | 'email_not_verified';
 
 const ERROR_MESSAGES: Record<ServiceErrorCode, string> = {
   stale: 'The site changed on another device. Syncing again should fix it.',
@@ -48,6 +49,7 @@ const ERROR_MESSAGES: Record<ServiceErrorCode, string> = {
   slug_taken: 'That address is already taken. Try another one.',
   slug_invalid: 'That address cannot be used.',
   not_ready: 'The site is not ready to go online yet. Try again in a minute.',
+  email_not_verified: 'Verify your email to continue.',
 };
 
 export class ServiceError extends Error {
@@ -212,6 +214,7 @@ export function createServiceClient(options: {
           : new ServiceError('payment_required', status, { message });
       }
       if (status === 403) {
+        if (code === 'email_not_verified') return new ServiceError('email_not_verified', status);
         return code === 'account_suspended' || code === 'site_suspended'
           ? new ServiceError('suspended', status, { message })
           : new ServiceError('forbidden', status);

@@ -280,7 +280,7 @@ describe('CreateSiteDialog', () => {
     await user.type(screen.getByLabelText('Site name'), 'Harbour café');
     await user.click(screen.getByRole('button', { name: 'Create site' }));
 
-    expect(await screen.findByText('Sign in to create a cloud site')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
     expect(storedIntent()).toEqual({
       type: 'create-cloud',
       name: 'Harbour café',
@@ -465,7 +465,7 @@ describe('CreateSiteDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Create site' }));
 
     await waitFor(() => expect(deleteSiteAndStateMock).toHaveBeenCalledWith('site-1'));
-    expect(await screen.findByText('Sign in to create a cloud site')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
     expect(storedIntent()).toEqual({
       type: 'create-cloud',
       name: 'Harbour café',
@@ -613,7 +613,7 @@ describe('CreateSiteDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Create site' }));
 
     expect(
-      await screen.findByText('Sign in to create a cloud site'),
+      await screen.findByRole('heading', { name: 'Sign in' }),
     ).toBeInTheDocument();
     expect(storedIntent()).not.toBeNull();
 
@@ -638,10 +638,10 @@ describe('CreateSiteDialog', () => {
 
     try {
       await user.click(screen.getByRole('button', { name: 'Create site' }));
-      await screen.findByText('Sign in to create a cloud site');
+      await screen.findByRole('heading', { name: 'Sign in' });
 
       await user.type(screen.getByLabelText('Email'), 'alex@example.com');
-      await user.click(screen.getByRole('button', { name: 'Email me a link' }));
+      await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
 
       expect(await screen.findByText('Check your email')).toBeInTheDocument();
       expect(localStorage.getItem('sparktype:last-signin-email')).toBe('alex@example.com');
@@ -681,7 +681,7 @@ describe('CreateSiteDialog', () => {
     fireEvent.click(primary);
 
     expect(
-      screen.queryByText('Sign in to create a cloud site'),
+      screen.queryByRole('heading', { name: 'Sign in' }),
     ).not.toBeInTheDocument();
     expect(storedIntent()).toBeNull();
     expect(onOpenChangeMock).not.toHaveBeenCalledWith(false);
@@ -705,7 +705,7 @@ describe('CreateSiteDialog', () => {
         "We couldn't reach Sparktype Cloud. Check your connection and try again.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText('Sign in to create a cloud site')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
     expect(storedIntent()).toBeNull();
     expect(screen.getByLabelText('Site name')).toHaveValue('Harbour café');
     expect(screen.getByLabelText('Address')).toHaveValue('harbour-cafe');
@@ -739,6 +739,25 @@ describe('CreateSiteDialog', () => {
     ).toBeInTheDocument();
     expect(deleteSiteAndStateMock).toHaveBeenCalledWith('site-1');
     expect(screen.getByLabelText('Site name')).toHaveValue('Harbour café');
+    expect(
+      screen.queryByText("We couldn't create your site. Check your connection and try again."),
+    ).not.toBeInTheDocument();
+  });
+
+  test('email_not_verified opens the verify dialog instead of a generic error', async () => {
+    useAccountStore.setState({ email: 'alex@example.com' });
+    connectMock.mockRejectedValue(new ServiceError('email_not_verified', 403));
+    const user = await openCloudReady();
+
+    await user.click(screen.getByRole('button', { name: 'Create site' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Verify your email to continue' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('We sent a link to alex@example.com when you created your account.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Not now' })).toBeInTheDocument();
     expect(
       screen.queryByText("We couldn't create your site. Check your connection and try again."),
     ).not.toBeInTheDocument();

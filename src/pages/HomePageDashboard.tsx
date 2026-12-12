@@ -32,6 +32,7 @@ import {
   MoreVertical,
   Upload,
   ChevronDown,
+  User,
 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -518,10 +519,10 @@ export default function HomePageDashboard() {
                     ) : null}
                   </div>
                   <DropdownMenuSeparator />
-                  {/*
-                    No "Account" item until that screen exists. The design shows it, but a menu
-                    item that goes nowhere is worse than one that arrives with its screen.
-                  */}
+                  <DropdownMenuItem onSelect={() => navigate('/account')}>
+                    <User className="h-4 w-4" aria-hidden="true" />
+                    Account
+                  </DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => void fixBilling()}>
                     <CreditCard className="h-4 w-4" aria-hidden="true" />
                     Billing

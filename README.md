@@ -50,6 +50,18 @@ npm run test:e2e   # Playwright browser smoke suite
 npm run lint       # ESLint
 ```
 
+### Environment
+
+Variables are read at build time by Vite (`.env`, `.env.local`, or the shell):
+
+- `VITE_SPARKTYPE_SERVICE_URL`: the Sparktype Services origin. Defaults to
+  `https://api.sparktype.org`.
+- `VITE_TURNSTILE_SITE_KEY`: the Cloudflare Turnstile site key used by the sign-in dialog and
+  `/account` (the secret key stays on the service). When it is unset, the editor falls back to
+  Cloudflare's always-pass test key `1x00000000000000000000AA`, which is only appropriate for
+  local development and tests. Create a Turnstile widget for the editor's production origin and
+  put its site key here.
+
 ### Notes
 
 - **Editor**: TipTap 3.x (`src/components/editor/tiptap/`).
