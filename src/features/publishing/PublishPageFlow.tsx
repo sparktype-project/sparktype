@@ -29,7 +29,9 @@ import {
   toLocalInputValue,
 } from '@/core/services/scheduleFormat';
 import { useAccountStore } from '@/core/services/sync/accountStore';
+import { ServiceError } from '@/core/services/sync/serviceClient';
 import { getServiceClient } from '@/features/sync/engineInstance';
+import { SignInDialog } from '@/features/sync/SignInDialog';
 import { useSiteOnlineState } from '@/features/sites/useSiteOnlineState';
 import { useFixBilling } from '@/features/sites/BillingBanner';
 import { MultiTagSelector } from '@/features/editor/components/TagSelector';
@@ -118,6 +120,8 @@ function PageFlowBody({ siteId, site, file, collection, onClose }: PageFlowBodyP
   const [titleError, setTitleError] = useState<string | null>(null);
   const [flowError, setFlowError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  const accountEmail = useAccountStore((state) => state.email);
 
   // The schedule keeps its stored ISO value until a new time is chosen or "Right now" clears it.
   // A value in the past is due already, so the review reads "Right now" and publishing clears it.
@@ -254,7 +258,12 @@ function PageFlowBody({ siteId, site, file, collection, onClose }: PageFlowBodyP
         await getServiceClient().setSiteOnline(remoteSiteId, true);
         tookOnline = true;
         void useAccountStore.getState().refreshRemoteSites();
-      } catch {
+      } catch (failure) {
+        if (failure instanceof ServiceError && failure.code === 'email_not_verified') {
+          setPublishing(false);
+          setVerifyOpen(true);
+          return;
+        }
         onlineFailed = true;
       }
     }
@@ -282,13 +291,14 @@ function PageFlowBody({ siteId, site, file, collection, onClose }: PageFlowBodyP
   const primaryClass = 'bg-emerald-600 text-white hover:bg-emerald-700 focus-visible:ring-emerald-300';
 
   return (
-    <FlowShell
-      name={FLOW_NAME}
-      title={step === 1 ? 'Check your page details' : `Ready to publish ${title.trim() || 'this page'}?`}
-      onClose={onClose}
-      previewHref={previewHref}
-      error={flowError}
-    >
+    <>
+      <FlowShell
+        name={FLOW_NAME}
+        title={step === 1 ? 'Check your page details' : `Ready to publish ${title.trim() || 'this page'}?`}
+        onClose={onClose}
+        previewHref={previewHref}
+        error={flowError}
+      >
       {step === 1 ? (
         <div className="mt-8 space-y-6">
           <div className="space-y-2">
@@ -520,7 +530,15 @@ function PageFlowBody({ siteId, site, file, collection, onClose }: PageFlowBodyP
           </div>
         </div>
       )}
-    </FlowShell>
+      </FlowShell>
+
+      <SignInDialog
+        open={verifyOpen}
+        onOpenChange={setVerifyOpen}
+        mode="verify-email"
+        initialEmail={accountEmail ?? undefined}
+      />
+    </>
   );
 }
 

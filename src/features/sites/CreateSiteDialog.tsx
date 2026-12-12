@@ -89,6 +89,7 @@ export function CreateSiteDialog({
   const deleteSiteAndState = useAppStore((state) => state.deleteSiteAndState);
 
   const accountStatus = useAccountStore((state) => state.status);
+  const accountEmail = useAccountStore((state) => state.email);
   const billing = useAccountStore((state) => state.billing);
   const remoteSites = useAccountStore((state) => state.remoteSites);
 
@@ -98,6 +99,7 @@ export function CreateSiteDialog({
   const [slug, setSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
   const [isSignInOpen, setIsSignInOpen] = useState(false);
+  const [isVerifyOpen, setIsVerifyOpen] = useState(false);
   const [inlineError, setInlineError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [startingPayment, setStartingPayment] = useState(false);
@@ -130,6 +132,7 @@ export function CreateSiteDialog({
     setSlug(start?.slug ?? (start?.name ? slugFromName(start.name) : ''));
     setSlugEdited(Boolean(start?.slug));
     setIsSignInOpen(false);
+    setIsVerifyOpen(false);
     setInlineError(null);
     setCreating(false);
     setStartingPayment(false);
@@ -177,6 +180,7 @@ export function CreateSiteDialog({
     if (!next) {
       resetCheckout();
       setIsSignInOpen(false);
+      setIsVerifyOpen(false);
       // Nothing is left to resume: the person is done with this attempt.
       clearIntent();
     }
@@ -318,6 +322,9 @@ export function CreateSiteDialog({
               return;
             case 'forbidden':
               setInlineError(FORBIDDEN_ERROR);
+              return;
+            case 'email_not_verified':
+              setIsVerifyOpen(true);
               return;
             case 'site_limit_reached':
               setForcedLimit(true);
@@ -752,6 +759,13 @@ export function CreateSiteDialog({
           onOpenChange={handleSignInOpenChange}
           reason="create-cloud"
           onSent={handleSignInSent}
+        />
+
+        <SignInDialog
+          open={isVerifyOpen}
+          onOpenChange={setIsVerifyOpen}
+          mode="verify-email"
+          initialEmail={accountEmail ?? undefined}
         />
       </DialogContent>
     </Dialog>

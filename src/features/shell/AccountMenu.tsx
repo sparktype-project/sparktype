@@ -49,6 +49,13 @@ export function AccountMenu({ siteId }: AccountMenuProps) {
                 <Cloud className="h-4 w-4" aria-hidden="true" />
                 Sparktype Cloud
               </Link>
+              <Link
+                to="/account"
+                className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent"
+              >
+                <User className="h-4 w-4" aria-hidden="true" />
+                Account
+              </Link>
             </div>
           ) : session.state === 'signed-out' ? (
             <div className="space-y-2 p-2">

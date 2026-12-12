@@ -89,6 +89,7 @@ export function MoveToCloudDialog({
   onNavigate = defaultNavigate,
 }: MoveToCloudDialogProps) {
   const accountStatus = useAccountStore((state) => state.status);
+  const accountEmail = useAccountStore((state) => state.email);
   const billing = useAccountStore((state) => state.billing);
   const remoteSites = useAccountStore((state) => state.remoteSites);
 
@@ -100,6 +101,7 @@ export function MoveToCloudDialog({
   const [forcedSuspended, setForcedSuspended] = useState(false);
   const [forcedPayment, setForcedPayment] = useState(false);
   const [isSignInOpen, setIsSignInOpen] = useState(false);
+  const [isVerifyOpen, setIsVerifyOpen] = useState(false);
   const [startingPayment, setStartingPayment] = useState(false);
   const [inlineError, setInlineError] = useState<string | null>(null);
   const [resumeCheckout, setResumeCheckout] = useState(false);
@@ -130,6 +132,7 @@ export function MoveToCloudDialog({
     setForcedSuspended(false);
     setForcedPayment(false);
     setIsSignInOpen(false);
+    setIsVerifyOpen(false);
     setStartingPayment(false);
     setInlineError(null);
     setResumeCheckout(Boolean(start?.resumeCheckout));
@@ -206,6 +209,10 @@ export function MoveToCloudDialog({
             setInlineError(FORBIDDEN_ERROR);
             setView('choose');
             return;
+          case 'email_not_verified':
+            setIsVerifyOpen(true);
+            setView('choose');
+            return;
           case 'site_limit_reached':
             setForcedLimit(true);
             setView('choose');
@@ -275,6 +282,7 @@ export function MoveToCloudDialog({
       attemptRef.current += 1;
       resetCheckout();
       setIsSignInOpen(false);
+      setIsVerifyOpen(false);
       // Nothing is left to resume: the person is done with this attempt.
       clearIntent();
     }
@@ -570,6 +578,13 @@ export function MoveToCloudDialog({
           onOpenChange={handleSignInOpenChange}
           reason="move-to-cloud"
           onSent={handleSignInSent}
+        />
+
+        <SignInDialog
+          open={isVerifyOpen}
+          onOpenChange={setIsVerifyOpen}
+          mode="verify-email"
+          initialEmail={accountEmail ?? undefined}
         />
       </DialogContent>
     </Dialog>

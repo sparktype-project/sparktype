@@ -21,6 +21,7 @@ import type { PrePublishFinding } from '@/core/services/publishing/checks/prePub
 import { ServiceError } from '@/core/services/sync/serviceClient';
 import { useAccountStore } from '@/core/services/sync/accountStore';
 import { getServiceClient } from '@/features/sync/engineInstance';
+import { SignInDialog } from '@/features/sync/SignInDialog';
 import { useSiteOnlineState } from '@/features/sites/useSiteOnlineState';
 import { useFixBilling } from '@/features/sites/BillingBanner';
 import { getPageListRows } from '@/features/pages/pageList';
@@ -94,6 +95,8 @@ function SiteFlowBody({ siteId, site, siteUrl, remoteSiteId, onClose }: SiteFlow
   const [error, setError] = useState<string | null>(null);
   const [onlineError, setOnlineError] = useState<SiteOnlineError | null>(null);
   const [pending, setPending] = useState(false);
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  const accountEmail = useAccountStore((state) => state.email);
 
   useEffect(() => {
     let cancelled = false;
@@ -193,7 +196,11 @@ function SiteFlowBody({ siteId, site, siteUrl, remoteSiteId, onClose }: SiteFlow
           : {}),
       });
     } catch (failure) {
-      setOnlineError(mapSiteOnlineError(failure));
+      if (failure instanceof ServiceError && failure.code === 'email_not_verified') {
+        setVerifyOpen(true);
+      } else {
+        setOnlineError(mapSiteOnlineError(failure));
+      }
     } finally {
       setPending(false);
     }
@@ -202,12 +209,13 @@ function SiteFlowBody({ siteId, site, siteUrl, remoteSiteId, onClose }: SiteFlow
   const primaryClass = 'bg-emerald-600 text-white hover:bg-emerald-700 focus-visible:ring-emerald-300';
 
   return (
-    <FlowShell
-      name={FLOW_NAME}
-      title={step === 1 ? 'Check your site' : 'Ready to take your site online?'}
-      onClose={onClose}
-      error={error ?? onlineError?.message ?? null}
-    >
+    <>
+      <FlowShell
+        name={FLOW_NAME}
+        title={step === 1 ? 'Check your site' : 'Ready to take your site online?'}
+        onClose={onClose}
+        error={error ?? onlineError?.message ?? null}
+      >
       {findings === null ? (
         <p className="mt-8 text-sm text-muted-foreground">Checking your site</p>
       ) : step === 1 ? (
@@ -379,7 +387,15 @@ function SiteFlowBody({ siteId, site, siteUrl, remoteSiteId, onClose }: SiteFlow
           </div>
         </div>
       )}
-    </FlowShell>
+      </FlowShell>
+
+      <SignInDialog
+        open={verifyOpen}
+        onOpenChange={setVerifyOpen}
+        mode="verify-email"
+        initialEmail={accountEmail ?? undefined}
+      />
+    </>
   );
 }
 

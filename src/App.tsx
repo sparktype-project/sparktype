@@ -20,6 +20,7 @@ import { PAGE_PUBLISH_ROUTE, SITE_PUBLISH_ROUTE } from './features/publishing/ro
 
 // Marketing and Site Management Pages
 const HomePageDashboard = lazy(() => import('./pages/HomePageDashboard')); // app/sites/page.tsx
+const AccountPage = lazy(() => import('./pages/AccountPage'));             // account
 
 // Site-Specific Layouts and Pages
 const SiteLayout = lazy(() => import('./pages/sites/SiteLayout'));             // app/sites/[siteId]/layout.tsx
@@ -153,6 +154,7 @@ export default function App() {
           
 
           <Route path="/" element={<HomePageDashboard />} />
+          <Route path="/account" element={<AuthGuard><AccountPage /></AuthGuard>} />
           <Route path="/sites/:siteId" element={<SiteLayout />}>
 
           <Route index element={<RedirectToPages />} />

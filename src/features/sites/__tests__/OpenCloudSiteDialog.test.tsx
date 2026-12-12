@@ -106,7 +106,7 @@ describe('OpenCloudSiteDialog', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
-    expect(await screen.findByText('Sign in to Sparktype')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
   });
 
   test('treats LocalSiteExistsError as success with the existing local id', async () => {
@@ -191,7 +191,7 @@ describe('OpenCloudSiteDialog', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
-    await user.click(screen.getByRole('button', { name: 'Email me a link' }));
+    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
 
     expect(await screen.findByText('Check your email')).toBeInTheDocument();
     expect(localStorage.getItem('sparktype:last-signin-email')).toBe('alex@example.com');

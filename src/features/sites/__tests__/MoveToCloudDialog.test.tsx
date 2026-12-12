@@ -188,7 +188,7 @@ describe('MoveToCloudDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Move to Sparktype Cloud' }));
 
     expect(
-      await screen.findByText('Sign in to move your site to Sparktype Cloud'),
+      await screen.findByRole('heading', { name: 'Sign in' }),
     ).toBeInTheDocument();
     expect(storedIntent()).toEqual({
       type: 'move-to-cloud',
@@ -454,7 +454,7 @@ describe('MoveToCloudDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Move to Sparktype Cloud' }));
 
     expect(
-      await screen.findByText('Sign in to move your site to Sparktype Cloud'),
+      await screen.findByRole('heading', { name: 'Sign in' }),
     ).toBeInTheDocument();
     expect(storedIntent()).toEqual({
       type: 'move-to-cloud',
@@ -555,7 +555,7 @@ describe('MoveToCloudDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Move to Sparktype Cloud' }));
 
     expect(
-      await screen.findByText('Sign in to move your site to Sparktype Cloud'),
+      await screen.findByRole('heading', { name: 'Sign in' }),
     ).toBeInTheDocument();
     expect(storedIntent()).not.toBeNull();
 
@@ -579,10 +579,10 @@ describe('MoveToCloudDialog', () => {
 
     try {
       await user.click(screen.getByRole('button', { name: 'Move to Sparktype Cloud' }));
-      await screen.findByText('Sign in to move your site to Sparktype Cloud');
+      await screen.findByRole('heading', { name: 'Sign in' });
 
       await user.type(screen.getByLabelText('Email'), 'alex@example.com');
-      await user.click(screen.getByRole('button', { name: 'Email me a link' }));
+      await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
 
       expect(await screen.findByText('Check your email')).toBeInTheDocument();
       expect(localStorage.getItem('sparktype:last-signin-email')).toBe('alex@example.com');
@@ -622,7 +622,7 @@ describe('MoveToCloudDialog', () => {
     fireEvent.click(primary);
 
     expect(
-      screen.queryByText('Sign in to move your site to Sparktype Cloud'),
+      screen.queryByRole('heading', { name: 'Sign in' }),
     ).not.toBeInTheDocument();
     expect(storedIntent()).toBeNull();
     expect(connectMock).not.toHaveBeenCalled();
@@ -645,7 +645,7 @@ describe('MoveToCloudDialog', () => {
         "We couldn't reach Sparktype Cloud. Check your connection and try again.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText('Sign in to move your site to Sparktype Cloud')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
     expect(storedIntent()).toBeNull();
     expect(connectMock).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Address')).toHaveValue('harbour-cafe');
@@ -680,6 +680,27 @@ describe('MoveToCloudDialog', () => {
       await screen.findByText("You don't have permission to do that with this account."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/The upload stopped at/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: "Couldn't move Harbour café" }),
+    ).not.toBeInTheDocument();
+  });
+
+  test('email_not_verified opens the verify dialog instead of an upload failure', async () => {
+    useAccountStore.setState({ email: 'alex@example.com' });
+    connectMock.mockRejectedValue(new ServiceError('email_not_verified', 403));
+    const user = userEvent.setup();
+    renderDialog();
+
+    expect(await screen.findByText(/is available/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Move to Sparktype Cloud' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Verify your email to continue' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('We sent a link to alex@example.com when you created your account.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Not now' })).toBeInTheDocument();
     expect(
       screen.queryByRole('heading', { name: "Couldn't move Harbour café" }),
     ).not.toBeInTheDocument();

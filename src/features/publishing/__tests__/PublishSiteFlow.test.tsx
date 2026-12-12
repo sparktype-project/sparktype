@@ -499,4 +499,22 @@ describe('PublishSiteFlow success and failures', () => {
 
     expect(await screen.findByText(SITE_ONLINE_FAILED)).toBeInTheDocument();
   });
+
+  test('email_not_verified asks the person to verify instead of failing the review', async () => {
+    h.remoteSiteId = h.client.addSite('Test').id;
+    h.client.failures.setSiteOnline = () => {
+      throw new ServiceError('email_not_verified', 403);
+    };
+    const user = userEvent.setup();
+    renderFlow();
+
+    await openReview(user);
+    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Verify your email to continue' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Not now' })).toBeInTheDocument();
+    expect(screen.queryByText(SITE_ONLINE_FAILED)).not.toBeInTheDocument();
+  });
 });
