@@ -31,12 +31,12 @@ describe('AccountMenu', () => {
     expect(meMock).not.toHaveBeenCalled();
   });
 
-  test('signed in shows the email and a link to the sync settings', async () => {
+  test('signed in shows the email and a link to the Publishing settings', async () => {
     meMock.mockResolvedValue({ id: 'u1', email: 'a@b.test' });
     renderMenu();
     await userEvent.click(screen.getByRole('button', { name: 'Account' }));
     expect(await screen.findByText('a@b.test')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Sparktype Cloud' })).toHaveAttribute('href', '/sites/s1/settings/sync');
+    expect(screen.getByRole('link', { name: 'Sparktype Cloud' })).toHaveAttribute('href', '/sites/s1/settings/publishing');
   });
 
   test('signed out, or a failing request, offers Sign in without an error', async () => {

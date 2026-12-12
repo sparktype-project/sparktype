@@ -95,7 +95,7 @@ export function ServicesSyncIndicator({ siteId }: ServicesSyncIndicatorProps) {
   } else {
     indicator = (
       <Link
-        to={`/sites/${siteId}/settings/sync`}
+        to={`/sites/${siteId}/settings/publishing`}
         className="flex items-center gap-1 rounded px-1 text-xs text-muted-foreground hover:text-foreground"
         title={`Sparktype Services sync: ${label}`}
       >

@@ -350,7 +350,7 @@ export default function HomePageDashboard() {
 
   const handleSettings = (row: SiteRow) => {
     if (!row.localSiteId) return;
-    navigate(`/sites/${row.localSiteId}/settings/sync`);
+    navigate(`/sites/${row.localSiteId}/settings/publishing`);
   };
 
   const handleDownloadLocalCopy = async (row: SiteRow) => {

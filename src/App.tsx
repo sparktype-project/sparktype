@@ -37,7 +37,6 @@ const HeaderFooterSettingsPage = lazy(() => import('@/pages/sites/settings/Heade
 const ImageSettingsPage = lazy(() => import('@/pages/sites/settings/MediaPage'));       // app/sites/[siteId]/settings/images/page.tsx
 const PublishingSettingsPage = lazy(() => import('@/pages/sites/settings/PublishingPage')); // app/sites/[siteId]/settings/publishing/page.tsx
 const SecuritySettingsPage = lazy(() => import('@/pages/sites/settings/SecurityPage')); // app/sites/[siteId]/settings/security/page.tsx
-const SyncSettingsPage = lazy(() => import('@/pages/sites/settings/SyncPage')); // app/sites/[siteId]/settings/sync/page.tsx
 const ViewSitePage = lazy(() => import('@/pages/sites/view/ViewSitePage'));                     // app/sites/[siteId]/view/[[...slug]]/page.tsx
 const PublishPageFlow = lazy(() => import('@/features/publishing/PublishPageFlow'));
 const PublishSiteFlow = lazy(() => import('@/features/publishing/PublishSiteFlow'));
@@ -185,7 +184,7 @@ export default function App() {
               <Route path="images" element={<ImageSettingsPage />} />
               <Route path="publishing" element={<PublishingSettingsPage />} />
               <Route path="security" element={<SecuritySettingsPage />} />
-              <Route path="sync" element={<SyncSettingsPage />} />
+              <Route path="sync" element={<Navigate to="../publishing" replace />} />
             </Route>
           </Route>
           

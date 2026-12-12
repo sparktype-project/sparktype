@@ -10,6 +10,10 @@ import { Separator } from '@/core/components/ui/separator';
 // Switch component not currently used
 import { toast } from 'sonner';
 import { Download, Globe, Github } from 'lucide-react';
+import { Button } from '@/core/components/ui/button';
+import { MoveToCloudDialog } from '@/features/sites/MoveToCloudDialog';
+import { useSiteOnlineState } from '@/features/sites/useSiteOnlineState';
+import CloudPublishing from './publishing/CloudPublishing';
 import DeployHistory from './publishing/DeployHistory';
 import { GitHubFields, NetlifyFields } from './publishing/ProviderFields';
 import {
@@ -23,8 +27,9 @@ import {
   type PublishingProvider,
 } from './publishing/providerConfig';
 
-export default function PublishingSettingsPage() {
+function LocalPublishing() {
   const { siteId } = useParams<{ siteId: string }>();
+  const [isMoveOpen, setIsMoveOpen] = useState(false);
   // Focused selectors: this page previously destructured the bare store, which subscribed it
   // to every store update. `site` is the only reactive read; the rest are stable actions.
   const site = useAppStore(useCallback((state: AppStore) => state.getSiteById(siteId ?? ''), [siteId]));
@@ -203,8 +208,50 @@ export default function PublishingSettingsPage() {
 
         <Separator />
         <DeployHistory site={site} />
+
+        <Separator />
+        <section className="space-y-2" aria-label="Sparktype Cloud">
+          <h2 className="text-lg font-semibold">Sparktype Cloud</h2>
+          <p className="text-sm text-muted-foreground">
+            Host this site for you and keep it in sync across your devices.
+          </p>
+          <Button variant="outline" onClick={() => setIsMoveOpen(true)}>Move to Sparktype Cloud</Button>
+        </section>
       </div>
+      <MoveToCloudDialog
+        open={isMoveOpen}
+        onOpenChange={setIsMoveOpen}
+        site={{ id: site.siteId, name: site.manifest.title || 'Untitled site' }}
+      />
       <UnsavedChangesBar dirty={hasChanges} onSave={handleSaveSettings} onDiscard={applySite} />
     </>
   );
+}
+
+export default function PublishingSettingsPage() {
+  const { siteId = '' } = useParams<{ siteId: string }>();
+  const site = useAppStore(useCallback((state: AppStore) => state.getSiteById(siteId), [siteId]));
+  const online = useSiteOnlineState(siteId);
+
+  // A site on Sparktype Cloud is published by the service, so it has no providers form.
+  if (online.kind === 'cloud') {
+    return (
+      <>
+        <title>{`Publishing - ${site?.manifest?.title || 'Loading...'}`}</title>
+        <div className="max-w-2xl space-y-6 p-6">
+          <div>
+            <h1 className="text-2xl font-bold">Publishing</h1>
+            <p className="text-muted-foreground">This site is on Sparktype Cloud.</p>
+          </div>
+          <CloudPublishing
+            siteId={siteId}
+            siteName={site?.manifest?.title || 'Untitled site'}
+            address={online.siteUrl}
+          />
+        </div>
+      </>
+    );
+  }
+
+  return <LocalPublishing />;
 }
