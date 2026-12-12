@@ -2,7 +2,7 @@ import { useCallback, useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAppStore } from '@/core/state/useAppStore';
 import { type AppStore } from '@/core/state/useAppStore';
-import { Button } from '@/core/components/ui/button';
+import UnsavedChangesBar from '@/features/settings/UnsavedChangesBar';
 import { Label } from '@/core/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/core/components/ui/select';
 // Card components imported but may be used conditionally
@@ -31,12 +31,17 @@ export default function PublishingSettingsPage() {
   const updateManifest = useAppStore((state: AppStore) => state.updateManifest);
   const updateSiteSecrets = useAppStore((state: AppStore) => state.updateSiteSecrets);
   const loadSite = useAppStore((state: AppStore) => state.loadSite);
-  const [isLoading, setIsLoading] = useState(false);
+  const [hasChanges, setHasChanges] = useState(false);
 
   // Publishing configuration state
-  const [provider, setProvider] = useState<PublishingProvider>('zip');
-  const [netlifyConfig, setNetlifyConfig] = useState<NetlifyConfigUI>(defaultNetlifyConfig);
-  const [githubConfig, setGithubConfig] = useState<GitHubConfigUI>(defaultGitHubConfig);
+  const [provider, setProviderState] = useState<PublishingProvider>('zip');
+  const [netlifyConfig, setNetlifyConfigState] = useState<NetlifyConfigUI>(defaultNetlifyConfig);
+  const [githubConfig, setGithubConfigState] = useState<GitHubConfigUI>(defaultGitHubConfig);
+
+  // What the person edits goes through these, so the page knows there is something to save.
+  const setProvider = (value: PublishingProvider) => { setProviderState(value); setHasChanges(true); };
+  const setNetlifyConfig = (value: NetlifyConfigUI) => { setNetlifyConfigState(value); setHasChanges(true); };
+  const setGithubConfig = (value: GitHubConfigUI) => { setGithubConfigState(value); setHasChanges(true); };
 
   // Load site data including secrets when component mounts
   useEffect(() => {
@@ -46,33 +51,29 @@ export default function PublishingSettingsPage() {
     }
   }, [siteId, site?.secrets, loadSite]);
 
-  useEffect(() => {
-    console.log('[PublishingSettings] Site data changed:', {
-      hasSite: !!site,
-      hasSecrets: !!site?.secrets,
-      hasPublishingSecrets: !!site?.secrets?.publishing,
-      hasNetlifyToken: !!site?.secrets?.publishing?.netlify?.apiToken,
-      hasGitHubToken: !!site?.secrets?.publishing?.github?.accessToken,
-      publishingConfig: site?.manifest.publishingConfig
-    });
+  // Puts the form back to what is stored: on opening, when the stored site changes, and for Discard.
+  const applySite = useCallback(() => {
+    setNetlifyConfigState(defaultNetlifyConfig());
+    setGithubConfigState(defaultGitHubConfig());
+    setHasChanges(false);
 
     if (site?.manifest.publishingConfig) {
       const config = site.manifest.publishingConfig;
-      setProvider(config.provider);
+      setProviderState(config.provider);
 
       // Load Netlify configuration
       const netlifyApiToken = site.secrets?.publishing?.netlify?.apiToken || '';
       const netlifyProxySettings = site.secrets?.publishing?.netlify?.proxySettings;
 
       if (config.netlify) {
-        setNetlifyConfig({
+        setNetlifyConfigState({
           siteId: config.netlify?.siteId || '',
           siteName: config.netlify?.siteName || '',
           apiToken: netlifyApiToken,
           customProxyUrl: netlifyProxySettings?.customProxyUrl || DEFAULT_PROXY_URL
         });
       } else if (netlifyApiToken || netlifyProxySettings) {
-        setNetlifyConfig(prev => ({
+        setNetlifyConfigState(prev => ({
           ...prev,
           apiToken: netlifyApiToken,
           customProxyUrl: netlifyProxySettings?.customProxyUrl || prev.customProxyUrl
@@ -82,14 +83,14 @@ export default function PublishingSettingsPage() {
       // Load GitHub configuration
       const githubAccessToken = site.secrets?.publishing?.github?.accessToken || '';
       if (config.github) {
-        setGithubConfig({
+        setGithubConfigState({
           owner: config.github.owner || '',
           repo: config.github.repo || '',
           branch: config.github.branch || 'main',
           accessToken: githubAccessToken
         });
       } else if (githubAccessToken) {
-        setGithubConfig(prev => ({
+        setGithubConfigState(prev => ({
           ...prev,
           accessToken: githubAccessToken
         }));
@@ -99,14 +100,14 @@ export default function PublishingSettingsPage() {
     else {
       const netlifySecrets = site?.secrets?.publishing?.netlify;
       if (netlifySecrets?.apiToken || netlifySecrets?.proxySettings) {
-        setNetlifyConfig(prev => ({
+        setNetlifyConfigState(prev => ({
           ...prev,
           apiToken: netlifySecrets?.apiToken || '',
           customProxyUrl: netlifySecrets?.proxySettings?.customProxyUrl || prev.customProxyUrl
         }));
       }
       if (site?.secrets?.publishing?.github?.accessToken) {
-        setGithubConfig(prev => ({
+        setGithubConfigState(prev => ({
           ...prev,
           accessToken: site.secrets?.publishing?.github?.accessToken || ''
         }));
@@ -114,28 +115,26 @@ export default function PublishingSettingsPage() {
     }
   }, [site]);
 
+  useEffect(() => {
+    applySite();
+  }, [applySite]);
+
+  // Rejects when the save fails: the save bar says so, and keeps the edits.
   const handleSaveSettings = async () => {
-    if (!site || !siteId) return;
+    if (!site || !siteId) throw new Error('Site data not available.');
 
-    setIsLoading(true);
-    try {
-      // Save public config to manifest
-      await updateManifest(siteId, {
-        ...site.manifest,
-        publishingConfig: buildPublishingConfig(provider, netlifyConfig, githubConfig),
-      });
+    // Save public config to manifest
+    await updateManifest(siteId, {
+      ...site.manifest,
+      publishingConfig: buildPublishingConfig(provider, netlifyConfig, githubConfig),
+    });
 
-      // Save secrets separately based on provider
-      const secrets = buildPublishingSecrets(site, provider, netlifyConfig, githubConfig);
-      if (secrets) await updateSiteSecrets(siteId, secrets);
+    // Save secrets separately based on provider
+    const secrets = buildPublishingSecrets(site, provider, netlifyConfig, githubConfig);
+    if (secrets) await updateSiteSecrets(siteId, secrets);
 
-      toast.success('Publishing settings saved successfully!');
-    } catch (error) {
-      console.error('Error saving publishing settings:', error);
-      toast.error('Failed to save publishing settings');
-    } finally {
-      setIsLoading(false);
-    }
+    setHasChanges(false);
+    toast.success('Publishing settings saved.');
   };
 
 
@@ -144,15 +143,6 @@ export default function PublishingSettingsPage() {
   }
 
   const pageTitle = `Publishing - ${site?.manifest?.title || 'Loading...'}`;
-
-  if (isLoading || !site) {
-    return (
-      <>
-        <title>{pageTitle}</title>
-        <div className="p-6">Loading publishing settings...</div>
-      </>
-    );
-  }
 
   return (
     <>
@@ -209,18 +199,12 @@ export default function PublishingSettingsPage() {
             </>
           )}
 
-          <div className=" pt-4">
-            <Button onClick={handleSaveSettings} disabled={isLoading}>
-              {isLoading ? 'Saving...' : 'Save settings'}
-            </Button>
-          </div>
-
-
         </div>
 
         <Separator />
         <DeployHistory site={site} />
       </div>
+      <UnsavedChangesBar dirty={hasChanges} onSave={handleSaveSettings} onDiscard={applySite} />
     </>
   );
 }

@@ -56,7 +56,7 @@ export default function SiteLayout() {
 
   return (
     <HeaderContext.Provider value={{ setHeaderContent }}>
-      <div className="flex h-screen">
+      <div className="relative flex h-screen overflow-hidden">
         {showSidebar && siteId && <SiteSidebar siteId={siteId} pathname={pathname} />}
 
         {/* The header and the page share the column beside the sidebar; the header never spans it. */}

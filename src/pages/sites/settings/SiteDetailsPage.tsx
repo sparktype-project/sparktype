@@ -13,7 +13,7 @@ import { type Manifest, type ImageRef } from '@/core/types';
 import { type RJSFSchema } from '@rjsf/utils';
 
 // UI Components
-import { Button } from '@/core/components/ui/button';
+import UnsavedChangesBar from '@/features/settings/UnsavedChangesBar';
 import StoragePersistenceStatus from '@/features/site-settings/components/StoragePersistenceStatus';
 import SiteSettingsForm from '@/features/site-settings/components/SiteSettingsForm';
 import { toast } from 'sonner';
@@ -58,24 +58,31 @@ export default function SiteSettingsPage() {
     }
   }, [site?.manifest?.theme?.name, site?.manifest?.theme?.themeData, siteId]);
 
+  // Puts the form back to what is stored. Used when the page opens, when the stored site changes
+  // and by Discard.
+  const resetFromSite = useCallback(() => {
+    if (!site?.manifest) return;
+    setFormData({
+      title: site.manifest.title,
+      description: site.manifest.description,
+      author: site.manifest.author || '',
+      baseUrl: site.manifest.baseUrl || '',
+      discourageSearchEngines: site.manifest.discourageSearchEngines === true,
+      logo: site.manifest.logo,
+      favicon: site.manifest.favicon,
+    });
+    setHasChanges(false);
+    setThemeDataChanged(false);
+    void loadThemeData();
+  }, [site, loadThemeData]);
+
   useEffect(() => {
     if (site?.manifest) {
       setIsLoading(true);
-      setFormData({
-        title: site.manifest.title,
-        description: site.manifest.description,
-        author: site.manifest.author || '',
-        baseUrl: site.manifest.baseUrl || '',
-        discourageSearchEngines: site.manifest.discourageSearchEngines === true,
-        logo: site.manifest.logo,
-        favicon: site.manifest.favicon,
-      });
-      setHasChanges(false);
-      setThemeDataChanged(false);
-      loadThemeData();
+      resetFromSite();
       setIsLoading(false);
     }
-  }, [site, loadThemeData]);
+  }, [site, resetFromSite]);
 
   const handleThemeDataChange = useCallback((newData: Record<string, unknown>) => {
     const sanitizedData = HtmlSanitizerService.sanitizeThemeData(newData);
@@ -89,12 +96,9 @@ export default function SiteSettingsPage() {
     setHasChanges(true);
   }, []);
 
+  // Rejects when the save fails: the save bar says so, and keeps the edits.
   const handleSave = async () => {
-    if (!site?.manifest || !formData) {
-      toast.error("Form data is not ready. Cannot save.");
-      return;
-    }
-    setIsLoading(true);
+    if (!site?.manifest || !formData) throw new Error('Form data is not ready.');
 
     const newManifest: Manifest = {
       ...site.manifest,
@@ -111,16 +115,9 @@ export default function SiteSettingsPage() {
       }
     };
 
-    try {
-      await updateManifestAction(siteId, newManifest);
-      toast.success('Site settings saved successfully!');
-      setHasChanges(false);
-    } catch (error) {
-      console.error("Error saving site settings:", error);
-      toast.error("Failed to save settings. Please try again.");
-    } finally {
-      setIsLoading(false);
-    }
+    await updateManifestAction(siteId, newManifest);
+    toast.success('Site settings saved.');
+    setHasChanges(false);
   };
 
   const pageTitle = `Settings - ${site?.manifest?.title || 'Loading...'}`;
@@ -155,13 +152,8 @@ export default function SiteSettingsPage() {
         </div>
 
         <StoragePersistenceStatus siteId={siteId} />
-
-        <div className="flex justify-end pt-4">
-          <Button onClick={handleSave} disabled={isLoading || !hasChanges} size="lg">
-            {isLoading ? 'Saving...' : 'Save Settings'}
-          </Button>
-        </div>
       </div>
+      <UnsavedChangesBar dirty={hasChanges} onSave={handleSave} onDiscard={resetFromSite} />
     </>
   );
 }

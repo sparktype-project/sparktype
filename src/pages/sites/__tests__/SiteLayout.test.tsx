@@ -52,6 +52,11 @@ describe('SiteLayout', () => {
     expect(screen.queryByRole('link', { name: 'Menus' })).not.toBeInTheDocument();
   });
 
+  test('the shell clips its contents, so nothing inside can make the whole page scroll', () => {
+    const { container } = renderLayout('/sites/s1/settings');
+    expect(container.firstElementChild).toHaveClass('relative', 'overflow-hidden', 'h-screen');
+  });
+
   test('the header sits beside the sidebar, not above it', () => {
     renderLayout('/sites/s1/settings');
     const header = screen.getByRole('banner');
