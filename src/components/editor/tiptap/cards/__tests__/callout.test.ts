@@ -19,6 +19,7 @@ import { remarkSparktypeCards } from '@/core/services/renderer/cardDirectives';
 import '@/core/services/renderer/cardHandlers/callout';
 import { CalloutNodeView } from '../Callout';
 import { createContainerDirective, renderContainerDirective } from '../directives';
+import { BUILT_IN_PALETTE } from '@/core/services/palette.service';
 import { CALLOUT_COLORS, DEFAULT_CALLOUT_COLOR, DEFAULT_CALLOUT_EMOJI } from '../constants';
 import { getCardExtensions } from '../index';
 
@@ -137,6 +138,10 @@ describe('callout card', () => {
     expect(editor.getMarkdown()).toBe(source);
   });
 
+  test('the colour list is derived from the built-in palette', () => {
+    expect(CALLOUT_COLORS).toEqual(BUILT_IN_PALETTE.map((color) => color.name));
+  });
+
   test('each callout colour round-trips and the default is omitted', () => {
     for (const color of CALLOUT_COLORS) {
       const source =
@@ -218,7 +223,7 @@ describe('callout card', () => {
     const html = await renderDirectives(':::callout{color="blue"}\n**hi**\n:::');
 
     expect(html).toBe(
-      '<div class="sparktype-callout sparktype-callout--blue"><span class="sparktype-callout__emoji">💡</span><div class="sparktype-callout__body"><p><strong>hi</strong></p></div></div>',
+      '<div class="sparktype-callout sparktype-color--blue"><span class="sparktype-callout__emoji">💡</span><div class="sparktype-callout__body"><p><strong>hi</strong></p></div></div>',
     );
     expect(html).not.toContain('style=');
   });
@@ -227,16 +232,38 @@ describe('callout card', () => {
     const html = await renderDirectives(':::callout{emoji="none"}\nQuiet\n:::');
 
     expect(html).toBe(
-      '<div class="sparktype-callout sparktype-callout--green"><div class="sparktype-callout__body"><p>Quiet</p></div></div>',
+      '<div class="sparktype-callout sparktype-color--green"><div class="sparktype-callout__body"><p>Quiet</p></div></div>',
     );
   });
 
-  test('an unknown colour falls back to the default class', async () => {
+  test('a custom palette colour renders its own generic class', async () => {
+    const html = await renderDirectives(':::callout{color="brand"}\nText\n:::');
+
+    expect(html).toContain('sparktype-color--brand');
+    expect(html).not.toContain('sparktype-callout--brand');
+  });
+
+  test('a callout with no colour renders the default palette class', async () => {
+    const html = await renderDirectives(':::callout\nText\n:::');
+
+    expect(html).toContain('sparktype-color--green');
+  });
+
+  test('an unknown colour keeps its class so CSS can fall back to default styling', async () => {
     const html = await renderDirectives(':::callout{color="chartreuse"}\nText\n:::');
 
-    expect(html).toContain('sparktype-callout--green');
-    expect(html).not.toContain('sparktype-callout--chartreuse');
+    expect(html).toContain('sparktype-color--chartreuse');
   });
+
+  test.each(['../x', 'Brand Blue'])(
+    'an invalid colour %s falls back to the default class',
+    async (color) => {
+      const html = await renderDirectives(`:::callout{color="${color}"}\nText\n:::`);
+
+      expect(html).toContain('sparktype-color--green');
+      expect(html).not.toContain(color);
+    },
+  );
 
   test('the sanitised pipeline output keeps the callout classes and drops no content', async () => {
     const html = await renderMarkdownToHtml(
@@ -244,7 +271,7 @@ describe('callout card', () => {
     );
     const safe = sanitizeHtml(html);
 
-    expect(safe).toContain('sparktype-callout--pink');
+    expect(safe).toContain('sparktype-color--pink');
     expect(safe).toContain('sparktype-callout__body');
     expect(safe).toContain('<strong>this</strong>');
     expect(safe).not.toContain('style=');
@@ -259,6 +286,7 @@ function renderCalloutNode(attrs: Record<string, unknown>, selected = true) {
     node: { attrs },
     updateAttributes,
     selected,
+    extension: { options: { siteId: 'site-1' } },
   } as unknown as ReactNodeViewProps<HTMLDivElement>;
 
   const view = render(createElement(CalloutNodeView, props));
@@ -267,22 +295,25 @@ function renderCalloutNode(attrs: Record<string, unknown>, selected = true) {
 }
 
 describe('callout node view', () => {
-  test('colours are classes, never inline style', () => {
+  test('colours are classes in content and palette values in the editor', () => {
     const { container, updateAttributes } = renderCalloutNode({ color: 'blue', emoji: '💡' });
-    const card = container.querySelector('.sparktype-callout');
+    const card = container.querySelector('.sparktype-callout') as HTMLElement;
 
-    expect(card?.className).toContain('sparktype-callout--blue');
-    expect(card).not.toHaveAttribute('style');
+    expect(card.className).toContain('sparktype-color--blue');
+    expect(card.style.getPropertyValue('--callout-editor-bg')).toBe('#e8f1fd');
+    expect(card.style.getPropertyValue('--callout-editor-fg')).toBe('#123a63');
+    expect(card.style.backgroundColor).toBe('');
     expect(container.querySelector('.sparktype-callout__emoji')?.textContent).toBe('💡');
     expect(updateAttributes).not.toHaveBeenCalled();
   });
 
-  test('unknown colours fall back to the default class', () => {
+  test('unknown colours keep their class so CSS owns the fallback', () => {
     const { container } = renderCalloutNode({ color: 'chartreuse', emoji: '💡' });
+    const card = container.querySelector('.sparktype-callout');
 
-    expect(container.querySelector('.sparktype-callout')?.className).toContain(
-      'sparktype-callout--green',
-    );
+    expect(card?.className).toContain('sparktype-color--chartreuse');
+    expect(card?.className).not.toContain('sparktype-color--green');
+    expect(card).not.toHaveAttribute('style');
   });
 
   test('a colour swatch updates the node attributes', async () => {

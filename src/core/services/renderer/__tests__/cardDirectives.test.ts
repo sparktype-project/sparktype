@@ -9,6 +9,7 @@ import {
   remarkSparktypeCards,
   type CardHandler,
 } from '../cardDirectives';
+import { CARD_RENDER_HANDLERS } from '../cardHandlers';
 import { renderMarkdownToHtml } from '../markdownPipeline';
 
 /** Same chain the render pipeline uses for directives, minus the site-specific stages. */
@@ -118,6 +119,19 @@ describe('remarkSparktypeCards', () => {
     expect(html).toContain('<div class="sparktype-callout sparktype-callout--red"><p>nested</p></div>');
   });
 
+  test('the gallery handler emits the width modifier class', async () => {
+    const html = await renderDirectives(':::gallery{width="full"}\n![One](bcc-1)\n:::');
+
+    expect(html).toContain('class="sparktype-gallery sparktype-gallery--full"');
+  });
+
+  test('a regular gallery emits no width modifier class', async () => {
+    const html = await renderDirectives(':::gallery\n![One](bcc-1)\n:::');
+
+    expect(html).toContain('class="sparktype-gallery"');
+    expect(html).not.toContain('sparktype-gallery--');
+  });
+
   test('escaping check: remark-directive rejects backslash-escaped quotes but decodes &quot;', () => {
     // Recorded on micromark-extension-directive 4 / remark-directive 4:
     // - `title="He said \"hi\""` is not a directive at all. The quoted value ends at the
@@ -158,6 +172,24 @@ describe('remarkSparktypeCards', () => {
     await renderDirectives(':::capture{title="He said &quot;hi&quot;"}\ntext\n:::');
 
     expect(seen).toEqual([{ title: 'He said "hi"' }]);
+  });
+
+  test('the real callout handler emits the generic palette class for any slug', async () => {
+    registerCardHandler('callout', CARD_RENDER_HANDLERS.callout);
+
+    const html = await renderDirectives(':::callout{color="brand"}\nhi\n:::');
+
+    expect(html).toContain('sparktype-color--brand');
+    expect(html).not.toContain('sparktype-callout--brand');
+  });
+
+  test('the real callout handler still emits blue and the default colour class', async () => {
+    registerCardHandler('callout', CARD_RENDER_HANDLERS.callout);
+
+    expect(await renderDirectives(':::callout{color="blue"}\nhi\n:::')).toContain(
+      'sparktype-color--blue',
+    );
+    expect(await renderDirectives(':::callout\nhi\n:::')).toContain('sparktype-color--green');
   });
 });
 

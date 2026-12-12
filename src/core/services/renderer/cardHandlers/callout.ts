@@ -41,14 +41,15 @@ function element(hName: string, className: string[], children: DirectiveChild[] 
  * Renders a `:::callout` directive as:
  *
  * ```html
- * <div class="sparktype-callout sparktype-callout--blue">
+ * <div class="sparktype-callout sparktype-color--blue">
  *   <span class="sparktype-callout__emoji">💡</span>
  *   <div class="sparktype-callout__body"><p>...</p></div>
  * </div>
  * ```
  *
- * Colours are class names only, so themes own the palette and no inline style
- * is emitted.
+ * Colours are class names only, so the theme and site palette own the values
+ * and no inline style is emitted. An unknown name simply has no matching rule,
+ * so the card keeps its default styling.
  */
 const calloutHandler: CardHandler = (node) => {
   const color = resolveCalloutColor(readAttr(node, 'color'), DEFAULT_CALLOUT_COLOR);
@@ -70,7 +71,7 @@ const calloutHandler: CardHandler = (node) => {
   node.data = {
     hName: 'div',
     hProperties: {
-      className: ['sparktype-callout', `sparktype-callout--${color}`],
+      className: ['sparktype-callout', `sparktype-color--${color}`],
     },
   };
 };

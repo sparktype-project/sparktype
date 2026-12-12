@@ -319,23 +319,30 @@ const defaultCards: CardDefinition[] = [
   },
   {
     id: 'columns',
-    title: '3 columns',
-    description: 'Three equal columns',
+    title: 'Columns',
+    description: 'Equal columns you can fill with content',
     group: 'layout',
-    keywords: ['columns', 'layout', 'three'],
+    keywords: ['columns', 'layout', 'grid', 'three'],
     icon: icon(Columns3),
     insert: ({ editor, range }) => {
+      const content = {
+        type: NODE_NAMES.columns,
+        content: Array.from({ length: 3 }, () => ({
+          type: NODE_NAMES.column,
+          content: [{ type: 'paragraph' }],
+        })),
+      };
+      // A columns card is not a `block`, so it cannot live inside a column.
+      // Inserting from inside one places the card after the enclosing block.
+      const $from = editor.state.doc.resolve(range.from);
+      const pos =
+        $from.depth > 1 ? $from.after(1) - (range.to - range.from) : range.from;
+
       editor
         .chain()
         .focus()
         .deleteRange(range)
-        .insertContent({
-          type: NODE_NAMES.columnGroup,
-          content: Array.from({ length: 3 }, () => ({
-            type: NODE_NAMES.column,
-            content: [{ type: 'paragraph' }],
-          })),
-        })
+        .insertContentAt(pos, content)
         .run();
     },
   },

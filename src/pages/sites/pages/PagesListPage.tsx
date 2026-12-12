@@ -39,10 +39,8 @@ export default function PagesListPage() {
       <>
         <title>{`Pages | ${site.manifest.title}`}</title>
         <div className="flex h-full flex-col items-center justify-center p-8 text-center">
-          <h1 className="mb-2 text-2xl font-bold">Create your first page</h1>
-          <p className="mb-6 max-w-md text-muted-foreground">Pages are what visitors read. Start with one and add more as you go.</p>
           <NewPageDialog siteId={siteId}>
-            <Button size="lg" className="rounded-full">Create a page</Button>
+            <Button size="lg" className="rounded-full">Create your first page</Button>
           </NewPageDialog>
         </div>
       </>

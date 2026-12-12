@@ -34,7 +34,7 @@ Mark each line pass or fail, and note what you saw.
 - [x] Type a site name: the address follows it. A free address shows "... is available" after a moment.
 - [ ] Type an address that is already taken (create a second site with the same address from profile B, or use an existing one): the field shows "is taken. Try ..." with a working suggestion button, and Create site stays disabled.
 - [ ] Type `ab`: "Use at least 3 characters." with no request.
-- [ ] Create the site. The done state reads "Your site is ready" and says it stays offline until you take it online, with "Open editor" and "Take site online". On the sites page the new row shows a cloud icon, its address and Offline. Take it online from the row: the row shows Going online, then Online within about a minute. Visit the address: the site loads.
+- [ ] Create the site. The dialog closes and the Pages list opens with one "Create your first page" button, with no warning toast and no "take online" dialog. On the sites page the new row shows a cloud icon, its address and Offline. Add and publish a page, then take the site online (see `docs/manual-checks-publishing.md`): the row shows Going online, then Online within about a minute. Visit the address: the site loads.
 - [ ] The counter in the account menu and the page title area increases by one without a reload.
 
 ## 4. Move a local site to the cloud

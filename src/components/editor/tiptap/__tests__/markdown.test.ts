@@ -9,8 +9,8 @@ import { Table } from '@tiptap/extension-table';
 import TableRow from '@tiptap/extension-table-row';
 import TableCell from '@tiptap/extension-table-cell';
 import TableHeader from '@tiptap/extension-table-header';
-import { Column, ColumnGroup } from '../extensions/Columns';
 import { getEditorExtensions } from '../TipTapEditor';
+import { getCardExtensions } from '../cards';
 import { CollectionView } from '../extensions/CollectionView';
 import { MediaEmbed } from '../extensions/MediaEmbed';
 import { SparktypeImage } from '../extensions/SparktypeImage';
@@ -42,8 +42,7 @@ function createEditor(markdown = '') {
       CollectionView.configure({
         collections: [{ id: 'posts', name: 'Posts' }],
       }),
-      Column,
-      ColumnGroup,
+      ...getCardExtensions({ siteId: 'site-1' }),
     ],
     content: markdown,
     contentType: 'markdown',
@@ -112,15 +111,14 @@ describe('TipTap markdown persistence', () => {
     expect(editor.getMarkdown()).toBe('::collection_view{collection="posts" layout="grid-view" maxItems="6" sortBy="date" sortOrder="desc"}');
   });
 
-  test('round-trips legacy column blocks', () => {
+  test('loads legacy column blocks as a columns card and saves the new directive', () => {
     const source = '<column_group>\n<column>\nParagraph one\n</column>\n<column>\nParagraph two\n</column>\n</column_group>';
     const editor = createEditor(source);
     const markdown = editor.getMarkdown();
 
-    expect(markdown).toContain('<column_group>');
-    expect(markdown).toContain('<column>');
-    expect(markdown).toContain('Paragraph one');
-    expect(markdown).toContain('Paragraph two');
+    expect(markdown).toBe(
+      '::::columns{count="2"}\n:::column\nParagraph one\n:::\n:::column\nParagraph two\n:::\n::::',
+    );
   });
 
   test('keeps GFM tables and task lists serializable', () => {

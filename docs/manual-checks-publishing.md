@@ -12,7 +12,7 @@ Mark each line pass or fail, and note what you saw.
 
 ## 1. New sites and pages start private
 
-- [ ] Create a cloud site. The sites page shows it as Offline with "Take site online". Visiting `slug.sparktype.site` shows "This site is offline".
+- [ ] Create a cloud site. It opens the Pages list with one "Create your first page" button, with no warning toast and no take-online dialog. The sites page shows it as Offline with "Take site online". Visiting `slug.sparktype.site` shows "This site is offline".
 - [ ] Open the site: the site header shows an Offline badge. The starter homepage is published; any page you add starts as a Draft (header reads "Draft", then "Saved").
 - [ ] A new collection item also starts as a Draft.
 
@@ -52,6 +52,9 @@ Mark each line pass or fail, and note what you saw.
 - [ ] Draft pages autosave as before: edits survive a reload.
 
 ## 6. Local sites
+
+- [ ] In a browser that refuses persistent storage (Safari), saving a local site shows no toast. A slim strip under the header reads "Your browser may clear data stored on this device. Back up your local sites." with "Back up site" (or a menu when you have several) and an "x" that hides it for a day. It does not appear on cloud sites or when you only have cloud sites.
+- [ ] Moving a local site to the cloud shows a progress bar, then "{name} is on Sparktype Cloud" with "Edit site" and "Take site online" only.
 
 - [ ] A published page on a local site keeps autosaving (no Update button, no leave warning).
 - [ ] The site header shows "Publish site" (not an online badge) and opens the export dialog.

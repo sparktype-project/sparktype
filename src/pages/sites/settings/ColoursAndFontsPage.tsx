@@ -6,12 +6,21 @@ import { type RJSFSchema } from '@rjsf/utils';
 import { toast } from 'sonner';
 
 import { useAppStore, type AppStore } from '@/core/state/useAppStore';
+import { getJsonAsset } from '@/core/services/config/configHelpers.service';
 import { getMergedThemeDataForForm } from '@/core/services/config/theme.service';
-import { type Manifest, type ThemeConfig } from '@/core/types';
+import { mergePalette } from '@/core/services/palette.service';
+import {
+  type Manifest,
+  type PaletteColor,
+  type ThemeConfig,
+  type ThemeManifest,
+} from '@/core/types';
 import { contrastRatio } from '@/features/editor/components/widgets/colourValue';
 import SchemaDrivenForm from '@/core/components/SchemaDrivenForm';
 import SettingsPage from '@/features/settings/SettingsPage';
 import UnsavedChangesBar from '@/features/settings/UnsavedChangesBar';
+import { PaletteEditor } from '@/features/site-settings/components/PaletteEditor';
+import { buildSavedTheme } from './appearanceSave';
 
 /** The colour and font options the active theme defines in its `appearanceSchema`. */
 const MIN_CONTRAST = 4.5;
@@ -47,6 +56,8 @@ export default function ColoursAndFontsPage() {
   const [hasChanges, setHasChanges] = useState(false);
   const [schema, setSchema] = useState<RJSFSchema | null>(null);
   const [formData, setFormData] = useState<Record<string, unknown>>({});
+  const [themePalette, setThemePalette] = useState<PaletteColor[]>([]);
+  const [sitePalette, setSitePalette] = useState<PaletteColor[]>([]);
   // Colour fields whose text is not a colour yet, by field id, with the field's name.
   const [invalidColours, setInvalidColours] = useState<Record<string, string>>({});
 
@@ -72,8 +83,16 @@ export default function ColoursAndFontsPage() {
         undefined,
         siteId,
       );
+      const themeManifest = await getJsonAsset<ThemeManifest>(
+        { siteId },
+        'theme',
+        site.manifest.theme.name || 'default',
+        'theme.json',
+      );
       setSchema(themeSchema);
       setFormData(initialConfig);
+      setThemePalette(themeManifest?.palette ?? []);
+      setSitePalette(site.manifest.theme.palette ?? []);
     } catch (error) {
       console.error('Failed to load colours and fonts:', error);
       toast.error('Failed to load colours and fonts');
@@ -92,12 +111,22 @@ export default function ColoursAndFontsPage() {
     setHasChanges(true);
   }, []);
 
+  const handlePaletteChange = useCallback((next: PaletteColor[]) => {
+    setSitePalette(next);
+    setHasChanges(true);
+  }, []);
+
   // Rejects when the save fails: the save bar says so, and keeps the edits.
   const handleSave = async () => {
     if (!site?.manifest) throw new Error('Site data not available.');
     const manifest: Manifest = {
       ...site.manifest,
-      theme: { ...site.manifest.theme, config: formData as ThemeConfig['config'] },
+      theme: buildSavedTheme(
+        site.manifest.theme,
+        site.manifest.theme.name,
+        formData as ThemeConfig['config'],
+        sitePalette,
+      ),
     };
     await updateManifest(siteId, manifest);
     setHasChanges(false);
@@ -130,6 +159,22 @@ export default function ColoursAndFontsPage() {
             <p className="text-sm text-muted-foreground">This theme has no colour or font options.</p>
           )}
         </div>
+        {!isLoading && (
+          <div className="space-y-4 border-t pt-6">
+            <div>
+              <h2 className="text-lg font-medium">Palette</h2>
+              <p className="text-sm text-muted-foreground">
+                Colours for callouts, calls to action and columns. Restyle a theme colour or add
+                your own.
+              </p>
+            </div>
+            <PaletteEditor
+              palette={mergePalette(themePalette, sitePalette)}
+              themePalette={themePalette}
+              onChange={handlePaletteChange}
+            />
+          </div>
+        )}
       </SettingsPage>
       <UnsavedChangesBar
         dirty={hasChanges}

@@ -9,9 +9,9 @@ import { Table } from '@tiptap/extension-table';
 import TableRow from '@tiptap/extension-table-row';
 import TableCell from '@tiptap/extension-table-cell';
 import TableHeader from '@tiptap/extension-table-header';
-import { Column, ColumnGroup } from '../../extensions/Columns';
 import { CollectionView } from '../../extensions/CollectionView';
 import { SparktypeImage } from '../../extensions/SparktypeImage';
+import { getCardExtensions } from '../index';
 import {
   createContainerDirective,
   parseDirectiveAttrs,
@@ -145,8 +145,7 @@ function createRealEditor(markdown = '') {
       TableHeader,
       SparktypeImage.configure({ siteId: 'site-1' }),
       CollectionView.configure({ collections: [{ id: 'posts', name: 'Posts' }] }),
-      Column,
-      ColumnGroup,
+      ...getCardExtensions({ siteId: 'site-1' }),
     ],
     content: markdown,
     contentType: 'markdown',
@@ -307,6 +306,8 @@ describe('container directive tokenizer factory', () => {
 
     const columnsFixture = '<column_group>\n<column>\nParagraph one\n</column>\n<column>\nParagraph two\n</column>\n</column_group>';
     const columnsEditor = createRealEditor(columnsFixture);
-    expect(columnsEditor.getMarkdown().trim()).toBe(columnsFixture);
+    expect(columnsEditor.getMarkdown().trim()).toBe(
+      '::::columns{count="2"}\n:::column\nParagraph one\n:::\n:::column\nParagraph two\n:::\n::::',
+    );
   });
 });

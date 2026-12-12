@@ -15,6 +15,23 @@
     { "path": "styles.css", "type": "main" }
   ],
   "layouts": ["page", "blog-post", "hero-page", "list-view"],
+  "palette": [
+    { "name": "white", "label": "White", "bg": "#ffffff", "fg": "#1f2937", "border": "#e5e7eb" },
+    { "name": "grey", "label": "Grey", "bg": "#f3f4f6", "fg": "#1f2937", "border": "#d1d5db" },
+    { "name": "blue", "label": "Blue", "bg": "#e8f1fd", "fg": "#123a63", "border": "#b6d4f5" },
+    { "name": "green", "label": "Green", "bg": "#e9f7ef", "fg": "#14532d", "border": "#b7e4c7" },
+    { "name": "yellow", "label": "Yellow", "bg": "#fef7dd", "fg": "#664d03", "border": "#f7e08a" },
+    { "name": "red", "label": "Red", "bg": "#fdecec", "fg": "#7f1d1d", "border": "#f5b5b5" },
+    { "name": "pink", "label": "Pink", "bg": "#fdeef5", "fg": "#831843", "border": "#f6bcd6" },
+    { "name": "purple", "label": "Purple", "bg": "#f3edfd", "fg": "#4c1d95", "border": "#d6c6f5" },
+    {
+      "name": "accent",
+      "label": "Accent",
+      "bg": "color-mix(in srgb, var(--color-primary, #0d6efd) 12%, #ffffff)",
+      "fg": "color-mix(in srgb, var(--color-primary, #0d6efd) 80%, #000000)",
+      "border": "color-mix(in srgb, var(--color-primary, #0d6efd) 40%, #ffffff)"
+    }
+  ],
   "appearanceSchema": {
     "description": "Customise the colors, fonts and layout of your site.",
     "type": "object",

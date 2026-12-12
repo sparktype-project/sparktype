@@ -200,6 +200,7 @@ function pageTree() {
         <Route path="/sites/:siteId/edit/content/:slug" element={<EditContentPage />} />
         <Route path="/sites/:siteId/edit/content/*" element={<EditContentPage />} />
         <Route path="/sites/:siteId/publish/page/*" element={<div>Publish flow</div>} />
+        <Route path="/sites/:siteId/pages" element={<div>Pages list</div>} />
       </Routes>
     </MemoryRouter>
   );
@@ -492,6 +493,19 @@ describe('EditContentPage', () => {
 
     expect(await screen.findByTestId('tiptap-editor')).toBeInTheDocument();
     expect(screen.queryByText('Create your first page')).not.toBeInTheDocument();
+  });
+
+  test('a site with no pages sends the person to the Pages list instead of an empty editor', async () => {
+    currentSite = {
+      ...currentSite,
+      manifest: { ...currentSite.manifest, structure: [], collections: [] },
+      contentFiles: [],
+    };
+
+    renderPage();
+
+    expect(await screen.findByText('Pages list')).toBeInTheDocument();
+    expect(screen.queryByTestId('tiptap-editor')).not.toBeInTheDocument();
   });
 
   test('keeps the body editor when the toggle is disabled', async () => {

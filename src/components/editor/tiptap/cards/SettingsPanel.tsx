@@ -41,8 +41,13 @@ export interface ColorSettingOption {
   name: string;
   /** Visible and accessible swatch name. */
   label: string;
-  /** Theme class that paints the swatch, for example `bg-blue-100`. */
-  className: string;
+  /** Optional theme class that paints the swatch, for example `bg-blue-100`. */
+  className?: string;
+  /**
+   * Real palette values, painted inline. Editor-only: content stores the name,
+   * and the build emits the CSS rule.
+   */
+  swatch?: { bg: string; border: string };
 }
 
 export interface ColorSettingProps {
@@ -64,6 +69,13 @@ export function ColorSetting({ label, options, value, onChange }: ColorSettingPr
       <div className="card-settings__swatches" role="group" aria-labelledby={labelId}>
         {options.map((option) => {
           const selected = option.name === value;
+          const className = [
+            'card-settings__swatch',
+            option.className,
+            selected ? 'card-settings__swatch--selected' : '',
+          ]
+            .filter(Boolean)
+            .join(' ');
 
           return (
             <Button
@@ -74,7 +86,12 @@ export function ColorSetting({ label, options, value, onChange }: ColorSettingPr
               aria-label={`${label}: ${option.label}`}
               aria-pressed={selected}
               title={option.label}
-              className={`card-settings__swatch ${option.className}${selected ? ' card-settings__swatch--selected' : ''}`}
+              className={className}
+              style={
+                option.swatch
+                  ? { backgroundColor: option.swatch.bg, borderColor: option.swatch.border }
+                  : undefined
+              }
               onClick={() => onChange(option.name)}
             />
           );

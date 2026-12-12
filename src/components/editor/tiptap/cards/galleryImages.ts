@@ -1,5 +1,10 @@
 import { renderContainerDirective } from './directives';
 import { GALLERY_MAX_IMAGES } from './constants';
+import {
+  DEFAULT_FIGURE_WIDTH,
+  normalizeFigureWidth,
+  type FigureWidth,
+} from '@/core/services/renderer/figureContract';
 import { parseImageRef } from '../helpers';
 import type { ImageRef } from '@/core/types';
 
@@ -24,6 +29,7 @@ export interface GalleryAttrs {
   images: GalleryImage[];
   caption: string | null;
   fence: number;
+  width?: FigureWidth;
 }
 
 function normalizeWhitespace(value: string): string {
@@ -258,6 +264,12 @@ export function serializeGallery(attrs: Partial<GalleryAttrs>): string {
   }
 
   const fence = typeof attrs.fence === 'number' ? attrs.fence : 3;
+  const width = normalizeFigureWidth(attrs.width);
 
-  return renderContainerDirective('gallery', {}, lines.join('\n'), fence);
+  return renderContainerDirective(
+    'gallery',
+    { width: width === DEFAULT_FIGURE_WIDTH ? undefined : width },
+    lines.join('\n'),
+    fence,
+  );
 }

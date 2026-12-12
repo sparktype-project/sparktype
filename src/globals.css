@@ -238,10 +238,6 @@
     @apply my-6 grid gap-4 md:grid-cols-3;
   }
 
-  .tiptap [data-column="true"] {
-    @apply min-w-0 rounded-lg border border-dashed border-border/60 p-3;
-  }
-
   .tiptap [data-collection-view="true"] {
     @apply my-6;
   }
@@ -313,6 +309,14 @@
   .card-settings__segments {
     @apply inline-flex items-center gap-1;
   }
+
+  .card-settings__stepper {
+    @apply inline-flex items-center gap-1;
+  }
+
+  .card-settings__stepper-value {
+    @apply min-w-6 text-center text-sm font-medium tabular-nums;
+  }
 }
 
 /* editor menus */
@@ -362,7 +366,7 @@
   }
 
   .card-figure--wide {
-    @apply -mx-4 md:-mx-10;
+    @apply -mx-2 md:-mx-8;
   }
 
   .card-figure--full {
@@ -495,6 +499,53 @@
   .gallery-card__error {
     @apply rounded border border-destructive/40 bg-destructive/10 px-2 py-1 text-xs text-destructive;
   }
+
+  /* sparktype-gallery-width: begin */
+  .card-gallery--wide {
+    @apply -mx-2 md:-mx-8;
+  }
+
+  .card-gallery--full {
+    @apply -mx-4 md:-mx-16;
+  }
+  /* sparktype-gallery-width: end */
+}
+
+/* columns card */
+@layer components {
+  .card-columns {
+    @apply relative rounded-md p-2;
+    background-color: var(--columns-editor-bg, transparent);
+    color: var(--columns-editor-fg, inherit);
+  }
+
+  .card-columns__grid {
+    display: grid;
+    grid-template-columns: repeat(var(--columns-editor-count, 3), minmax(0, 1fr));
+    gap: var(--columns-editor-gap, 1rem);
+    padding: var(--columns-editor-padding, 0);
+    margin-block: var(--columns-editor-margin, 1rem);
+  }
+
+  /* TipTap's React node view inserts `[data-node-view-content-react]` between
+     the grid and the columns; make it transparent so the columns are the grid
+     items instead of one stacked block. */
+  .card-columns__grid > [data-node-view-content-react] {
+    display: contents;
+  }
+
+  /* The editor-only guide: authors can see where each column starts and ends. */
+  .tiptap .card-columns .card-column {
+    @apply min-w-0 rounded-md border border-dotted border-border/40 p-2;
+  }
+
+  .card-columns--wide {
+    @apply -mx-2 md:-mx-8;
+  }
+
+  .card-columns--full {
+    @apply -mx-4 md:-mx-16;
+  }
 }
 
 /* callout card */
@@ -571,41 +622,8 @@
     @apply col-span-6 w-full text-xs;
   }
 
-  .callout-swatch--white {
-    background-color: #ffffff;
-  }
-
-  .callout-swatch--grey {
-    background-color: #d1d5db;
-  }
-
-  .callout-swatch--blue {
-    background-color: #b6d4f5;
-  }
-
-  .callout-swatch--green {
-    background-color: #b7e4c7;
-  }
-
-  .callout-swatch--yellow {
-    background-color: #f7e08a;
-  }
-
-  .callout-swatch--red {
-    background-color: #f5b5b5;
-  }
-
-  .callout-swatch--pink {
-    background-color: #f6bcd6;
-  }
-
-  .callout-swatch--purple {
-    background-color: #d6c6f5;
-  }
-
-  .callout-swatch--accent {
-    background-color: color-mix(in srgb, var(--primary) 45%, #ffffff);
-  }
+  /* sparktype-palette: swatches paint the resolved palette inline, so the
+     fixed callout-swatch--* classes are no longer needed. */
 }
 
 /* cta card */

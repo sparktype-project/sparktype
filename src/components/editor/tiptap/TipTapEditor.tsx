@@ -38,7 +38,6 @@ import { useAppStore } from '@/core/state/useAppStore';
 import { getActiveImageService } from '@/core/services/images/images.service';
 import type { ImageRef, VideoRef } from '@/core/types';
 import { CollectionView } from './extensions/CollectionView';
-import { Column, ColumnGroup } from './extensions/Columns';
 import { MediaEmbed } from './extensions/MediaEmbed';
 import { getCards, type CardDefinition } from './cards/cardRegistry';
 import { SlashCommands } from './extensions/SlashCommands';
@@ -134,6 +133,9 @@ export function getEditorExtensions(options: EditorExtensionOptions = {}): Exten
       codeBlock: false,
       link: false,
       underline: false,
+      // The columns card widens the document content expression, and it is
+      // registered with the other cards below.
+      document: false,
     }),
     Markdown,
     Link.configure({
@@ -189,8 +191,6 @@ export function getEditorExtensions(options: EditorExtensionOptions = {}): Exten
       collections,
       siteId,
     }),
-    Column,
-    ColumnGroup,
     ...getCardExtensions({ siteId, collections }),
   ];
 }

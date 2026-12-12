@@ -11,6 +11,6 @@ export const NODE_NAMES = {
   mediaEmbed: 'mediaEmbed',
   collectionView: 'collectionView',
   gallery: 'gallery',
-  columnGroup: 'columnGroup',
+  columns: 'columns',
   column: 'column',
 } as const;

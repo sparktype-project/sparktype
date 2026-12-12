@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  ensureStoragePersistence,
   getStoragePersistenceStatus,
   requestStoragePersistence,
   resetStoragePersistenceForTests,
+  subscribeToPersistenceRefusal,
+  wasPersistenceRefused,
 } from '../storagePersistence.service';
 
 function stubStorage(storage: Partial<StorageManager> | undefined) {
@@ -10,7 +13,10 @@ function stubStorage(storage: Partial<StorageManager> | undefined) {
 }
 
 describe('storagePersistence.service', () => {
-  beforeEach(() => resetStoragePersistenceForTests());
+  beforeEach(() => {
+    resetStoragePersistenceForTests();
+    localStorage.clear();
+  });
   afterEach(() => stubStorage(undefined));
 
   it('reports persisted and stays quiet when the browser grants persistence', async () => {
@@ -69,5 +75,38 @@ describe('storagePersistence.service', () => {
 
     stubStorage(undefined);
     await expect(getStoragePersistenceStatus()).resolves.toBe('best-effort');
+  });
+
+  it('remembers a refusal across reloads and tells subscribers', async () => {
+    stubStorage({ persist: vi.fn().mockResolvedValue(false), persisted: vi.fn().mockResolvedValue(false) });
+    const listener = vi.fn();
+    const unsubscribe = subscribeToPersistenceRefusal(listener);
+
+    expect(wasPersistenceRefused()).toBe(false);
+    await requestStoragePersistence(vi.fn());
+
+    expect(wasPersistenceRefused()).toBe(true);
+    expect(listener).toHaveBeenCalled();
+    unsubscribe();
+  });
+
+  it('forgets the refusal once the browser grants persistence', async () => {
+    localStorage.setItem('sparktype:storage-persistence-refused', '1');
+    stubStorage({ persist: vi.fn().mockResolvedValue(true), persisted: vi.fn().mockResolvedValue(false) });
+
+    await requestStoragePersistence(vi.fn());
+
+    expect(wasPersistenceRefused()).toBe(false);
+  });
+
+  it('shows no toast: a refusal is reported through the notice, not a warning', async () => {
+    stubStorage({ persist: vi.fn().mockResolvedValue(false), persisted: vi.fn().mockResolvedValue(false) });
+    const { toast } = await import('sonner');
+    const warning = vi.spyOn(toast, 'warning');
+
+    ensureStoragePersistence();
+    await requestStoragePersistence(vi.fn());
+
+    expect(warning).not.toHaveBeenCalled();
   });
 });

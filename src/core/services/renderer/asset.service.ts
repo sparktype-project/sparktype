@@ -1,9 +1,16 @@
 // src/core/services/renderer/asset.service.ts
 
 import Handlebars from 'handlebars';
-import type { LocalSiteData, ThemeManifest, LayoutManifest, AssetFile } from '@/core/types';
+import type {
+    LocalSiteData,
+    ThemeManifest,
+    LayoutManifest,
+    AssetFile,
+    PaletteColor,
+} from '@/core/types';
 import { getJsonAsset, getAvailableLayouts, getThemeAssetContent } from '@/core/services/config/configHelpers.service';
 // Block service removed - using layout partials instead
+import { paletteCss } from '@/core/services/palette.service';
 import { coreHelpers } from './helpers';
 
 /** Registers all core Handlebars helpers. Idempotent. */
@@ -65,23 +72,36 @@ async function cacheAllTemplates(siteData: LocalSiteData): Promise<void> {
     await Promise.all([...themePartialPromises, ...layoutPartialPromises]);
 }
 
-/** Generates an inline <style> block from the theme configuration. */
-export function generateStyleOverrides(themeConfig: Record<string, string | number | boolean>): string {
-    if (!themeConfig || Object.keys(themeConfig).length === 0) return '';
-    const variables = Object.entries(themeConfig)
-        .map(([key, value]) => {
-            if (!value) return null;
+/**
+ * Generates an inline <style> block from the theme configuration and the
+ * resolved palette. Palette rules live in the same block as the theme's CSS
+ * variables, and the block is still emitted when only a palette is present.
+ */
+export function generateStyleOverrides(
+    themeConfig: Record<string, string | number | boolean>,
+    palette?: PaletteColor[],
+): string {
+    const variables = themeConfig
+        ? Object.entries(themeConfig)
+              .map(([key, value]) => {
+                  if (!value) return null;
 
-            const normalizedKey = key.startsWith('--')
-                ? key.replace(/_/g, '-')
-                : `--${key.replace(/_/g, '-')}`;
+                  const normalizedKey = key.startsWith('--')
+                      ? key.replace(/_/g, '-')
+                      : `--${key.replace(/_/g, '-')}`;
 
-            return `  ${normalizedKey}: ${value};`;
-        })
-        .filter(Boolean)
-        .join('\n');
-    if (!variables) return '';
-    return `<style id="signum-style-overrides">\n:root {\n${variables}\n}\n</style>`;
+                  return `  ${normalizedKey}: ${value};`;
+              })
+              .filter(Boolean)
+              .join('\n')
+        : '';
+    const paletteRules = palette ? paletteCss(palette) : '';
+
+    if (!variables && !paletteRules) return '';
+
+    const blocks = [variables ? `:root {\n${variables}\n}` : '', paletteRules].filter(Boolean);
+
+    return `<style id="signum-style-overrides">\n${blocks.join('\n')}\n</style>`;
 }
 
 /**

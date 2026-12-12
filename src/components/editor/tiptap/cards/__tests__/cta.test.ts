@@ -197,9 +197,34 @@ describe('CTA card', () => {
 
     expect(html).toContain('sparktype-cta--minimal');
     expect(html).toContain('sparktype-cta--align-center');
-    expect(html).toContain('sparktype-cta--yellow');
+    expect(html).toContain('sparktype-color--yellow');
     expect(html).not.toContain('style=');
   });
+
+  test('a custom palette colour renders its own generic class', async () => {
+    const html = await renderDirectives(':::cta{color="brand" button="Go" href="/go"}\nBody\n:::');
+
+    expect(html).toContain('sparktype-color--brand');
+    expect(html).not.toContain('sparktype-cta--brand');
+  });
+
+  test('a CTA with no colour renders the default palette class', async () => {
+    const html = await renderDirectives(':::cta{button="Go" href="/go"}\nBody\n:::');
+
+    expect(html).toContain('sparktype-color--grey');
+  });
+
+  test.each(['../x', 'Brand Blue'])(
+    'an invalid colour %s falls back to the default class',
+    async (color) => {
+      const html = await renderDirectives(
+        `:::cta{color="${color}" button="Go" href="/go"}\nBody\n:::`,
+      );
+
+      expect(html).toContain('sparktype-color--grey');
+      expect(html).not.toContain(color);
+    },
+  );
 
   test('the sanitised pipeline output keeps CTA classes and the button', async () => {
     const html = await renderMarkdownToHtml(
@@ -207,7 +232,7 @@ describe('CTA card', () => {
     );
     const safe = sanitizeHtml(html);
 
-    expect(safe).toContain('sparktype-cta--pink');
+    expect(safe).toContain('sparktype-color--pink');
     expect(safe).toContain('sparktype-cta__button');
     expect(safe).toContain('href="/go"');
     expect(safe).toContain('<strong>this</strong>');
@@ -244,7 +269,7 @@ function renderCtaNode(attrs: Record<string, unknown>, selected = true) {
 }
 
 describe('CTA node view', () => {
-  test('renders the layout, alignment and colour as classes with no inline style', () => {
+  test('renders the layout, alignment and colour with editor palette values', () => {
     const { container } = renderCtaNode({
       layout: 'minimal',
       align: 'center',
@@ -252,14 +277,15 @@ describe('CTA node view', () => {
       button: 'Go',
       href: '/go',
     });
-    const card = container.querySelector('.sparktype-cta');
+    const card = container.querySelector('.sparktype-cta') as HTMLElement;
 
-    expect(card?.className).toContain('sparktype-cta--minimal');
-    expect(card?.className).toContain('sparktype-cta--align-center');
+    expect(card.className).toContain('sparktype-cta--minimal');
+    expect(card.className).toContain('sparktype-cta--align-center');
     // Editor chrome mirrors the alignment too, so the canvas matches the site.
-    expect(card?.className).toContain('cta-card--align-center');
-    expect(card?.className).toContain('sparktype-cta--blue');
-    expect(card).not.toHaveAttribute('style');
+    expect(card.className).toContain('cta-card--align-center');
+    expect(card.className).toContain('sparktype-color--blue');
+    expect(card.style.getPropertyValue('--callout-editor-bg')).toBe('#e8f1fd');
+    expect(card.style.backgroundColor).toBe('');
     expect(screen.getByText('Go')).toBeInTheDocument();
   });
 

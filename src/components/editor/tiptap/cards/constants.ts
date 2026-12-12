@@ -5,6 +5,8 @@
  * added by the task that builds the card.
  */
 
+import { BUILT_IN_PALETTE, isPaletteName } from '@/core/services/palette.service';
+
 export const CARD_GROUP_LABELS = {
   text: 'Text',
   media: 'Media',
@@ -31,21 +33,15 @@ export const CARD_GROUP_ORDER: readonly CardGroup[] = [
 ];
 
 /**
- * Callout and CTA background colours. Named tokens only: the value is stored
- * in markdown and mapped to a `sparktype-*--<colour>` class, never to a hex
- * code, so themes own the actual colours.
+ * The built-in palette's names, in order. The values live in
+ * `BUILT_IN_PALETTE`, so this list cannot drift from the actual fallback.
+ * Named tokens only: the value is stored in markdown and mapped to a
+ * `sparktype-color--<colour>` class, never to a hex code, so themes and the
+ * site palette own the actual colours.
  */
-export const CALLOUT_COLORS = [
-  'white',
-  'grey',
-  'blue',
-  'green',
-  'yellow',
-  'red',
-  'pink',
-  'purple',
-  'accent',
-] as const;
+export const CALLOUT_COLORS: readonly string[] = BUILT_IN_PALETTE.map(
+  (color) => color.name,
+);
 
 export type CalloutColor = (typeof CALLOUT_COLORS)[number];
 
@@ -56,12 +52,11 @@ export const NO_CALLOUT_EMOJI = 'none';
 /** CTA background defaults to grey, matching Koenig. */
 export const DEFAULT_CTA_COLOR: CalloutColor = 'grey';
 
-/** True when a value is one of the named colour tokens. */
-export function isCalloutColor(value: unknown): value is CalloutColor {
-  return typeof value === 'string' && (CALLOUT_COLORS as readonly string[]).includes(value);
-}
-
-/** Map an arbitrary stored colour to a known token, falling back to the default. */
-export function resolveCalloutColor(value: unknown, fallback: CalloutColor): CalloutColor {
-  return isCalloutColor(value) ? value : fallback;
+/**
+ * Map an arbitrary stored colour to a palette slug, falling back to the card's
+ * default. Any slug is accepted: the theme and site palette decide which names
+ * have a rule, and an unknown name renders with the card's default styling.
+ */
+export function resolveCalloutColor(value: unknown, fallback: CalloutColor): string {
+  return isPaletteName(value) ? value : fallback;
 }

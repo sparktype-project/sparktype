@@ -11,6 +11,7 @@ import { type LocalSiteData } from '@/core/types';
 // Services
 import { importSiteFromZip } from '@/core/services/siteBackup.service';
 import BackupReminderBanner from '@/features/backup/BackupReminderBanner';
+import StorageNoticeBanner from '@/features/backup/StorageNoticeBanner';
 import { useBackupExport } from '@/features/backup/useBackupExport';
 import { restoreImportedImageRegistry } from '@/core/services/backup/backupImport';
 import { MEDIA_INDEX_PATH } from '@/core/services/backup/backupFormat';
@@ -553,6 +554,12 @@ export default function HomePageDashboard() {
 
       {billing ? <BillingBanner billing={billing} onFixBilling={() => void fixBilling()} /> : null}
 
+      <StorageNoticeBanner
+        sites={rows
+          .filter((row) => row.kind === 'local' && row.localSiteId)
+          .map((row) => ({ siteId: row.localSiteId as string, title: row.name }))}
+      />
+
       <main className="mx-auto max-w-5xl p-4">
         {!hasSites ? (
           signedIn ? (
@@ -744,6 +751,10 @@ export default function HomePageDashboard() {
         onOpenSite={(siteId) => {
           setMoveRequest(null);
           navigate(`/sites/${siteId}/edit`);
+        }}
+        onTakeOnline={(siteId) => {
+          setMoveRequest(null);
+          navigate(sitePublishPath(siteId));
         }}
         onFixBilling={() => void fixBilling()}
       />
