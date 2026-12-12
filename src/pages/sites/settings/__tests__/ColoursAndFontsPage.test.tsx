@@ -12,18 +12,12 @@ vi.mock('@/core/state/useAppStore', () => ({
   useAppStore: (selector: (state: Record<string, unknown>) => unknown) => selector(storeState),
 }));
 vi.mock('sonner', () => ({ toast }));
-vi.mock('@/core/services/config/configHelpers.service', () => ({
-  getAvailableThemes: () => [{ id: 'sparksite', name: 'Sparksite', path: 'sparksite' }],
-}));
 vi.mock('@/core/services/config/theme.service', () => ({
   getMergedThemeDataForForm: vi.fn(async (_theme: string, saved: Record<string, unknown>) => ({
     schema: { type: 'object', properties: { accent: { type: 'string' } } },
     initialConfig: { accent: '#0d6efd', ...saved },
   })),
 }));
-vi.mock('@/core/services/themeImport.service', () => ({ importThemeFromZip: vi.fn() }));
-vi.mock('@/features/themes/ThemePreviewCard', () => ({ default: () => null }));
-vi.mock('@/features/site-settings/components/ThemeImportReportDialog', () => ({ default: () => null }));
 vi.mock('@/core/components/SchemaDrivenForm', () => ({
   default: ({ formData, onFormChange }: { formData: { accent: string }; onFormChange: (data: unknown) => void }) => (
     <label>
@@ -33,7 +27,7 @@ vi.mock('@/core/components/SchemaDrivenForm', () => ({
   ),
 }));
 
-import AppearancePage from '../AppearancePage';
+import ColoursAndFontsPage from '../ColoursAndFontsPage';
 
 const site = {
   siteId: 's1',
@@ -44,15 +38,15 @@ function renderPage() {
   storeState.getSiteById = () => site;
   storeState.updateManifest = updateManifest;
   return render(
-    <MemoryRouter initialEntries={['/sites/s1/settings/theme']}>
-      <Routes><Route path="/sites/:siteId/settings/theme" element={<AppearancePage />} /></Routes>
+    <MemoryRouter initialEntries={['/sites/s1/settings/colours']}>
+      <Routes><Route path="/sites/:siteId/settings/colours" element={<ColoursAndFontsPage />} /></Routes>
     </MemoryRouter>,
   );
 }
 
 beforeEach(() => { updateManifest.mockReset(); toast.success.mockReset(); toast.error.mockReset(); });
 
-describe('AppearancePage saving', () => {
+describe('ColoursAndFontsPage saving', () => {
   test('has no save control until something changes, and no separate Save button', async () => {
     renderPage();
     await screen.findByLabelText('Accent');
@@ -60,7 +54,7 @@ describe('AppearancePage saving', () => {
     expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument();
   });
 
-  test('a change brings up the bar; Save changes stores the theme and its settings, then the bar goes', async () => {
+  test('a change brings up the bar; Save changes stores the colours and fonts, then the bar goes', async () => {
     updateManifest.mockResolvedValue(undefined);
     renderPage();
     const field = await screen.findByLabelText('Accent');
@@ -92,6 +86,14 @@ describe('AppearancePage saving', () => {
     await userEvent.type(field, '0');
     await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
     await vi.waitFor(() => expect(screen.getByLabelText('Accent')).toHaveValue('#112233'));
+    expect(screen.queryByText('You have unsaved changes')).not.toBeInTheDocument();
+  });
+
+  test('a theme with no colour or font options says so and offers no bar', async () => {
+    const themeService = await import('@/core/services/config/theme.service');
+    vi.mocked(themeService.getMergedThemeDataForForm).mockResolvedValueOnce({ schema: null, initialConfig: {} });
+    renderPage();
+    expect(await screen.findByText('This theme has no colour or font options.')).toBeInTheDocument();
     expect(screen.queryByText('You have unsaved changes')).not.toBeInTheDocument();
   });
 });

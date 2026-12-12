@@ -61,6 +61,17 @@ const extractDefaultsFromSchema = (schema: RJSFSchema): Record<string, unknown> 
   return defaults;
 };
 
+// True when the field has a fixed list of options and `value` is not one of them.
+const isOutsideOptions = (field: unknown, value: unknown): boolean => {
+  if (!isPlainObject(field)) return false;
+  const options = Array.isArray(field.enum)
+    ? field.enum
+    : Array.isArray(field.oneOf)
+      ? field.oneOf.map((option) => (isPlainObject(option) ? option.const : undefined))
+      : null;
+  return options !== null && !options.includes(value);
+};
+
 // Smart field-by-field config merging
 const getMergedThemeConfig = (
   themeSchema: RJSFSchema,
@@ -82,8 +93,8 @@ const getMergedThemeConfig = (
     const fieldExists = themeSchema.properties?.[key];
     const hasValidType = typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
     
-    if (fieldExists && hasValidType) {
-      // Field exists in new theme and has valid type - preserve user's value
+    if (fieldExists && hasValidType && !isOutsideOptions(fieldExists, value)) {
+      // Field exists in new theme, has a valid type and is one of its options - preserve user's value
       merged[key] = value;
     }
     // If field doesn't exist or has invalid type, use default (already set above)

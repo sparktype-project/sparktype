@@ -25,6 +25,7 @@ vi.mock('@/features/site-settings/components/SiteSettingsForm', () => ({
   ),
 }));
 
+import { getMergedThemeDataFieldsForForm } from '@/core/services/config/theme.service';
 import SiteDetailsPage from '../SiteDetailsPage';
 
 const site = {
@@ -85,5 +86,11 @@ describe('SiteDetailsPage saving', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
     expect(screen.getByLabelText('Site title')).toHaveValue('Studio notes');
     expect(screen.queryByText('You have unsaved changes')).not.toBeInTheDocument();
+  });
+
+  test('theme content now lives on Header and footer, so this page does not load it', async () => {
+    renderPage();
+    await screen.findByLabelText('Site title');
+    expect(getMergedThemeDataFieldsForForm).not.toHaveBeenCalled();
   });
 });

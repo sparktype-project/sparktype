@@ -57,4 +57,29 @@ describe('theme.service', () => {
     expect(result.schema?.properties?.headingFont).not.toHaveProperty('enum');
     expect(result.schema?.properties?.headingFont).not.toHaveProperty('enumNames');
   });
+
+  test('on a theme change, a saved value the new theme does not offer falls back to its default', async () => {
+    const appearanceSchema = {
+      type: 'object',
+      properties: {
+        '--font-body': {
+          type: 'string',
+          default: 'Inter, sans-serif',
+          enum: ['Inter, sans-serif', 'Geist, sans-serif'],
+        },
+        '--color-primary': { type: 'string', format: 'color', default: '#3b82f6' },
+      },
+    } as unknown as RJSFSchema;
+
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ appearanceSchema }) });
+
+    const result = await getMergedThemeDataForForm(
+      'sparkdocs',
+      { '--font-body': 'var(--font-family-inter)', '--color-primary': '#ff0000' },
+      'sparksite',
+    );
+
+    // The colour has no list of options, so it carries over. The font value is not in the new list.
+    expect(result.initialConfig).toEqual({ '--font-body': 'Inter, sans-serif', '--color-primary': '#ff0000' });
+  });
 });

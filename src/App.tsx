@@ -31,7 +31,9 @@ const CollectionManagementPage = lazy(() => import('./pages/sites/collections/Co
 const TagGroupManagementPage = lazy(() => import('./pages/sites/taggroups/TagGroupManagementPage')); // app/sites/[siteId]/taggroups/[tagGroupId]/page.tsx
 const SettingsSectionLayout = lazy(() => import('@/pages/sites/settings/SettingsLayout')); // app/sites/[siteId]/settings/layout.tsx
 const SiteSettingsPage = lazy(() => import('@/pages/sites/settings/SiteDetailsPage'));         // app/sites/[siteId]/settings/page.tsx
-const ThemeSettingsPage = lazy(() => import('@/pages/sites/settings/AppearancePage'));       // app/sites/[siteId]/settings/theme/page.tsx
+const ThemeSettingsPage = lazy(() => import('@/pages/sites/settings/ThemePage'));       // app/sites/[siteId]/settings/theme/page.tsx
+const ColoursSettingsPage = lazy(() => import('@/pages/sites/settings/ColoursAndFontsPage')); // settings/colours
+const HeaderFooterSettingsPage = lazy(() => import('@/pages/sites/settings/HeaderFooterPage')); // settings/header-footer
 const ImageSettingsPage = lazy(() => import('@/pages/sites/settings/MediaPage'));       // app/sites/[siteId]/settings/images/page.tsx
 const PublishingSettingsPage = lazy(() => import('@/pages/sites/settings/PublishingPage')); // app/sites/[siteId]/settings/publishing/page.tsx
 const SecuritySettingsPage = lazy(() => import('@/pages/sites/settings/SecurityPage')); // app/sites/[siteId]/settings/security/page.tsx
@@ -178,6 +180,8 @@ export default function App() {
             <Route path="settings" element={<AuthGuard><SettingsSectionLayout /></AuthGuard>}>
               <Route index element={<SiteSettingsPage />} />
               <Route path="theme" element={<ThemeSettingsPage />} />
+              <Route path="colours" element={<ColoursSettingsPage />} />
+              <Route path="header-footer" element={<HeaderFooterSettingsPage />} />
               <Route path="images" element={<ImageSettingsPage />} />
               <Route path="publishing" element={<PublishingSettingsPage />} />
               <Route path="security" element={<SecuritySettingsPage />} />

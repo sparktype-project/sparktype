@@ -5,12 +5,9 @@ import { useParams } from 'react-router-dom';
 
 // State and Services
 import { useAppStore } from '@/core/state/useAppStore';
-import { getMergedThemeDataFieldsForForm } from '@/core/services/config/theme.service';
-import { HtmlSanitizerService } from '@/core/services/htmlSanitizer.service';
 
 // Types
 import { type Manifest, type ImageRef } from '@/core/types';
-import { type RJSFSchema } from '@rjsf/utils';
 
 // UI Components
 import UnsavedChangesBar from '@/features/settings/UnsavedChangesBar';
@@ -36,27 +33,8 @@ export default function SiteSettingsPage() {
   const updateManifestAction = useAppStore(state => state.updateManifest);
 
   const [formData, setFormData] = useState<PageFormData | null>(null);
-  const [themeDataSchema, setThemeDataSchema] = useState<RJSFSchema | null>(null);
-  const [themeData, setThemeData] = useState<Record<string, unknown>>({});
-  const [themeDataChanged, setThemeDataChanged] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [hasChanges, setHasChanges] = useState(false);
-
-  const loadThemeData = useCallback(async () => {
-    if (!site?.manifest?.theme?.name) return;
-    try {
-      const { schema, initialData } = await getMergedThemeDataFieldsForForm(
-        site.manifest.theme.name,
-        site.manifest.theme.themeData || {},
-        undefined,
-        siteId
-      );
-      setThemeDataSchema(schema);
-      setThemeData(initialData);
-    } catch (error) {
-      console.error('Failed to load theme data schema:', error);
-    }
-  }, [site?.manifest?.theme?.name, site?.manifest?.theme?.themeData, siteId]);
 
   // Puts the form back to what is stored. Used when the page opens, when the stored site changes
   // and by Discard.
@@ -72,9 +50,7 @@ export default function SiteSettingsPage() {
       favicon: site.manifest.favicon,
     });
     setHasChanges(false);
-    setThemeDataChanged(false);
-    void loadThemeData();
-  }, [site, loadThemeData]);
+  }, [site]);
 
   useEffect(() => {
     if (site?.manifest) {
@@ -83,13 +59,6 @@ export default function SiteSettingsPage() {
       setIsLoading(false);
     }
   }, [site, resetFromSite]);
-
-  const handleThemeDataChange = useCallback((newData: Record<string, unknown>) => {
-    const sanitizedData = HtmlSanitizerService.sanitizeThemeData(newData);
-    setThemeData(sanitizedData);
-    setThemeDataChanged(true);
-    setHasChanges(true);
-  }, []);
 
   const handleFormChange = useCallback((newData: PageFormData) => {
     setFormData(newData);
@@ -109,10 +78,6 @@ export default function SiteSettingsPage() {
       discourageSearchEngines: formData.discourageSearchEngines ? true : undefined,
       logo: formData.logo,
       favicon: formData.favicon,
-      theme: {
-        ...site.manifest.theme,
-        themeData: themeDataChanged ? themeData : site.manifest.theme.themeData
-      }
     };
 
     await updateManifestAction(siteId, newManifest);
@@ -145,9 +110,6 @@ export default function SiteSettingsPage() {
             siteId={siteId}
             formData={formData}
             onFormChange={handleFormChange}
-            themeDataSchema={themeDataSchema || undefined}
-            themeData={themeData}
-            onThemeDataChange={handleThemeDataChange}
           />
         </div>
 
