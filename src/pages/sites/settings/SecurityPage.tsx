@@ -129,7 +129,7 @@ export default function SecuritySettingsPage() {
     <>
       <title>{pageTitle}</title>
 
-      <SettingsPage title="Security">
+      <SettingsPage title="Security" description="Manage authentication for your site.">
 
         <h2 className="mb-0.5 text-lg font-bold">Authentication</h2>
 

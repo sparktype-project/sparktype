@@ -197,7 +197,7 @@ export default function ImageSettingsPage() {
     return (
       <>
         <title>{pageTitle}</title>
-        <SettingsPage title="Media"><p className="text-muted-foreground">Loading...</p></SettingsPage>
+        <SettingsPage title="Media" description="Configure how images are stored, transformed, and restored for this site."><p className="text-muted-foreground">Loading...</p></SettingsPage>
       </>
     );
   }

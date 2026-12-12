@@ -154,7 +154,7 @@ function LocalPublishing() {
     <>
       <title>{pageTitle}</title>
 
-      <SettingsPage title="Publishing">
+      <SettingsPage title="Publishing" description="Configure how you want to publish your site.">
 
         <div className="space-y-4">
           <div className="space-y-2">
@@ -233,7 +233,7 @@ export default function PublishingSettingsPage() {
     return (
       <>
         <title>{`Publishing - ${site?.manifest?.title || 'Loading...'}`}</title>
-        <SettingsPage title="Publishing">
+        <SettingsPage title="Publishing" description="This site is on Sparktype Cloud.">
           <CloudPublishing
             siteId={siteId}
             siteName={site?.manifest?.title || 'Untitled site'}

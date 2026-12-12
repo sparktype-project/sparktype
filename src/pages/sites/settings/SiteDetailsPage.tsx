@@ -92,7 +92,7 @@ export default function SiteSettingsPage() {
     return (
       <>
         <title>{pageTitle}</title>
-        <SettingsPage title="Site details"><p className="text-muted-foreground">Loading...</p></SettingsPage>
+        <SettingsPage title="Site details" description="Manage the core details and identity of your website."><p className="text-muted-foreground">Loading...</p></SettingsPage>
       </>
     );
   }

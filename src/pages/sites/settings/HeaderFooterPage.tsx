@@ -74,7 +74,7 @@ export default function HeaderFooterPage() {
   return (
     <>
       <title>{pageTitle}</title>
-      <SettingsPage title="Header and footer">
+      <SettingsPage title="Header and footer" description="Add content to the header and footer of every page.">
 
         <div>
           {isLoading ? (

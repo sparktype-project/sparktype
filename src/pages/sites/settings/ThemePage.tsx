@@ -133,7 +133,7 @@ export default function ThemePage() {
   return (
     <>
       <title>{pageTitle}</title>
-      <SettingsPage title="Theme" wide>
+      <SettingsPage title="Theme" description="Choose how your site looks." wide>
 
         <section className="flex flex-col gap-4 sm:flex-row">
           <div className="w-64 shrink-0">

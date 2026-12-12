@@ -112,7 +112,7 @@ export default function ColoursAndFontsPage() {
   return (
     <>
       <title>{pageTitle}</title>
-      <SettingsPage title="Colours and fonts">
+      <SettingsPage title="Colours and fonts" description="Set the colours and type your theme uses.">
 
         <div>
           {isLoading ? (
