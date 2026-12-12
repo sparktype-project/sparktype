@@ -26,7 +26,9 @@ import {
   hasForgotPasswordMarker,
 } from '@/features/sync/signInReturn';
 import { SignInDialog } from '@/features/sync/SignInDialog';
+import { VERIFICATION_COOLDOWN_SECONDS } from '@/features/sync/authTiming';
 import { TurnstileWidget } from '@/features/sync/TurnstileWidget';
+import { useCooldown } from '@/features/sync/useCooldown';
 import { useAccount } from '@/features/account/useAccount';
 import { removeUrlMarkers } from '@/features/sites/useSignInResume';
 
@@ -70,11 +72,18 @@ export default function AccountPage() {
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [reauthRequired, setReauthRequired] = useState(false);
+  /** Whether the reauth notice came from the forgot-password path. */
+  const [reauthFromForgot, setReauthFromForgot] = useState(false);
   const [linkBusy, setLinkBusy] = useState(false);
   const [linkStatus, setLinkStatus] = useState<string | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaFailed, setCaptchaFailed] = useState(false);
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
+  const {
+    remaining: verificationRemaining,
+    start: startVerificationCooldown,
+  } = useCooldown(VERIFICATION_COOLDOWN_SECONDS);
 
   const [devicesBusy, setDevicesBusy] = useState(false);
   const [devicesError, setDevicesError] = useState<string | null>(null);
@@ -111,7 +120,7 @@ export default function AccountPage() {
   };
 
   const resendVerification = async () => {
-    if (!account || verifying) return;
+    if (!account || verifying || verificationRemaining > 0) return;
 
     setVerifying(true);
     setVerificationError(null);
@@ -125,6 +134,7 @@ export default function AccountPage() {
         callbackURL: window.location.origin,
       });
       setVerificationStatus('Verification email sent');
+      startVerificationCooldown();
     } catch (failure) {
       setVerificationError(messageFor(failure, LINK_ERROR));
     } finally {
@@ -146,6 +156,7 @@ export default function AccountPage() {
     setNewPassword('');
     setPasswordError(null);
     setReauthRequired(false);
+    setReauthFromForgot(false);
     setLinkStatus(null);
     setLinkError(null);
   };
@@ -156,8 +167,9 @@ export default function AccountPage() {
 
   const openForgotPassword = () => {
     if (!account) return;
-    if (account.hasPassword && !account.recentSignIn) {
+    if (account.hasPassword && account.recentSignIn === false) {
       setReauthRequired(true);
+      setReauthFromForgot(true);
       setPasswordForm('idle');
       return;
     }
@@ -174,8 +186,9 @@ export default function AccountPage() {
     forgotHandledRef.current = true;
     removeUrlMarkers([FORGOT_PASSWORD_PARAM]);
 
-    if (account.hasPassword && !account.recentSignIn) {
+    if (account.hasPassword && account.recentSignIn === false) {
       setReauthRequired(true);
+      setReauthFromForgot(true);
       setPasswordForm('idle');
       return;
     }
@@ -185,6 +198,7 @@ export default function AccountPage() {
     setNewPassword('');
     setPasswordError(null);
     setReauthRequired(false);
+    setReauthFromForgot(false);
     setLinkStatus(null);
     setLinkError(null);
   }, [account]);
@@ -213,12 +227,20 @@ export default function AccountPage() {
       toast.success(account.hasPassword ? 'Password changed' : 'Password added');
       closePasswordForm();
     } catch (failure) {
-      // Whatever the server decided, make the section match it: another tab may have set a
-      // password, and an old session cannot keep showing a stale `hasPassword`.
-      void reload();
+      // A refusal that may reveal server-side state (an old session, an unreachable service or
+      // an unrecognised answer) deserves a fresh account read. A validation or captcha error
+      // explains itself and must not flip the page back into loading or move focus.
+      const refreshAccount =
+        !(failure instanceof AuthError) ||
+        failure.kind === 'reauth_required' ||
+        failure.kind === 'server' ||
+        failure.kind === 'offline' ||
+        failure.kind === 'invalid';
+      if (refreshAccount) void reload({ silent: true });
 
       if (failure instanceof AuthError && failure.kind === 'reauth_required') {
         setReauthRequired(true);
+        setReauthFromForgot(false);
         closePasswordForm();
         return;
       }
@@ -240,10 +262,13 @@ export default function AccountPage() {
     setLinkStatus(null);
 
     try {
+      const callbackURL = buildAccountCallbackUrl(window.location.origin, {
+        forgot: reauthFromForgot,
+      });
       await getAuthClient().sendMagicLink({
         email: account.email,
-        callbackURL: buildAccountCallbackUrl(window.location.origin),
-        errorCallbackURL: buildSignInErrorCallbackUrl(window.location.origin),
+        callbackURL,
+        errorCallbackURL: buildSignInErrorCallbackUrl(callbackURL),
         captchaToken,
       });
       setLinkStatus(MAGIC_LINK_SENT);
@@ -413,10 +438,12 @@ export default function AccountPage() {
                     type="button"
                     variant="outline"
                     className="rounded-full"
-                    disabled={verifying}
+                    disabled={verifying || verificationRemaining > 0}
                     onClick={() => void resendVerification()}
                   >
-                    Resend verification email
+                    {verificationRemaining > 0
+                      ? `Resend verification email (${verificationRemaining})`
+                      : 'Resend verification email'}
                   </Button>
                   {verificationStatus && (
                     <p role="status" className="text-sm text-muted-foreground">
@@ -448,13 +475,15 @@ export default function AccountPage() {
                   <Button
                     type="button"
                     className="rounded-full"
-                    disabled={linkBusy}
+                    disabled={linkBusy || (!captchaToken && !captchaFailed)}
                     onClick={() => void emailSignInLink()}
                   >
                     Email me a sign-in link
                   </Button>
                   <TurnstileWidget
                     onToken={setCaptchaToken}
+                    onFailure={() => setCaptchaFailed(true)}
+                    onReady={() => setCaptchaFailed(false)}
                     resetKey={captchaResetKey}
                   />
                   {linkStatus && (

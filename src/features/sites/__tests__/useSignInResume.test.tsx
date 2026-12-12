@@ -136,9 +136,24 @@ describe('useSignInResume', () => {
     const handlers = callbacks();
     renderHook(() => useSignInResume({ signedIn: false, ...handlers }));
 
-    expect(handlers.onExpired).toHaveBeenCalledWith('alex@example.com');
+    expect(handlers.onExpired).toHaveBeenCalledWith('alex@example.com', {
+      forgotPassword: false,
+    });
     expect(window.location.hash).not.toContain('sparktype_signin');
     expect(localStorage.getItem(LAST_SIGN_IN_EMAIL_KEY)).toBe('alex@example.com');
+  });
+
+  test('a failed forgot-password link tells the expired state to keep the marker', () => {
+    rememberLastSignInEmail('alex@example.com');
+    setUrl('/#/?sparktype_signin=expired&forgot=1');
+
+    const handlers = callbacks();
+    renderHook(() => useSignInResume({ signedIn: false, ...handlers }));
+
+    expect(handlers.onExpired).toHaveBeenCalledWith('alex@example.com', {
+      forgotPassword: true,
+    });
+    expect(window.location.hash).not.toContain('forgot=1');
   });
 
   test("better-auth's token error without the magic-link marker is a verification link", () => {

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -72,6 +72,7 @@ describe('AccountPage', () => {
 
   afterEach(() => {
     setAuthClient(null);
+    vi.useRealTimers();
     window.history.replaceState({}, '', '/');
   });
 
@@ -121,6 +122,27 @@ describe('AccountPage', () => {
       }),
     );
     expect(await screen.findByText('Verification email sent')).toBeInTheDocument();
+  });
+
+  test('the resend verification button counts down and is gated', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    auth.getAccount.mockResolvedValue({ ...BASE_ACCOUNT, emailVerified: false });
+    auth.resendVerification.mockResolvedValue(undefined);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    await loaded();
+
+    await user.click(screen.getByRole('button', { name: 'Resend verification email' }));
+    await waitFor(() => expect(auth.resendVerification).toHaveBeenCalledTimes(1));
+
+    const cooling = screen.getByRole('button', { name: 'Resend verification email (60)' });
+    expect(cooling).toBeDisabled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(
+      screen.getByRole('button', { name: 'Resend verification email' }),
+    ).not.toBeDisabled();
   });
 
   test('changes a password with the current one', async () => {
@@ -190,6 +212,8 @@ describe('AccountPage', () => {
     await user.click(screen.getByRole('button', { name: 'Save password' }));
 
     expect(await screen.findByText(CAPTCHA_FAILED_MESSAGE)).toBeInTheDocument();
+    // A captcha failure is not evidence of different server state, so it must not reload.
+    expect(auth.getAccount).toHaveBeenCalledTimes(1);
   });
 
   test('an old session shows the reauth notice and offers an emailed link', async () => {
@@ -239,7 +263,7 @@ describe('AccountPage', () => {
     expect(toastSuccess).toHaveBeenCalledWith('Password changed');
   });
 
-  test('an old session offers the reauth notice instead of the new-password form', async () => {
+  test('an old session offers the reauth notice and keeps the forgot marker in its link', async () => {
     auth.getAccount.mockResolvedValue({ ...BASE_ACCOUNT, recentSignIn: false });
     auth.sendMagicLink.mockResolvedValue(undefined);
     const user = userEvent.setup();
@@ -250,14 +274,31 @@ describe('AccountPage', () => {
     expect(await screen.findByText('Sign in again to change your password')).toBeInTheDocument();
     expect(screen.queryByLabelText('New password')).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
+    // The link waits for Turnstile, like the dialog's own buttons.
+    const link = screen.getByRole('button', { name: 'Email me a sign-in link' });
+    expect(link).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Turnstile test token' }));
+    expect(link).not.toBeDisabled();
+
+    await user.click(link);
     await waitFor(() =>
       expect(auth.sendMagicLink).toHaveBeenCalledWith(
         expect.objectContaining({
-          callbackURL: buildAccountCallbackUrl(window.location.origin),
+          callbackURL: buildAccountCallbackUrl(window.location.origin, { forgot: true }),
         }),
       ),
     );
+  });
+
+  test('a missing recentSignIn is not treated as an old session', async () => {
+    auth.getAccount.mockResolvedValue({ ...BASE_ACCOUNT, recentSignIn: undefined });
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('button', { name: 'Forgot your current password?' }));
+
+    expect(await screen.findByLabelText('New password')).toBeInTheDocument();
+    expect(screen.queryByText('Sign in again to change your password')).not.toBeInTheDocument();
   });
 
   test('a forgot-password marker reveals the new-password form once and is removed', async () => {

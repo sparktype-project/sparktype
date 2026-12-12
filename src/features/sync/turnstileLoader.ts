@@ -5,6 +5,7 @@
  * component file exports only components (React fast refresh) and tests can drive the loader
  * without rendering.
  */
+import { CAPTCHA_FAILED_MESSAGE } from '@/core/services/sync/authMessages';
 
 export const TURNSTILE_SCRIPT_URL =
   'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
@@ -12,8 +13,10 @@ export const TURNSTILE_SCRIPT_URL =
 /** Cloudflare's always-pass test key, used only in development and tests. */
 export const TURNSTILE_TEST_SITE_KEY = '1x00000000000000000000AA';
 
-export const TURNSTILE_LOAD_FAILED_MESSAGE =
-  "We couldn't check you're human. Reload and try again";
+/** How long a pending script load may sit before the widget gives up and lets the service judge. */
+export const TURNSTILE_LOAD_TIMEOUT_MS = 10_000;
+
+export const TURNSTILE_LOAD_FAILED_MESSAGE = CAPTCHA_FAILED_MESSAGE;
 
 const MISSING_SITE_KEY_MESSAGE =
   'Turnstile site key is missing: set VITE_TURNSTILE_SITE_KEY for this build.';
@@ -28,6 +31,7 @@ export interface TurnstileApi {
       callback?: (token: string) => void;
       'expired-callback'?: () => void;
       'error-callback'?: () => void;
+      'timeout-callback'?: () => void;
     },
   ): string | number | undefined;
   reset(widgetId: string | number): void;
@@ -41,7 +45,14 @@ declare global {
 }
 
 let scriptPromise: Promise<TurnstileApi> | null = null;
+let loadTimeout: ReturnType<typeof setTimeout> | null = null;
 let missingSiteKeyLogged = false;
+
+function clearLoadTimeout(): void {
+  if (loadTimeout === null) return;
+  clearTimeout(loadTimeout);
+  loadTimeout = null;
+}
 
 /** Whether the always-pass test key may stand in for a configured one. */
 function mayUseTestKey(): boolean {
@@ -84,19 +95,20 @@ export function loadTurnstile(): Promise<TurnstileApi> {
     );
     const script = existing ?? document.createElement('script');
 
-    const cleanupListeners = () => {
+    const cleanup = () => {
       script.removeEventListener('load', onLoad);
       script.removeEventListener('error', onError);
+      clearLoadTimeout();
     };
     const fail = (error: Error) => {
-      cleanupListeners();
+      cleanup();
       script.remove();
       reject(error);
     };
 
     const onLoad = () => {
+      cleanup();
       if (window.turnstile) {
-        cleanupListeners();
         resolve(window.turnstile);
         return;
       }
@@ -106,6 +118,13 @@ export function loadTurnstile(): Promise<TurnstileApi> {
 
     script.addEventListener('load', onLoad, { once: true });
     script.addEventListener('error', onError, { once: true });
+
+    // A strict browser (or a blocked request) can leave the script pending forever. Give up
+    // after a short wait so the form falls back to the service judging the request.
+    loadTimeout = setTimeout(
+      () => fail(new Error('Turnstile did not load in time')),
+      TURNSTILE_LOAD_TIMEOUT_MS,
+    );
 
     if (!existing) {
       script.src = TURNSTILE_SCRIPT_URL;
@@ -125,5 +144,6 @@ export function loadTurnstile(): Promise<TurnstileApi> {
 /** Test only: forget the cached script promise so a fresh load can be observed. */
 export function resetTurnstileLoaderForTests(): void {
   scriptPromise = null;
+  clearLoadTimeout();
   missingSiteKeyLogged = false;
 }

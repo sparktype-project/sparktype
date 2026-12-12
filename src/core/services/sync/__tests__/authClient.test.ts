@@ -177,6 +177,25 @@ describe('createAuthClient', () => {
     expect(init.credentials).toBe('include');
   });
 
+  test('leaves recentSignIn undefined when the service omits it', async () => {
+    const { client } = makeClient(() =>
+      jsonResponse({
+        email: 'a@b.test',
+        name: 'Alex',
+        emailVerified: true,
+        hasPassword: true,
+      }),
+    );
+
+    await expect(client.getAccount()).resolves.toEqual({
+      email: 'a@b.test',
+      name: 'Alex',
+      emailVerified: true,
+      hasPassword: true,
+      recentSignIn: undefined,
+    });
+  });
+
   test('rejects a malformed account answer', async () => {
     const { client } = makeClient(() => jsonResponse({ name: 'Alex' }));
     await expectAuthError(client.getAccount(), 'invalid');

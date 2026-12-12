@@ -11,6 +11,9 @@
  * is written for the person and is safe to show as-is.
  */
 import { getServiceBaseUrl } from '@/features/sync/engineInstance';
+import { CAPTCHA_FAILED_MESSAGE } from './authMessages';
+
+export { CAPTCHA_FAILED_MESSAGE };
 
 export type AuthErrorKind =
   | 'invalid_credentials'
@@ -32,8 +35,6 @@ export const WEAK_PASSWORD_MESSAGE = 'Use at least 10 characters';
 export const INVALID_CREDENTIALS_MESSAGE = 'Email or password is incorrect';
 /** Neutral wording; the sign-in screen adds the sign-in-link suggestion where it belongs. */
 export const TOO_MANY_ATTEMPTS_MESSAGE = 'Too many attempts. Try again in a few minutes';
-export const CAPTCHA_FAILED_MESSAGE =
-  "We couldn't check you're human. Reload and try again";
 export const REAUTH_REQUIRED_MESSAGE = 'Sign in again to change your password';
 
 const AUTH_ERROR_MESSAGES: Record<AuthErrorKind, string> = {
@@ -77,8 +78,11 @@ export interface AuthAccount {
   name: string;
   emailVerified: boolean;
   hasPassword: boolean;
-  /** The session was created in the last 15 minutes, so a password may be set or replaced. */
-  recentSignIn: boolean;
+  /**
+   * The session was created in the last 15 minutes, so a password may be set or replaced.
+   * `undefined` means the service did not say; only an explicit `false` means "too old".
+   */
+  recentSignIn?: boolean;
 }
 
 export interface SignUpInput {
@@ -312,7 +316,8 @@ export function createAuthClient(options: {
       name: typeof record.name === 'string' ? record.name : '',
       emailVerified: record.emailVerified === true,
       hasPassword: record.hasPassword === true,
-      recentSignIn: record.recentSignIn === true,
+      recentSignIn:
+        typeof record.recentSignIn === 'boolean' ? record.recentSignIn : undefined,
     };
   }
 
