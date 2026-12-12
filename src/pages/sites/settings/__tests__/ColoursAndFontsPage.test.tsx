@@ -19,11 +19,19 @@ vi.mock('@/core/services/config/theme.service', () => ({
   })),
 }));
 vi.mock('@/core/components/SchemaDrivenForm', () => ({
-  default: ({ formData, onFormChange }: { formData: { accent: string }; onFormChange: (data: unknown) => void }) => (
-    <label>
-      Accent
-      <input value={formData.accent} onChange={(event) => onFormChange({ ...formData, accent: event.target.value })} />
-    </label>
+  default: ({ formData, onFormChange, formContext }: {
+    formData: { accent: string };
+    onFormChange: (data: unknown) => void;
+    formContext?: { reportColourValidity?: (id: string, name: string, invalid: boolean) => void };
+  }) => (
+    <>
+      <label>
+        Accent
+        <input value={formData.accent} onChange={(event) => onFormChange({ ...formData, accent: event.target.value })} />
+      </label>
+      <button type="button" onClick={() => formContext?.reportColourValidity?.('root_accent', 'Accent', true)}>Break colour</button>
+      <button type="button" onClick={() => formContext?.reportColourValidity?.('root_accent', 'Accent', false)}>Fix colour</button>
+    </>
   ),
 }));
 
@@ -95,5 +103,52 @@ describe('ColoursAndFontsPage saving', () => {
     renderPage();
     expect(await screen.findByText('This theme has no colour or font options.')).toBeInTheDocument();
     expect(screen.queryByText('You have unsaved changes')).not.toBeInTheDocument();
+  });
+
+  test('an unfinished colour turns the bar into a message and turns Save off', async () => {
+    renderPage();
+    await userEvent.type(await screen.findByLabelText('Accent'), '0');
+    await userEvent.click(screen.getByRole('button', { name: 'Break colour' }));
+    expect(screen.getByText('Enter a 6-digit colour for Accent, like #0d6efd.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Fix colour' }));
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  });
+
+  describe('contrast', () => {
+    const themed = (config: Record<string, string>) => async () => {
+      const themeService = await import('@/core/services/config/theme.service');
+      vi.mocked(themeService.getMergedThemeDataForForm).mockResolvedValueOnce({
+        schema: { type: 'object', properties: { accent: { type: 'string' }, '--color-text': { type: 'string' }, '--color-background': { type: 'string' }, '--color-headings': { type: 'string' } } },
+        initialConfig: { accent: '#112233', ...config },
+      });
+    };
+
+    test('warns when body text is hard to read on the page background', async () => {
+      await themed({ '--color-background': '#ffffff', '--color-text': '#eeeeee' })();
+      renderPage();
+      expect(await screen.findByRole('status')).toHaveTextContent('Body text is hard to read on the page background. Aim for a contrast of 4.5:1 or more.');
+    });
+
+    test('warns about headings too', async () => {
+      await themed({ '--color-background': '#ffffff', '--color-text': '#000000', '--color-headings': '#fafafa' })();
+      renderPage();
+      expect(await screen.findByRole('status')).toHaveTextContent('Headings are hard to read');
+    });
+
+    test('says nothing when the contrast is fine', async () => {
+      await themed({ '--color-background': '#ffffff', '--color-text': '#111111', '--color-headings': '#000000' })();
+      renderPage();
+      await screen.findByLabelText('Accent');
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    test('is not a reason to stop saving', async () => {
+      await themed({ '--color-background': '#ffffff', '--color-text': '#eeeeee' })();
+      renderPage();
+      await userEvent.type(await screen.findByLabelText('Accent'), '0');
+      expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+    });
   });
 });

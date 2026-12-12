@@ -85,4 +85,27 @@ describe('as the widget for colours', () => {
     expect(screen.getByRole('button', { name: 'Choose a colour for Accent' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Accent' })).toHaveValue('#0d6efd');
   });
+
+  test('tells the form when a colour is unfinished, and when it is fixed', async () => {
+    const report = vi.fn();
+    renderWidget('#0d6efd', { formContext: { reportColourValidity: report } } as Partial<WidgetProps>);
+    const field = screen.getByRole('textbox', { name: 'Accent' });
+    await userEvent.clear(field);
+    await userEvent.type(field, '#0d6');
+    expect(report).toHaveBeenLastCalledWith('accent', 'Accent', true);
+    await userEvent.type(field, 'efd');
+    expect(report).toHaveBeenLastCalledWith('accent', 'Accent', false);
+  });
+
+  test('stops reporting a problem when it goes away', async () => {
+    const report = vi.fn();
+    const { unmount } = (() => {
+      const props = { id: 'accent', label: 'Accent', value: '#0d6efd', onChange: vi.fn(), schema: { title: 'Accent' }, formContext: { reportColourValidity: report } } as unknown as WidgetProps;
+      return render(<ColorWidget {...props} />);
+    })();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Accent' }), 'x');
+    expect(report).toHaveBeenLastCalledWith('accent', 'Accent', true);
+    unmount();
+    expect(report).toHaveBeenLastCalledWith('accent', 'Accent', false);
+  });
 });

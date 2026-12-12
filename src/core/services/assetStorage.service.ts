@@ -119,6 +119,19 @@ export async function getCustomThemeFileContent(siteId: string, themeName: strin
 }
 
 /**
+ * Retrieves a file of a custom theme as bytes, for files that are not text (images, fonts).
+ * A file stored as text comes back as a Blob of that text.
+ */
+export async function getCustomThemeFileBlob(siteId: string, themeName: string, filePath: string): Promise<Blob | null> {
+  const siteStorage = await readMetadata<Record<string, AssetBundle>>('customThemeFiles', siteId);
+  const fileContent = siteStorage?.[themeName]?.[filePath];
+
+  if (fileContent instanceof Blob) return fileContent;
+  if (typeof fileContent === 'string') return new Blob([fileContent]);
+  return null;
+}
+
+/**
  * Retrieves all custom themes for a given site.
  *
  * @param siteId The ID of the site.

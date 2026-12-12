@@ -1,6 +1,6 @@
 // src/pages/sites/settings/ColoursAndFontsPage.tsx
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { type RJSFSchema } from '@rjsf/utils';
 import { toast } from 'sonner';
@@ -8,10 +8,34 @@ import { toast } from 'sonner';
 import { useAppStore, type AppStore } from '@/core/state/useAppStore';
 import { getMergedThemeDataForForm } from '@/core/services/config/theme.service';
 import { type Manifest, type ThemeConfig } from '@/core/types';
+import { contrastRatio } from '@/features/editor/components/widgets/colourValue';
 import SchemaDrivenForm from '@/core/components/SchemaDrivenForm';
 import UnsavedChangesBar from '@/features/settings/UnsavedChangesBar';
 
 /** The colour and font options the active theme defines in its `appearanceSchema`. */
+const MIN_CONTRAST = 4.5;
+
+/** Text colours the themes use, and what to call them in a warning. */
+const TEXT_ON_BACKGROUND: { keys: string[]; label: string; verb: string }[] = [
+  { keys: ['--color-text'], label: 'Body text', verb: 'is' },
+  { keys: ['--color-headings', '--color-heading'], label: 'Headings', verb: 'are' },
+];
+
+/** Warnings for text colours that are hard to read on the page background. Never blocks saving. */
+function contrastWarnings(config: Record<string, unknown>): string[] {
+  const background = config['--color-background'];
+  if (typeof background !== 'string') return [];
+  const warnings: string[] = [];
+  for (const { keys, label, verb } of TEXT_ON_BACKGROUND) {
+    const colour = keys.map((key) => config[key]).find((value) => typeof value === 'string') as string | undefined;
+    const ratio = colour ? contrastRatio(colour, background) : null;
+    if (ratio !== null && ratio < MIN_CONTRAST) {
+      warnings.push(`${label} ${verb} hard to read on the page background. Aim for a contrast of ${MIN_CONTRAST}:1 or more.`);
+    }
+  }
+  return warnings;
+}
+
 export default function ColoursAndFontsPage() {
   const { siteId = '' } = useParams<{ siteId: string }>();
 
@@ -22,6 +46,19 @@ export default function ColoursAndFontsPage() {
   const [hasChanges, setHasChanges] = useState(false);
   const [schema, setSchema] = useState<RJSFSchema | null>(null);
   const [formData, setFormData] = useState<Record<string, unknown>>({});
+  // Colour fields whose text is not a colour yet, by field id, with the field's name.
+  const [invalidColours, setInvalidColours] = useState<Record<string, string>>({});
+
+  const reportColourValidity = useCallback((id: string, name: string, invalid: boolean) => {
+    setInvalidColours((current) => {
+      if (invalid === (id in current)) return current;
+      const next = { ...current };
+      if (invalid) next[id] = name;
+      else delete next[id];
+      return next;
+    });
+  }, []);
+  const formContext = useMemo(() => ({ reportColourValidity }), [reportColourValidity]);
 
   // Puts the form back to what is stored: on opening, when the stored site changes, and for Discard.
   const loadFromSite = useCallback(async () => {
@@ -67,6 +104,8 @@ export default function ColoursAndFontsPage() {
   };
 
   const pageTitle = `Colours and fonts - ${site?.manifest?.title || 'Loading...'}`;
+  const warnings = contrastWarnings(formData);
+  const firstInvalid = Object.values(invalidColours)[0];
   const hasFields = Boolean(schema?.properties && Object.keys(schema.properties).length > 0);
 
   return (
@@ -82,13 +121,25 @@ export default function ColoursAndFontsPage() {
           {isLoading ? (
             <p className="text-muted-foreground">Loading...</p>
           ) : hasFields && schema ? (
-            <SchemaDrivenForm schema={schema} formData={formData} onFormChange={handleFormChange} />
+            <div className="space-y-6">
+              <SchemaDrivenForm schema={schema} formData={formData} onFormChange={handleFormChange} formContext={formContext} />
+              {warnings.length > 0 && (
+                <div role="status" className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                  {warnings.map((warning) => <p key={warning}>{warning}</p>)}
+                </div>
+              )}
+            </div>
           ) : (
             <p className="text-sm text-muted-foreground">This theme has no colour or font options.</p>
           )}
         </div>
       </div>
-      <UnsavedChangesBar dirty={hasChanges} onSave={handleSave} onDiscard={() => void loadFromSite()} />
+      <UnsavedChangesBar
+        dirty={hasChanges}
+        onSave={handleSave}
+        onDiscard={() => void loadFromSite()}
+        invalidMessage={firstInvalid ? `Enter a 6-digit colour for ${firstInvalid}, like #0d6efd.` : undefined}
+      />
     </>
   );
 }

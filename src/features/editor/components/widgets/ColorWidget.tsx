@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { WidgetProps } from '@rjsf/utils';
 import { Input } from '@/core/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/core/components/ui/popover';
@@ -12,7 +12,7 @@ const EMPTY_SWATCH = '#f4f4f5';
  * a colour that is not finished is not a change, and the field says what it wants until it is.
  */
 export default function ColorWidget(props: WidgetProps) {
-  const { id, value, onChange, label, schema, disabled, readonly } = props;
+  const { id, value, onChange, label, schema, disabled, readonly, formContext } = props;
   const name = label || schema.title || 'colour';
   const current = typeof value === 'string' ? value : '';
 
@@ -26,6 +26,15 @@ export default function ColorWidget(props: WidgetProps) {
     setDraft(current);
     setInvalid(false);
   }
+
+  // The form cannot see text that is not a colour yet, so the field tells the page, which can
+  // then hold back Save. The report is withdrawn when the problem goes or the field goes.
+  const report = useRef(formContext?.reportColourValidity as ((id: string, name: string, invalid: boolean) => void) | undefined);
+  report.current = formContext?.reportColourValidity;
+  useEffect(() => {
+    report.current?.(id, name, invalid);
+    return () => report.current?.(id, name, false);
+  }, [id, name, invalid]);
 
   const locked = disabled || readonly;
   const swatchColour = normalizeHexColour(draft) ?? (normalizeHexColour(current) ?? EMPTY_SWATCH);
