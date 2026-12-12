@@ -11,7 +11,7 @@ import { type AppStore } from '@/core/state/useAppStore';
 import { cn } from '@/core/libraries/utils';
 
 // Header Components
-import UnifiedHeader from '@/core/components/UnifiedHeader';
+import { SiteHeader } from '@/features/shell/SiteHeader';
 import { HeaderContext } from '@/core/contexts/HeaderContext.shared';
 import AppHeaderContent from '@/features/shell/AppHeaderContent';
 import { SiteSidebar } from '@/features/shell/SiteSidebar';
@@ -56,16 +56,16 @@ export default function SiteLayout() {
 
   return (
     <HeaderContext.Provider value={{ setHeaderContent }}>
-      <div className="flex h-screen flex-col">
-        {/* Global UnifiedHeader for all site pages */}
-        <UnifiedHeader showLogo={false}>
-          {headerContent || <AppHeaderContent />}
-        </UnifiedHeader>
-          {showSidebar && siteId && <SiteSidebar siteId={siteId} pathname={pathname} />}
+      <div className="relative flex h-screen overflow-hidden">
+        {showSidebar && siteId && <SiteSidebar siteId={siteId} pathname={pathname} />}
 
-          <main className={cn('flex-1 overflow-hidden', showSidebar && 'pb-16 md:pb-0 md:ml-56')}>
+        {/* The header and the page share the column beside the sidebar; the header never spans it. */}
+        <div className={cn('flex min-w-0 flex-1 flex-col', showSidebar && 'md:ml-[220px]')}>
+          <SiteHeader>{headerContent || <AppHeaderContent />}</SiteHeader>
+          <main className={cn('flex-1 overflow-hidden', showSidebar && 'pb-16 md:pb-0')}>
             <Outlet />
           </main>
+        </div>
       </div>
     </HeaderContext.Provider>
   );

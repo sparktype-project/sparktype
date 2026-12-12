@@ -1,51 +1,16 @@
-// src/pages/sites/settings/SettingsSectionLayout.tsx
+// src/pages/sites/settings/SettingsLayout.tsx
 
-import { useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 
-// UI and State Management
-import ThreeColumnLayout from '@/core/components/layout/ThreeColumnLayout';
-import SettingsNav from '@/features/site-settings/components/SettingsNav';
-import { useUIStore } from '@/core/state/uiStore';
-
 /**
- * The root layout for the entire settings section.
- * It provides the consistent ThreeColumnLayout structure and manages the
- * global UI state to ensure the left sidebar (with the settings menu) is
- * always visible and the right sidebar is always hidden.
+ * The root of the settings section. The settings list lives in the main sidebar, so this is the
+ * page itself, in a scrolling area (a settings page can be taller than the screen, and its save
+ * bar sticks to the bottom of this area).
  */
-export default function SettingsSectionLayout() {
-  const { 
-    leftSidebarContent, 
-    setLeftAvailable, 
-    setRightAvailable, 
-    setRightOpen,
-    setLeftSidebarContent,
-    setRightSidebarContent 
-  } = useUIStore(state => state.sidebar);
-
-  useEffect(() => {
-    // Configure the sidebars for the entire settings section
-    setLeftAvailable(true);
-    setRightAvailable(false);
-    setRightOpen(false);
-    setLeftSidebarContent(<SettingsNav />);
-    setRightSidebarContent(null);
-
-    // Cleanup when navigating away from the settings section
-    return () => {
-      setLeftAvailable(false);
-      setLeftSidebarContent(null);
-    };
-  }, [setLeftAvailable, setRightAvailable, setRightOpen, setLeftSidebarContent, setRightSidebarContent]);
-
+export default function SettingsLayout() {
   return (
-    <ThreeColumnLayout
-      leftSidebar={leftSidebarContent}
-      rightSidebar={null} // No right sidebar in settings
-    >
-      {/* The <Outlet/> renders the specific settings page (e.g., SiteSettingsPage) */}
+    <div className="flex h-full flex-col overflow-y-auto">
       <Outlet />
-    </ThreeColumnLayout>
+    </div>
   );
 }

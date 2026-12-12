@@ -16,7 +16,7 @@ import { type Manifest, type ThemeConfig, type ThemeInfo } from '@/core/types';
 import { type RJSFSchema } from '@rjsf/utils';
 
 // UI Components
-import { Button } from '@/core/components/ui/button';
+import UnsavedChangesBar from '@/features/settings/UnsavedChangesBar';
 import { Label } from '@/core/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/core/components/ui/select';
 import SchemaDrivenForm from '@/core/components/SchemaDrivenForm';
@@ -43,9 +43,8 @@ export default function ThemeSettingsPage() {
   const [schema, setSchema] = useState<RJSFSchema | null>(null);
   const [availableThemes, setAvailableThemes] = useState<ThemeInfo[]>([]);
 
-  // Effect to initialize the form state from the store
-  useEffect(() => {
-    const initializeData = async () => {
+  // Puts the form back to what is stored: on opening, when the stored site changes, and for Discard.
+  const loadFromSite = useCallback(async () => {
       if (!site) return;
       setIsLoading(true);
       try {
@@ -72,9 +71,11 @@ export default function ThemeSettingsPage() {
         setIsLoading(false);
         setHasChanges(false);
       }
-    };
-    initializeData();
   }, [site, siteId]);
+
+  useEffect(() => {
+    void loadFromSite();
+  }, [loadFromSite]);
 
   // Handle changes from the dynamically generated form
   const handleFormChange = useCallback((data: object) => {
@@ -173,11 +174,9 @@ export default function ThemeSettingsPage() {
 
 
   // Persist the changes back to the store
+  // Rejects when the save fails: the save bar says so, and keeps the edits.
   const handleSave = async () => {
-    if (!site?.manifest) {
-      toast.error('Site data not available');
-      return;
-    }
+    if (!site?.manifest) throw new Error('Site data not available.');
     setIsSaving(true);
     try {
       const newManifest: Manifest = {
@@ -190,10 +189,7 @@ export default function ThemeSettingsPage() {
       };
       await updateManifestAction(siteId, newManifest);
       setHasChanges(false);
-      toast.success('Appearance settings saved successfully!');
-    } catch (error) {
-      console.error('Failed to save appearance settings:', error);
-      toast.error('Failed to save settings');
+      toast.success('Appearance settings saved.');
     } finally {
       setIsSaving(false);
     }
@@ -286,16 +282,8 @@ export default function ThemeSettingsPage() {
           )}
         </div>
 
-        <div className="flex justify-end pt-4 border-t">
-          <Button
-            onClick={handleSave}
-            disabled={isSaving || !hasChanges || isLoading || isUploading}
-            size="lg"
-          >
-            {isSaving ? 'Saving...' : 'Save theme'}
-          </Button>
-        </div>
       </div>
+      <UnsavedChangesBar dirty={hasChanges} onSave={handleSave} onDiscard={() => void loadFromSite()} />
       <ThemeImportReportDialog report={importReport} onClose={() => setImportReport(null)} />
     </>
   );

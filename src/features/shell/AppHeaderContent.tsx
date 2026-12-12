@@ -36,7 +36,7 @@ export default function AppHeaderContent() {
   return (
     <div className="flex w-full items-center gap-3">
       <div className="flex min-w-0 items-center gap-3">
-        <Button asChild variant="ghost" size="sm" className="gap-1.5 px-2">
+        <Button asChild variant="ghost" size="sm" className="gap-1.5 px-2 md:hidden">
           <Link to="/">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Sites
