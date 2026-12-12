@@ -43,7 +43,7 @@ export function AccountMenu({ siteId }: AccountMenuProps) {
             <div className="space-y-1">
               <p className="truncate px-2 py-1.5 text-sm font-semibold">{session.email}</p>
               <Link
-                to={`/sites/${siteId}/settings/sync`}
+                to={`/sites/${siteId}/settings/publishing`}
                 className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent"
               >
                 <Cloud className="h-4 w-4" aria-hidden="true" />

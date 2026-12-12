@@ -732,14 +732,14 @@ describe('HomePageDashboard', () => {
     expect(screen.queryByTestId('move-dialog')).not.toBeInTheDocument();
   });
 
-  test('Settings on a cloud row on this device opens its sync settings', async () => {
+  test('Settings on a cloud row on this device opens its Publishing settings', async () => {
     const user = userEvent.setup();
     setRows([cloudRow()]);
     renderPage();
 
     await user.click(screen.getByRole('button', { name: 'More actions for Harbour Cafe' }));
     await user.click(screen.getByRole('menuitem', { name: 'Settings' }));
-    expect(h.navigate).toHaveBeenCalledWith('/sites/local-1/settings/sync');
+    expect(h.navigate).toHaveBeenCalledWith('/sites/local-1/settings/publishing');
   });
 
   test('Take site online on an offline row opens the take-online flow', async () => {

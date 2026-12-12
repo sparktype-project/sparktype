@@ -10,7 +10,6 @@ import {
   Paintbrush,
   Palette,
   PanelTop,
-  RefreshCw,
   Settings,
   Shield,
   type LucideIcon,
@@ -99,7 +98,6 @@ export function SiteSidebar({ siteId, pathname }: SiteSidebarProps) {
         title: 'Publishing and access',
         entries: [
           { to: `${settingsBase}/publishing`, label: 'Publishing', icon: CloudUpload, isActive: startsInSettings('publishing') },
-          { to: `${settingsBase}/sync`, label: 'Sync', icon: RefreshCw, isActive: startsInSettings('sync') },
           { to: `${settingsBase}/security`, label: 'Security', icon: Shield, isActive: startsInSettings('security') },
         ],
       },
