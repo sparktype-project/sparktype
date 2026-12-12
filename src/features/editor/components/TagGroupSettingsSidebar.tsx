@@ -16,14 +16,7 @@ import { Button } from '@/core/components/ui/button';
 import { Input } from '@/core/components/ui/input';
 import { Label } from '@/core/components/ui/label';
 import { Textarea } from '@/core/components/ui/textarea';
-import { Separator } from '@/core/components/ui/separator';
 import { Checkbox } from '@/core/components/ui/checkbox';
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from '@/core/components/ui/accordion';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -123,7 +116,7 @@ export default function TagGroupSettingsSidebar({ siteId, tagGroupId }: TagGroup
       const { manifest: updatedManifest } = deleteTagGroup(siteData.manifest, tagGroup.id);
       await updateManifest(siteId, updatedManifest);
       toast.success(`Tag group "${tagGroup.name}" deleted successfully`);
-      navigate(`/sites/${siteId}/edit`);
+      navigate(`/sites/${siteId}/pages`);
     } catch (error) {
       toast.error(`Failed to delete tag group: ${(error as Error).message}`);
     } finally {
@@ -142,71 +135,55 @@ export default function TagGroupSettingsSidebar({ siteId, tagGroupId }: TagGroup
 
 
   return (
-    <div className="h-full flex flex-col">
+    <div className="space-y-6 px-4 pb-4">
+      <section aria-label="Settings" className="space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor="taggroup-name">Name</Label>
+          <Input id="taggroup-name" value={name} onChange={(e) => setName(e.target.value)} disabled={isLoading} />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="taggroup-description">Description</Label>
+          <Textarea id="taggroup-description" value={description} onChange={(e) => setDescription(e.target.value)} disabled={isLoading} rows={3} placeholder="Optional description..." />
+        </div>
+        {hasChanges && (
+          <Button onClick={handleSave} disabled={isLoading || !name.trim()} className="w-full">
+            {isLoading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Saving...</> : <><Save className="h-4 w-4 mr-2" />Save Changes</>}
+          </Button>
+        )}
+      </section>
 
-      <div className="flex-grow overflow-y-auto">
-        <Accordion type="multiple" defaultValue={['basic', 'collections', 'info']}>
-          <AccordionItem value="basic">
-            <AccordionTrigger className="px-4">Settings</AccordionTrigger>
-            <AccordionContent>
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="taggroup-name">Name</Label>
-                  <Input id="taggroup-name" value={name} onChange={(e) => setName(e.target.value)} disabled={isLoading} />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="taggroup-description">Description</Label>
-                  <Textarea id="taggroup-description" value={description} onChange={(e) => setDescription(e.target.value)} disabled={isLoading} rows={3} placeholder="Optional description..." />
-                </div>
-                {hasChanges && (
-                  <Button onClick={handleSave} disabled={isLoading || !name.trim()} className="w-full">
-                    {isLoading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Saving...</> : <><Save className="h-4 w-4 mr-2" />Save Changes</>}
-                  </Button>
-                )}
+      <section aria-label="Collections" className="space-y-3 border-t pt-4">
+        <h3 className="text-sm font-semibold">Collections</h3>
+        <p className="text-sm text-muted-foreground">
+          Select which collections can use tags from this group. Tags will appear in the sidebar when editing content from these collections.
+        </p>
+        {collections.length > 0 ? (
+          <div className="space-y-2 max-h-48 overflow-y-auto">
+            {collections.map(collection => (
+              <div key={collection.id} className="flex items-center space-x-2">
+                <Checkbox
+                  id={`collection-${collection.id}`}
+                  checked={applicableCollections.includes(collection.id)}
+                  onCheckedChange={(checked) => handleCollectionToggle(collection.id, !!checked)}
+                  disabled={isLoading}
+                />
+                <Label
+                  htmlFor={`collection-${collection.id}`}
+                  className="text-sm font-normal cursor-pointer flex-1"
+                >
+                  {collection.name}
+                </Label>
               </div>
-            </AccordionContent>
-          </AccordionItem>
+            ))}
+          </div>
+        ) : (
+          <div className="text-sm text-muted-foreground p-2 border rounded-md bg-muted/50">
+            No collections found. Create collections first to make this tag group applicable to them.
+          </div>
+        )}
+      </section>
 
-          <AccordionItem value="collections">
-            <AccordionTrigger className="px-4">Collections</AccordionTrigger>
-            <AccordionContent>
-              <div className="space-y-3">
-                <p className="text-sm text-muted-foreground">
-                  Select which collections can use tags from this group. Tags will appear in the sidebar when editing content from these collections.
-                </p>
-                {collections.length > 0 ? (
-                  <div className="space-y-2 max-h-48 overflow-y-auto">
-                    {collections.map(collection => (
-                      <div key={collection.id} className="flex items-center space-x-2">
-                        <Checkbox
-                          id={`collection-${collection.id}`}
-                          checked={applicableCollections.includes(collection.id)}
-                          onCheckedChange={(checked) => handleCollectionToggle(collection.id, !!checked)}
-                          disabled={isLoading}
-                        />
-                        <Label
-                          htmlFor={`collection-${collection.id}`}
-                          className="text-sm font-normal cursor-pointer flex-1"
-                        >
-                          {collection.name}
-                        </Label>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-sm text-muted-foreground p-2 border rounded-md bg-muted/50">
-                    No collections found. Create collections first to make this tag group applicable to them.
-                  </div>
-                )}
-              </div>
-            </AccordionContent>
-          </AccordionItem>
-
-
-        </Accordion>
-      </div>
-      <div className="p-4 border-t">
-        <Separator className="mb-4" />
+      <div className="border-t pt-4">
         <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
           <AlertDialogTrigger asChild>
             <Button variant="destructive" size="sm" className="w-full">

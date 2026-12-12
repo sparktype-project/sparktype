@@ -1,10 +1,9 @@
 
 
-import { useMemo, useEffect, useCallback } from 'react';
+import { useMemo, useCallback, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 
-// Global State and UI Management
-import { useUIStore } from '@/core/state/uiStore';
+// Global State
 import { useAppStore } from '@/core/state/useAppStore';
 import { EditorProvider } from '@/features/editor/contexts/EditorProvider';
 
@@ -13,9 +12,8 @@ import { getCollection } from '@/core/services/collections.service';
 
 // UI Components
 import { Button } from '@/core/components/ui/button';
-import { ArrowLeft, ChevronRight, Loader2 } from 'lucide-react';
-import ThreeColumnLayout from '@/core/components/layout/ThreeColumnLayout';
-import LeftSidebar from '@/features/editor/components/LeftSidebar';
+import { ArrowLeft, ChevronRight, Loader2, Settings } from 'lucide-react';
+import ScreenDrawer from '@/features/shell/ScreenDrawer';
 import CollectionItemList from '@/features/editor/components/CollectionItemList';
 import CollectionSettingsSidebar from '@/features/editor/components/CollectionSettingsSidebar';
 import { CollectionErrorBoundary } from '@/features/editor/components/ErrorBoundary';
@@ -63,24 +61,7 @@ function CollectionManagementPageInternal() {
   const site = useAppStore(useCallback((state) => state.getSiteById(siteId), [siteId]));
   const collection = useMemo(() => site ? getCollection(site.manifest, collectionId) : null, [site, collectionId]);
 
-  const { setLeftAvailable, setRightAvailable, setLeftSidebarContent, setRightSidebarContent } = useUIStore(state => state.sidebar);
-
-  useEffect(() => {
-    setLeftAvailable(true);
-    setLeftSidebarContent(<LeftSidebar />);
-    return () => { setLeftAvailable(false); setLeftSidebarContent(null); };
-  }, [setLeftAvailable, setLeftSidebarContent]);
-
-  useEffect(() => {
-    if (collection) {
-      setRightAvailable(true);
-      setRightSidebarContent(<CollectionSettingsSidebar siteId={siteId} collectionId={collectionId} />);
-    } else {
-      setRightAvailable(false);
-      setRightSidebarContent(null);
-    }
-    return () => { setRightAvailable(false); setRightSidebarContent(null); };
-  }, [collection, siteId, collectionId, setRightAvailable, setRightSidebarContent]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   if (!site) return <CollectionLoadingSkeleton />;
   if (!collection) return <CollectionNotFound siteId={siteId} collectionId={collectionId} />;
@@ -90,24 +71,43 @@ function CollectionManagementPageInternal() {
   return (
     <>
       <title>{pageTitle}</title>
-      <ThreeColumnLayout leftSidebar={<LeftSidebar />} rightSidebar={<CollectionSettingsSidebar siteId={siteId} collectionId={collectionId} />}>
-        <div className="container mx-auto max-w-[900px] p-6">
-          <div className="shrink-0 mb-6">
-            <nav aria-label="Breadcrumb" className="mb-1 flex items-center gap-1 text-sm text-muted-foreground">
-              <Link to={`/sites/${siteId}/collections`} className="hover:text-foreground hover:underline">Collections</Link>
-              <ChevronRight className="h-3 w-3" aria-hidden="true" />
-            </nav>
-            <div className="flex items-center justify-between mb-1">
-              <h1 className="text-3xl font-bold">{collection.name}</h1>
-
+      <div className="relative flex h-full w-full">
+        <div className="min-w-0 flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-[1000px] p-6 md:p-10">
+            <div className="mb-6">
+              <nav aria-label="Breadcrumb" className="mb-1 flex items-center gap-1 text-sm text-muted-foreground">
+                <Link to={`/sites/${siteId}/collections`} className="hover:text-foreground hover:underline">Collections</Link>
+                <ChevronRight className="h-3 w-3" aria-hidden="true" />
+              </nav>
+              <div className="flex items-center justify-between">
+                <h1 className="text-3xl font-bold">{collection.name}</h1>
+                <Button
+                  id="collection-settings-toggle"
+                  variant="outline"
+                  className="rounded-full"
+                  aria-expanded={settingsOpen}
+                  onClick={() => setSettingsOpen(true)}
+                >
+                  <Settings className="h-4 w-4" aria-hidden="true" />
+                  Settings
+                </Button>
+              </div>
+              {typeof collection.settings?.description === 'string' && (
+                <p className="mt-1 text-muted-foreground">{collection.settings.description}</p>
+              )}
             </div>
-            {typeof collection.settings?.description === 'string' && (
-              <p className="text-muted-foreground">{collection.settings.description}</p>
-            )}
+            <CollectionItemList siteId={siteId} collectionId={collectionId} />
           </div>
-          <CollectionItemList siteId={siteId} collectionId={collectionId} />
         </div>
-      </ThreeColumnLayout>
+        <ScreenDrawer
+          open={settingsOpen}
+          onOpenChange={setSettingsOpen}
+          title="Collection settings"
+          returnFocusId="collection-settings-toggle"
+        >
+          <CollectionSettingsSidebar siteId={siteId} collectionId={collectionId} />
+        </ScreenDrawer>
+      </div>
     </>
   );
 }
