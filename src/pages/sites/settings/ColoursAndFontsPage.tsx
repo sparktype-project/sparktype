@@ -1,0 +1,94 @@
+// src/pages/sites/settings/ColoursAndFontsPage.tsx
+
+import { useCallback, useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { type RJSFSchema } from '@rjsf/utils';
+import { toast } from 'sonner';
+
+import { useAppStore, type AppStore } from '@/core/state/useAppStore';
+import { getMergedThemeDataForForm } from '@/core/services/config/theme.service';
+import { type Manifest, type ThemeConfig } from '@/core/types';
+import SchemaDrivenForm from '@/core/components/SchemaDrivenForm';
+import UnsavedChangesBar from '@/features/settings/UnsavedChangesBar';
+
+/** The colour and font options the active theme defines in its `appearanceSchema`. */
+export default function ColoursAndFontsPage() {
+  const { siteId = '' } = useParams<{ siteId: string }>();
+
+  const site = useAppStore(useCallback((state: AppStore) => state.getSiteById(siteId), [siteId]));
+  const updateManifest = useAppStore((state: AppStore) => state.updateManifest);
+
+  const [isLoading, setIsLoading] = useState(true);
+  const [hasChanges, setHasChanges] = useState(false);
+  const [schema, setSchema] = useState<RJSFSchema | null>(null);
+  const [formData, setFormData] = useState<Record<string, unknown>>({});
+
+  // Puts the form back to what is stored: on opening, when the stored site changes, and for Discard.
+  const loadFromSite = useCallback(async () => {
+    if (!site) return;
+    setIsLoading(true);
+    try {
+      const { schema: themeSchema, initialConfig } = await getMergedThemeDataForForm(
+        site.manifest.theme.name || 'default',
+        site.manifest.theme.config || {},
+        undefined,
+        siteId,
+      );
+      setSchema(themeSchema);
+      setFormData(initialConfig);
+    } catch (error) {
+      console.error('Failed to load colours and fonts:', error);
+      toast.error('Failed to load colours and fonts');
+    } finally {
+      setIsLoading(false);
+      setHasChanges(false);
+    }
+  }, [site, siteId]);
+
+  useEffect(() => {
+    void loadFromSite();
+  }, [loadFromSite]);
+
+  const handleFormChange = useCallback((data: object) => {
+    setFormData(data as Record<string, unknown>);
+    setHasChanges(true);
+  }, []);
+
+  // Rejects when the save fails: the save bar says so, and keeps the edits.
+  const handleSave = async () => {
+    if (!site?.manifest) throw new Error('Site data not available.');
+    const manifest: Manifest = {
+      ...site.manifest,
+      theme: { ...site.manifest.theme, config: formData as ThemeConfig['config'] },
+    };
+    await updateManifest(siteId, manifest);
+    setHasChanges(false);
+    toast.success('Colours and fonts saved.');
+  };
+
+  const pageTitle = `Colours and fonts - ${site?.manifest?.title || 'Loading...'}`;
+  const hasFields = Boolean(schema?.properties && Object.keys(schema.properties).length > 0);
+
+  return (
+    <>
+      <title>{pageTitle}</title>
+      <div className="max-w-2xl space-y-6 p-6">
+        <div>
+          <h1 className="text-2xl font-bold">Colours and fonts</h1>
+          <p className="text-muted-foreground">Set the colours and type your theme uses.</p>
+        </div>
+
+        <div className="border-t pt-6">
+          {isLoading ? (
+            <p className="text-muted-foreground">Loading...</p>
+          ) : hasFields && schema ? (
+            <SchemaDrivenForm schema={schema} formData={formData} onFormChange={handleFormChange} />
+          ) : (
+            <p className="text-sm text-muted-foreground">This theme has no colour or font options.</p>
+          )}
+        </div>
+      </div>
+      <UnsavedChangesBar dirty={hasChanges} onSave={handleSave} onDiscard={() => void loadFromSite()} />
+    </>
+  );
+}

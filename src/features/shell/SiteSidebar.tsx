@@ -7,7 +7,9 @@ import {
   Info,
   Layers,
   ListTree,
+  Paintbrush,
   Palette,
+  PanelTop,
   RefreshCw,
   Settings,
   Shield,
@@ -87,7 +89,11 @@ export function SiteSidebar({ siteId, pathname }: SiteSidebarProps) {
       },
       {
         title: 'Appearance',
-        entries: [{ to: `${settingsBase}/theme`, label: 'Theme', icon: Palette, isActive: startsInSettings('theme') }],
+        entries: [
+          { to: `${settingsBase}/theme`, label: 'Theme', icon: Palette, isActive: startsInSettings('theme') },
+          { to: `${settingsBase}/colours`, label: 'Colours and fonts', icon: Paintbrush, isActive: startsInSettings('colours') },
+          { to: `${settingsBase}/header-footer`, label: 'Header and footer', icon: PanelTop, isActive: startsInSettings('header-footer') },
+        ],
       },
       {
         title: 'Publishing and access',
