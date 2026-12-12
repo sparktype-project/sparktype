@@ -66,6 +66,14 @@ describe('AppHeaderContent', () => {
     expect(screen.getByText('account menu')).toBeInTheDocument();
   });
 
+  test('on a phone the Sites link is just the arrow and the status badge steps aside, so the actions fit', () => {
+    onlineMock.mockReturnValue(cloudState({ online: false }));
+    renderHeader();
+    const link = screen.getByRole('link', { name: 'Sites' });
+    expect(link.querySelector('span')).toHaveClass('max-sm:sr-only');
+    expect(screen.getByRole('button', { name: 'Site status: Offline' }).parentElement).toHaveClass('max-sm:hidden');
+  });
+
   test('the Sites link is only for small screens: on large ones the sidebar has it', () => {
     onlineMock.mockReturnValue(localState);
     renderHeader();

@@ -59,10 +59,10 @@ export default function UnsavedChangesBar({ dirty, onSave, onDiscard, invalidMes
       : 'You have unsaved changes';
 
   return (
-    <div className="sticky bottom-0 z-10 mt-auto flex items-center justify-between gap-4 border-t bg-background/95 px-6 py-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] backdrop-blur">
+    <div className="sticky bottom-0 z-10 mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t bg-background/95 px-6 py-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] backdrop-blur">
       <div
         role={failed && !problem ? 'alert' : 'status'}
-        className="flex items-center gap-2.5 text-sm"
+        className="flex items-center gap-2.5 text-sm max-sm:basis-full"
       >
         {failed || problem ? (
           <CircleAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />
@@ -71,7 +71,7 @@ export default function UnsavedChangesBar({ dirty, onSave, onDiscard, invalidMes
         )}
         <span>{message}</span>
       </div>
-      <div className="flex items-center gap-2">
+      <div className="ml-auto flex items-center gap-2">
         <Button type="button" variant="ghost" onClick={discard} disabled={saving}>
           Discard
         </Button>

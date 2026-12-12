@@ -35,18 +35,18 @@ export default function AppHeaderContent() {
 
   return (
     <div className="flex w-full items-center gap-3">
-      <div className="flex min-w-0 items-center gap-3">
+      <div className="flex min-w-0 flex-1 items-center gap-3 md:flex-none">
         <Button asChild variant="ghost" size="sm" className="gap-1.5 px-2 md:hidden">
           <Link to="/">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            Sites
+            <span className="max-sm:sr-only">Sites</span>
           </Link>
         </Button>
         <span className="truncate text-sm font-semibold">{site.manifest.title}</span>
-        <SiteStatusBadge siteId={siteId} />
+        <span className="max-sm:hidden"><SiteStatusBadge siteId={siteId} /></span>
       </div>
 
-      <div className="flex flex-1 justify-center">
+      <div className="flex md:flex-1 md:justify-center">
         <SiteSearch siteId={siteId} />
       </div>
 

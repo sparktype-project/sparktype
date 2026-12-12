@@ -36,6 +36,36 @@ describe('SiteSidebar on a site screen', () => {
   });
 });
 
+describe('SiteSidebar on small screens', () => {
+  const originalScroll = Element.prototype.scrollIntoView;
+  afterEach(() => { Element.prototype.scrollIntoView = originalScroll; });
+
+  test('in settings the way back to the site is in the bottom bar too', () => {
+    renderSidebar('/sites/s1/settings/theme');
+    const back = screen.getByRole('link', { name: 'Back to site' });
+    expect(back.className).not.toMatch(/(^|\s)hidden(\s|$)/);
+  });
+
+  test('on a site screen the sites link stays desktop only, since the header has one', () => {
+    renderSidebar('/sites/s1/pages');
+    expect(screen.getByRole('link', { name: 'Sites' }).className).toMatch(/(^|\s)hidden(\s|$)/);
+  });
+
+  test('a long settings bar scrolls the current entry into view', () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    renderSidebar('/sites/s1/settings/publishing');
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.contexts[0]).toHaveTextContent('Publishing');
+  });
+
+  test('labels stay on one line so they never overlap', () => {
+    renderSidebar('/sites/s1/settings');
+    const nav = screen.getByRole('navigation', { name: 'Settings' });
+    within(nav).getAllByRole('link').forEach((link) => expect(link).toHaveClass('whitespace-nowrap'));
+  });
+});
+
 describe('SiteSidebar in settings', () => {
   test('swaps to the settings list: a way back to the site, then the groups and their screens', () => {
     renderSidebar('/sites/s1/settings');

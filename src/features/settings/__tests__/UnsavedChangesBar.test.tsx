@@ -20,6 +20,12 @@ describe('UnsavedChangesBar', () => {
     expect(container.firstElementChild).toHaveClass('sticky', 'bottom-0', 'mt-auto');
   });
 
+  test('on a phone the message gets its own line above the buttons', () => {
+    const { container } = render(<UnsavedChangesBar dirty onSave={vi.fn()} onDiscard={vi.fn()} />);
+    expect(container.firstElementChild).toHaveClass('flex-wrap');
+    expect(screen.getByRole('status')).toHaveClass('max-sm:basis-full');
+  });
+
   test('says there are unsaved changes and offers Discard and Save changes', () => {
     render(<UnsavedChangesBar dirty onSave={vi.fn()} onDiscard={vi.fn()} />);
     expect(screen.getByRole('status')).toHaveTextContent('You have unsaved changes');

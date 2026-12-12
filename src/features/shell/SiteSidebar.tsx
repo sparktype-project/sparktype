@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -43,6 +44,12 @@ export function SiteSidebar({ siteId, pathname }: SiteSidebarProps) {
   const settingsBase = `${base}/settings`;
   const inSettings = pathname === settingsBase || pathname.startsWith(`${settingsBase}/`);
   const starts = (segment: string) => pathname.startsWith(`${base}/${segment}`);
+  // The settings bar on a phone scrolls sideways: keep the current entry in view.
+  const settingsNav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!inSettings) return;
+    settingsNav.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
+  }, [inSettings, pathname]);
   const startsInSettings = (segment: string) => pathname === `${settingsBase}/${segment}` || pathname.startsWith(`${settingsBase}/${segment}/`);
 
   const renderEntry = ({ to, label, icon: Icon, isActive }: Entry) => (
@@ -51,7 +58,7 @@ export function SiteSidebar({ siteId, pathname }: SiteSidebarProps) {
       to={to}
       aria-current={isActive ? 'page' : undefined}
       className={cn(
-        'flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors',
+        'flex items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors',
         'max-md:shrink-0 max-md:flex-col max-md:gap-1 max-md:px-2 max-md:py-1 max-md:text-xs',
         isActive ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
       )}
@@ -61,11 +68,15 @@ export function SiteSidebar({ siteId, pathname }: SiteSidebarProps) {
     </Link>
   );
 
-  const backRow = (to: string, label: string) => (
+  // `onPhone`: the bottom bar needs the way back too (settings has no other), as its first item.
+  const backRow = (to: string, label: string, onPhone = false) => (
     <>
       <Link
         to={to}
-        className="hidden h-14 shrink-0 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium text-foreground hover:bg-muted/50 md:flex"
+        className={cn(
+          'h-14 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 text-sm font-medium text-foreground hover:bg-muted/50 md:flex',
+          onPhone ? 'flex max-md:h-auto max-md:flex-col max-md:gap-1 max-md:px-2 max-md:py-1 max-md:text-xs' : 'hidden',
+        )}
       >
         <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />
         {label}
@@ -105,10 +116,10 @@ export function SiteSidebar({ siteId, pathname }: SiteSidebarProps) {
 
     return (
       <aside className={asideClass}>
-        {backRow(`${base}/pages`, 'Back to site')}
-        <nav aria-label="Settings" className="flex w-full items-center gap-1 overflow-x-auto px-2 md:flex-col md:items-stretch md:overflow-visible md:px-0 md:py-1">
+        {backRow(`${base}/pages`, 'Back to site', true)}
+        <nav ref={settingsNav} aria-label="Settings" className="flex w-full items-center gap-1 overflow-x-auto px-2 md:flex-col md:items-stretch md:overflow-visible md:px-0 md:py-1">
           {groups.map((group) => (
-            <div key={group.title} className="flex gap-1 md:flex-col md:pt-3">
+            <div key={group.title} className="flex shrink-0 gap-1 md:flex-col md:pt-3">
               <h2 className="hidden px-2.5 pb-1 text-xs font-semibold text-muted-foreground md:block">{group.title}</h2>
               {group.entries.map(renderEntry)}
             </div>
