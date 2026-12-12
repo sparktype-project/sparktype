@@ -346,43 +346,16 @@ describe('CreateSiteDialog', () => {
     expect(onOpenChangeMock).not.toHaveBeenCalledWith(false);
   });
 
-  test('creates a cloud site with the chosen address and shows the done state', async () => {
+  test('creates a cloud site with the chosen address and opens the pages list', async () => {
     const user = await openCloudReady();
 
     await user.click(screen.getByRole('button', { name: 'Create site' }));
 
     await waitFor(() => expect(createLocalSiteMock).toHaveBeenCalledWith({ title: 'Harbour café' }));
     expect(connectMock).toHaveBeenCalledWith('site-1', { slug: 'harbour-cafe' });
-    expect(await screen.findByText('Your site is ready')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Your site is saved to Sparktype Cloud. It stays offline until you take it online.',
-      ),
-    ).toBeInTheDocument();
-    expect(onOpenChangeMock).not.toHaveBeenCalledWith(false);
-    expect(navigateMock).not.toHaveBeenCalled();
-  });
-
-  test('the done state opens the editor or the take-online flow', async () => {
-    const user = await openCloudReady();
-
-    await user.click(screen.getByRole('button', { name: 'Create site' }));
-    expect(await screen.findByText('Your site is ready')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/pages'));
     expect(onOpenChangeMock).toHaveBeenCalledWith(false);
-    expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/publish/site');
-  });
-
-  test('Open editor on the done state opens the new site', async () => {
-    const user = await openCloudReady();
-
-    await user.click(screen.getByRole('button', { name: 'Create site' }));
-    expect(await screen.findByText('Your site is ready')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Open editor' }));
-    expect(onOpenChangeMock).toHaveBeenCalledWith(false);
-    expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/edit');
+    expect(screen.queryByText('Your site is ready')).not.toBeInTheDocument();
   });
 
   test('the address follows the name until the person edits it', async () => {
@@ -565,7 +538,7 @@ describe('CreateSiteDialog', () => {
       await Promise.resolve();
     });
 
-    expect(await screen.findByText('Your site is ready')).toBeInTheDocument();
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/pages'));
     expect(connectMock).toHaveBeenCalledWith('site-1', { slug: 'harbour-cafe' });
     expect(localStorage.getItem(SIGN_IN_INTENT_STORAGE_KEY)).toBeNull();
   });
@@ -596,7 +569,7 @@ describe('CreateSiteDialog', () => {
         await vi.advanceTimersByTimeAsync(10);
       });
 
-      expect(screen.getByText('Your site is ready')).toBeInTheDocument();
+      expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/pages');
     } finally {
       vi.useRealTimers();
     }
@@ -624,7 +597,7 @@ describe('CreateSiteDialog', () => {
       resolveConnect();
     });
 
-    expect(await screen.findByText('Your site is ready')).toBeInTheDocument();
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/pages'));
   });
 
   test('closing the sign-in dialog without a link leaves no intent behind', async () => {
@@ -777,7 +750,7 @@ describe('CreateSiteDialog', () => {
 
     await user.click(screen.getByRole('button', { name: 'Create site' }));
 
-    expect(await screen.findByText('Your site is ready')).toBeInTheDocument();
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/pages'));
     expect(refreshRemoteSites).toHaveBeenCalledTimes(1);
   });
 
@@ -793,7 +766,7 @@ describe('CreateSiteDialog', () => {
       },
     });
 
-    expect(await screen.findByText('Your site is ready')).toBeInTheDocument();
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/sites/site-1/pages'));
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(refresh.mock.invocationCallOrder[0]).toBeLessThan(
       createLocalSiteMock.mock.invocationCallOrder[0],

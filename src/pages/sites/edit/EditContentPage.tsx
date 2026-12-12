@@ -1,7 +1,7 @@
 // src/pages/sites/edit/EditContentPage.tsx
 
 import { useMemo, useEffect, useRef, useCallback, useState, type ReactNode } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
 
 // Global State and UI Management
 import { useAppStore } from '@/core/state/useAppStore';
@@ -12,9 +12,7 @@ import { type ImageRef, type MarkdownFrontmatter } from '@/core/types';
 import { Button } from '@/core/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/core/components/ui/card';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/core/components/ui/alert-dialog';
-import { FilePlus } from 'lucide-react';
 import EditorLayout from '@/core/components/layout/EditorLayout';
-import NewPageDialog from '@/features/editor/components/NewPageDialog';
 import LeaveGuardDialog from '@/features/editor/components/LeaveGuardDialog';
 
 import { TipTapEditor, type TipTapEditorRef } from '@/components/editor/tiptap/TipTapEditor';
@@ -584,6 +582,11 @@ function EditContentPageInternal() {
     commitHeldEdits,
   ]);
 
+  // A site with no pages is managed from the Pages list, which has the one button to start.
+  if (isSiteEmpty && siteId) {
+    return <Navigate to={`/sites/${siteId}/pages`} replace />;
+  }
+
   // --- 4. Render the UI ---
   return (
     <>
@@ -595,16 +598,7 @@ function EditContentPageInternal() {
         drawerOpen={drawerOpen}
         onDrawerOpenChange={setDrawerOpen}
       >
-        {isSiteEmpty ? (
-          <div className="flex flex-col items-center justify-center h-full text-center p-8 bg-background">
-            <h2 className="text-2xl font-bold mb-2">Create your first page</h2>
-            <p className="mb-2 max-w-md">“It’s a new dawn, it’s a new day, it’s a new life for me, and I’m feeling good.”</p>
-            <p className='text-xs text-muted-foreground mb-6'>– Nina Simone</p>
-            <div className="flex gap-4">
-              <NewPageDialog siteId={siteId}><Button size="lg"><FilePlus className="mr-2 h-5 w-5" /> Create a page</Button></NewPageDialog>
-            </div>
-          </div>
-        ) : (
+        {isSiteEmpty ? null : (
           (() => {
             if (status === 'converting') {
               return <EditorLoadingSkeleton />;
