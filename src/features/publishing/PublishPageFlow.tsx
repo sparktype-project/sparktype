@@ -31,7 +31,7 @@ import {
 import { useAccountStore } from '@/core/services/sync/accountStore';
 import { ServiceError } from '@/core/services/sync/serviceClient';
 import { getServiceClient } from '@/features/sync/engineInstance';
-import { SignInDialog } from '@/features/sync/SignInDialog';
+import { useVerifyEmailDialogStore } from '@/features/sync/verifyEmailDialogStore';
 import { useSiteOnlineState } from '@/features/sites/useSiteOnlineState';
 import { useFixBilling } from '@/features/sites/BillingBanner';
 import { MultiTagSelector } from '@/features/editor/components/TagSelector';
@@ -120,7 +120,6 @@ function PageFlowBody({ siteId, site, file, collection, onClose }: PageFlowBodyP
   const [titleError, setTitleError] = useState<string | null>(null);
   const [flowError, setFlowError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
-  const [verifyOpen, setVerifyOpen] = useState(false);
   const accountEmail = useAccountStore((state) => state.email);
 
   // The schedule keeps its stored ISO value until a new time is chosen or "Right now" clears it.
@@ -260,9 +259,12 @@ function PageFlowBody({ siteId, site, file, collection, onClose }: PageFlowBodyP
         void useAccountStore.getState().refreshRemoteSites();
       } catch (failure) {
         if (failure instanceof ServiceError && failure.code === 'email_not_verified') {
-          setPublishing(false);
-          setVerifyOpen(true);
-          return;
+          // The page itself is already saved as published. Finish the normal completion and
+          // ask the person to verify instead of stranding the flow on the review. The dialog
+          // lives above the router, so navigating to the list does not close it.
+          useVerifyEmailDialogStore
+            .getState()
+            .requestVerifyEmail(accountEmail ?? undefined);
         }
         onlineFailed = true;
       }
@@ -531,13 +533,6 @@ function PageFlowBody({ siteId, site, file, collection, onClose }: PageFlowBodyP
         </div>
       )}
       </FlowShell>
-
-      <SignInDialog
-        open={verifyOpen}
-        onOpenChange={setVerifyOpen}
-        mode="verify-email"
-        initialEmail={accountEmail ?? undefined}
-      />
     </>
   );
 }
