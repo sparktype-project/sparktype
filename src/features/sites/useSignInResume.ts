@@ -75,6 +75,7 @@ export interface UseSignInResumeOptions {
   onCreateCloud(initial: CreateSiteDialogInitial): void;
   onMoveToCloud(request: MoveResumeRequest): void;
   onExpired(email: string | null): void;
+  onVerificationExpired(email: string | null): void;
 }
 
 export function useSignInResume({
@@ -82,6 +83,7 @@ export function useSignInResume({
   onCreateCloud,
   onMoveToCloud,
   onExpired,
+  onVerificationExpired,
 }: UseSignInResumeOptions): void {
   const handled = useRef(false);
 
@@ -121,10 +123,14 @@ export function useSignInResume({
       return;
     }
 
-    // (b) A magic link that could not be used opens the expired state with the same address.
-    if (parseSignInReturn(window.location).expired) {
+    // (b) A link that could not be used opens the matching expired state with the same
+    // address. A verification link has no magic-link marker, so it gets the resend state.
+    const linkReturn = parseSignInReturn(window.location);
+    if (linkReturn.expired) {
       handled.current = true;
-      onExpired(readLastSignInEmail());
+      const email = readLastSignInEmail();
+      if (linkReturn.verificationExpired) onVerificationExpired(email);
+      else onExpired(email);
       removeUrlMarkers([SIGN_IN_EXPIRED_PARAM, 'error', 'error_description']);
       return;
     }
@@ -154,5 +160,5 @@ export function useSignInResume({
       ...(intent.name ? { name: intent.name } : {}),
       ...(intent.slug ? { slug: intent.slug } : {}),
     });
-  }, [signedIn, onCreateCloud, onExpired, onMoveToCloud]);
+  }, [signedIn, onCreateCloud, onExpired, onVerificationExpired, onMoveToCloud]);
 }

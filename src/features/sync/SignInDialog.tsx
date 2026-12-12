@@ -28,11 +28,10 @@ import { useAccountStore } from '@/core/services/sync/accountStore';
 import {
   AuthError,
   INVALID_CREDENTIALS_MESSAGE,
-  TOO_MANY_ATTEMPTS_MESSAGE,
   WEAK_PASSWORD_MESSAGE,
   getAuthClient,
 } from '@/core/services/sync/authClient';
-import { buildSignInErrorCallbackUrl } from './signInReturn';
+import { buildAccountCallbackUrl, buildSignInErrorCallbackUrl } from './signInReturn';
 import { TurnstileWidget } from './TurnstileWidget';
 import { useCooldown } from './useCooldown';
 
@@ -60,7 +59,10 @@ type SignInScreen =
   | 'check-email'
   | 'verify-needed'
   | 'link-sent'
-  | 'expired';
+  | 'expired'
+  | 'verification-expired';
+
+export type SignInInitialState = 'expired' | 'verification-expired';
 
 type Busy = 'sign-in' | 'create-account' | 'magic-link' | 'resend' | null;
 
@@ -71,9 +73,16 @@ const LINK_FAILED_MESSAGE = "We couldn't send the link. Check your connection an
 const GENERIC_FAILED_MESSAGE = "That didn't work. Check the details and try again.";
 const EXPIRED_BODY =
   'Sign-in links only work for a short time, and once. We can send you a new one.';
+const VERIFICATION_EXPIRED_BODY =
+  'Verification links only work for a short time, and once. We can send you a new one.';
 const FOOTNOTE = 'Protected by Cloudflare Turnstile';
 const RESEND_SENT = 'Email sent';
-const COOLDOWN_SECONDS = 30;
+/** The sign-in screen keeps the recovery suggestion; other 429 notices stay neutral. */
+export const THROTTLED_NOTICE =
+  'Too many attempts. Try again in a few minutes, or email yourself a sign-in link.';
+const MAGIC_LINK_COOLDOWN_SECONDS = 30;
+/** The service holds a repeated verification email for 60 seconds. */
+const VERIFICATION_COOLDOWN_SECONDS = 60;
 
 const REASON_CONTEXT: Record<SignInReason, string> = {
   default: 'Sign in to Sparktype',
@@ -94,6 +103,8 @@ function screenTitle(screen: SignInScreen): string {
       return 'Check your email';
     case 'expired':
       return 'This link has expired';
+    case 'verification-expired':
+      return 'This verification link has expired';
     default:
       return 'Sign in';
   }
@@ -113,6 +124,8 @@ function screenDescription(screen: SignInScreen, reason: SignInReason): string {
       return 'Use the link in your email to sign in.';
     case 'expired':
       return 'Ask for a new sign-in link.';
+    case 'verification-expired':
+      return 'Ask for a new verification email.';
     default:
       return REASON_CONTEXT[reason];
   }
@@ -123,7 +136,7 @@ interface SignInDialogProps {
   onOpenChange: (open: boolean) => void;
   reason?: SignInReason;
   initialEmail?: string;
-  initialState?: 'expired';
+  initialState?: SignInInitialState;
   /** `verify-email` starts on the verify screen with "Not now" instead of "Back to sign in". */
   mode?: 'sign-in' | 'verify-email';
   onSent?: (email: string) => void;
@@ -142,8 +155,12 @@ export function SignInDialog({
   onSignedIn,
   onClose,
 }: SignInDialogProps) {
-  const startScreen = (): SignInScreen =>
-    mode === 'verify-email' ? 'verify-needed' : initialState === 'expired' ? 'expired' : 'sign-in';
+  const startScreen = (): SignInScreen => {
+    if (mode === 'verify-email') return 'verify-needed';
+    if (initialState === 'verification-expired') return 'verification-expired';
+    if (initialState === 'expired') return 'expired';
+    return 'sign-in';
+  };
 
   const [screen, setScreen] = useState<SignInScreen>(startScreen);
   const [email, setEmail] = useState(initialEmail ?? '');
@@ -153,14 +170,32 @@ export function SignInDialog({
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [throttled, setThrottled] = useState(false);
+  const [throttleCountdown, setThrottleCountdown] = useState(false);
   const [resent, setResent] = useState(false);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaFailed, setCaptchaFailed] = useState(false);
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
+  const [emailLoading, setEmailLoading] = useState(false);
+  /** The callback the last magic link used, so Resend keeps the same destination. */
+  const [magicLinkCallback, setMagicLinkCallback] = useState(() => window.location.origin);
 
   const titleRef = useRef<HTMLHeadingElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
-  const { remaining, start: startCooldown } = useCooldown(COOLDOWN_SECONDS);
+  const { remaining, start: startCooldown, reset: resetCooldown } = useCooldown(
+    MAGIC_LINK_COOLDOWN_SECONDS,
+  );
+  const {
+    remaining: throttleRemaining,
+    start: startThrottle,
+    reset: resetThrottle,
+  } = useCooldown(0);
+
+  const clearThrottle = () => {
+    setThrottled(false);
+    setThrottleCountdown(false);
+    resetThrottle();
+  };
 
   const resetErrors = () => {
     setFormError(null);
@@ -175,8 +210,12 @@ export function SignInDialog({
     setPassword('');
     setBusy(null);
     resetErrors();
-    setThrottled(false);
+    clearThrottle();
     setCaptchaToken(null);
+    setCaptchaFailed(false);
+    setEmailLoading(false);
+    setMagicLinkCallback(window.location.origin);
+    resetCooldown();
   };
 
   // Every opening starts from the state the caller asked for, not from the last visit.
@@ -187,10 +226,60 @@ export function SignInDialog({
     setPassword('');
     setBusy(null);
     resetErrors();
-    setThrottled(false);
+    clearThrottle();
     setCaptchaToken(null);
+    setCaptchaFailed(false);
+    setEmailLoading(false);
+    setMagicLinkCallback(window.location.origin);
+    resetCooldown();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialState, initialEmail, mode]);
+
+  // A throttle with a Retry-After ends when the countdown does; without one it stays until
+  // the person changes the email or password.
+  useEffect(() => {
+    if (!throttled || !throttleCountdown) return;
+    if (throttleRemaining > 0) return;
+    setThrottled(false);
+    setThrottleCountdown(false);
+  }, [throttled, throttleCountdown, throttleRemaining]);
+
+  // The verify screens can open without an address (a cloud action the service refused):
+  // ask the account endpoint once so the copy and Resend have somewhere to send.
+  useEffect(() => {
+    if (!open) return;
+    const needsEmail =
+      (screen === 'verify-needed' && mode === 'verify-email') ||
+      screen === 'verification-expired';
+    if (!needsEmail || email.trim()) return;
+
+    let cancelled = false;
+    let client: ReturnType<typeof getAuthClient>;
+    try {
+      client = getAuthClient();
+    } catch {
+      // No usable auth client (an isolated screen): keep the input and hide Resend.
+      return;
+    }
+
+    setEmailLoading(true);
+    client
+      .getAccount()
+      .then((account) => {
+        if (cancelled) return;
+        if (account?.email) setEmail(account.email);
+      })
+      .catch(() => {
+        // Without an account answer the screen keeps its input; Resend stays hidden.
+      })
+      .finally(() => {
+        if (!cancelled) setEmailLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, screen, mode, email]);
 
   // Each screen announces itself: focus moves to its heading, not to whatever was last used.
   // The delay runs after Radix's own mount focus, so the heading wins.
@@ -248,7 +337,9 @@ export function SignInDialog({
     try {
       await getAuthClient().signIn({ email: address, password, captchaToken });
       setEmail(address);
-      await useAccountStore.getState().refresh();
+      // A refresh may have started before the session cookie existed; wait for it, then ask
+      // again so the signed-in state is never decided by the earlier unsigned-out answer.
+      await useAccountStore.getState().refresh({ force: true });
       onSignedIn?.();
       handleOpenChange(false);
     } catch (error) {
@@ -259,7 +350,15 @@ export function SignInDialog({
           return;
         }
         if (error.kind === 'too_many_attempts') {
-          setThrottled(true);
+          if (typeof error.retryAfter === 'number' && error.retryAfter <= 0) {
+            setThrottled(false);
+          } else {
+            setThrottled(true);
+            if (typeof error.retryAfter === 'number') {
+              setThrottleCountdown(true);
+              startThrottle(error.retryAfter);
+            }
+          }
           return;
         }
         if (error.kind === 'invalid_credentials') {
@@ -303,6 +402,7 @@ export function SignInDialog({
       });
       setEmail(address);
       setScreen('check-email');
+      startCooldown(VERIFICATION_COOLDOWN_SECONDS);
       onSent?.(address);
     } catch (error) {
       if (error instanceof AuthError) {
@@ -325,15 +425,16 @@ export function SignInDialog({
     }
   };
 
-  const sendMagicLink = async (address: string) => {
+  const sendMagicLink = async (address: string, callbackURL: string) => {
     setBusy('magic-link');
     setFormError(null);
 
     try {
-      await requestMagicLink(address, window.location.origin, captchaToken);
+      await requestMagicLink(address, callbackURL, captchaToken);
       setEmail(address);
+      setMagicLinkCallback(callbackURL);
       setScreen('link-sent');
-      startCooldown();
+      startCooldown(MAGIC_LINK_COOLDOWN_SECONDS);
       onSent?.(address);
     } catch (error) {
       setFormError(messageFor(error, LINK_FAILED_MESSAGE));
@@ -343,35 +444,46 @@ export function SignInDialog({
     }
   };
 
-  const submitMagicLink = async (event?: FormEvent<HTMLFormElement>) => {
+  const submitMagicLink = async (
+    event?: FormEvent<HTMLFormElement>,
+    options: { forgotPassword?: boolean } = {},
+  ) => {
     event?.preventDefault();
     if (busy) return;
     setFormError(null);
     setPasswordError(null);
     const address = validatedEmail();
     if (!address) return;
-    await sendMagicLink(address);
+
+    // "Forgot password?" returns to the account page with a marker that reveals the
+    // new-password-only form once the session exists. A plain sign-in link keeps the
+    // origin callback so the stored intent can resume.
+    const callbackURL = options.forgotPassword
+      ? buildAccountCallbackUrl(window.location.origin, { forgot: true })
+      : window.location.origin;
+    await sendMagicLink(address, callbackURL);
   };
 
   const resendMagicLink = async () => {
-    if (busy || remaining > 0) return;
+    if (busy || remaining > 0 || (!captchaToken && !captchaFailed)) return;
     setFormError(null);
-    await sendMagicLink(email.trim());
+    await sendMagicLink(email.trim(), magicLinkCallback);
   };
 
   const resendVerification = async () => {
-    if (busy) return;
+    const address = email.trim();
+    if (busy || remaining > 0 || !address) return;
     setFormError(null);
     setBusy('resend');
 
     try {
       await getAuthClient().resendVerification({
-        email: email.trim(),
+        email: address,
         callbackURL: window.location.origin,
       });
       setResent(true);
-      startCooldown();
-      onSent?.(email.trim());
+      startCooldown(VERIFICATION_COOLDOWN_SECONDS);
+      onSent?.(address);
     } catch (error) {
       setFormError(messageFor(error, LINK_FAILED_MESSAGE));
     } finally {
@@ -387,14 +499,21 @@ export function SignInDialog({
   const useDifferentEmail = () => {
     resetErrors();
     setPassword('');
+    resetCooldown();
     setScreen('sign-in');
   };
 
   const showSignIn = () => {
     resetErrors();
     setPassword('');
+    resetCooldown();
     setScreen('sign-in');
   };
+
+  const resendLabel = (label: string): string =>
+    remaining > 0 ? `${label} (${remaining})` : label;
+  const captchaReady = captchaToken !== null || captchaFailed;
+  const emailMissing = email.trim() === '';
 
   const isSignIn = screen === 'sign-in';
   const isCreateAccount = screen === 'create-account';
@@ -424,7 +543,7 @@ export function SignInDialog({
                 role="alert"
                 className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
               >
-                {TOO_MANY_ATTEMPTS_MESSAGE}
+                {THROTTLED_NOTICE}
               </p>
             )}
 
@@ -452,6 +571,7 @@ export function SignInDialog({
                   setEmail(event.target.value);
                   setEmailError(null);
                   setFormError(null);
+                  clearThrottle();
                 }}
               />
               {emailError && (
@@ -466,8 +586,9 @@ export function SignInDialog({
                 <Label htmlFor="sign-in-password">Password</Label>
                 <button
                   type="button"
-                  className="min-h-6 text-sm font-medium underline underline-offset-4 hover:text-foreground"
-                  onClick={() => void submitMagicLink()}
+                  className="min-h-6 text-sm font-medium underline underline-offset-4 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={busy !== null || !captchaReady}
+                  onClick={() => void submitMagicLink(undefined, { forgotPassword: true })}
                 >
                   Forgot password?
                 </button>
@@ -490,6 +611,7 @@ export function SignInDialog({
                   setPassword(event.target.value);
                   setPasswordError(null);
                   setFormError(null);
+                  clearThrottle();
                 }}
               />
               {passwordError && (
@@ -502,7 +624,7 @@ export function SignInDialog({
             <Button
               type="submit"
               className="w-full rounded-full"
-              disabled={busy !== null || throttled}
+              disabled={busy !== null || throttled || !captchaReady}
             >
               Sign in
             </Button>
@@ -517,7 +639,7 @@ export function SignInDialog({
               type="button"
               variant={throttled ? 'default' : 'outline'}
               className="w-full rounded-full"
-              disabled={busy !== null}
+              disabled={busy !== null || !captchaReady}
               onClick={() => void submitMagicLink()}
             >
               Email me a sign-in link
@@ -538,7 +660,12 @@ export function SignInDialog({
               </button>
             </p>
 
-            <TurnstileWidget onToken={setCaptchaToken} resetKey={captchaResetKey} />
+            <TurnstileWidget
+              onToken={setCaptchaToken}
+              onFailure={() => setCaptchaFailed(true)}
+              onReady={() => setCaptchaFailed(false)}
+              resetKey={captchaResetKey}
+            />
             <p className="text-center text-xs text-muted-foreground">{FOOTNOTE}</p>
           </form>
         )}
@@ -608,7 +735,7 @@ export function SignInDialog({
             <Button
               type="submit"
               className="w-full rounded-full"
-              disabled={busy !== null}
+              disabled={busy !== null || !captchaReady}
             >
               Create account
             </Button>
@@ -624,7 +751,12 @@ export function SignInDialog({
               </button>
             </p>
 
-            <TurnstileWidget onToken={setCaptchaToken} resetKey={captchaResetKey} />
+            <TurnstileWidget
+              onToken={setCaptchaToken}
+              onFailure={() => setCaptchaFailed(true)}
+              onReady={() => setCaptchaFailed(false)}
+              resetKey={captchaResetKey}
+            />
             <p className="text-center text-xs text-muted-foreground">{FOOTNOTE}</p>
           </form>
         )}
@@ -652,7 +784,7 @@ export function SignInDialog({
                 disabled={busy !== null || remaining > 0}
                 onClick={() => void resendVerification()}
               >
-                Resend email
+                {resendLabel('Resend email')}
               </Button>
               <Button
                 type="button"
@@ -669,7 +801,9 @@ export function SignInDialog({
         {screen === 'verify-needed' && (
           <div className="space-y-4">
             <p className="text-sm text-foreground">
-              We sent a link to {email} when you created your account.
+              {email
+                ? `We sent a link to ${email} when you created your account.`
+                : 'Check your email for the verification link we sent.'}
             </p>
             {resent && (
               <p role="status" className="text-sm text-muted-foreground">
@@ -682,14 +816,16 @@ export function SignInDialog({
               </p>
             )}
             <div className="flex flex-col gap-2">
-              <Button
-                type="button"
-                className="w-full rounded-full"
-                disabled={busy !== null}
-                onClick={() => void resendVerification()}
-              >
-                Resend email
-              </Button>
+              {!emailMissing && (
+                <Button
+                  type="button"
+                  className="w-full rounded-full"
+                  disabled={busy !== null || remaining > 0 || emailLoading}
+                  onClick={() => void resendVerification()}
+                >
+                  {resendLabel('Resend email')}
+                </Button>
+              )}
               {mode === 'verify-email' ? (
                 <Button
                   type="button"
@@ -724,10 +860,10 @@ export function SignInDialog({
                 type="button"
                 variant="outline"
                 className="w-full rounded-full"
-                disabled={busyMessage || remaining > 0}
+                disabled={busyMessage || remaining > 0 || !captchaReady}
                 onClick={() => void resendMagicLink()}
               >
-                Resend link
+                {resendLabel('Resend link')}
               </Button>
               <Button
                 type="button"
@@ -738,7 +874,75 @@ export function SignInDialog({
                 Use a different email
               </Button>
             </div>
+            <TurnstileWidget
+              onToken={setCaptchaToken}
+              onFailure={() => setCaptchaFailed(true)}
+              onReady={() => setCaptchaFailed(false)}
+              resetKey={captchaResetKey}
+            />
+            <p className="text-center text-xs text-muted-foreground">{FOOTNOTE}</p>
           </div>
+        )}
+
+        {screen === 'verification-expired' && (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void resendVerification();
+            }}
+            className="space-y-4"
+            noValidate
+          >
+            <p className="text-sm text-muted-foreground">{VERIFICATION_EXPIRED_BODY}</p>
+            {resent && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {RESEND_SENT}
+              </p>
+            )}
+            {formError && (
+              <p
+                role="alert"
+                className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              >
+                {formError}
+              </p>
+            )}
+            <div className="space-y-2">
+              <Label htmlFor="verification-expired-email">Email</Label>
+              <Input
+                ref={emailRef}
+                id="verification-expired-email"
+                type="email"
+                autoComplete="email"
+                value={email}
+                aria-invalid={emailError ? true : undefined}
+                aria-describedby={emailError ? 'verification-expired-email-error' : undefined}
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                  setEmailError(null);
+                  setFormError(null);
+                }}
+              />
+              {emailError && (
+                <p id="verification-expired-email-error" className="text-sm text-destructive">
+                  {emailError}
+                </p>
+              )}
+            </div>
+
+            <DialogFooter className="flex-col gap-2 sm:flex-col">
+              <Button
+                type="submit"
+                className="w-full rounded-full"
+                disabled={busy !== null || remaining > 0 || emailMissing}
+              >
+                {resendLabel('Resend email')}
+              </Button>
+              <Button type="button" variant="link" className="min-h-6" onClick={showSignIn}>
+                Back to sign in
+              </Button>
+            </DialogFooter>
+          </form>
         )}
 
         {screen === 'expired' && (
@@ -779,13 +983,18 @@ export function SignInDialog({
               <Button
                 type="submit"
                 className="w-full rounded-full"
-                disabled={busy !== null}
+                disabled={busy !== null || !captchaReady}
               >
                 Email me a new link
               </Button>
             </DialogFooter>
 
-            <TurnstileWidget onToken={setCaptchaToken} resetKey={captchaResetKey} />
+            <TurnstileWidget
+              onToken={setCaptchaToken}
+              onFailure={() => setCaptchaFailed(true)}
+              onReady={() => setCaptchaFailed(false)}
+              resetKey={captchaResetKey}
+            />
             <p className="text-center text-xs text-muted-foreground">{FOOTNOTE}</p>
           </form>
         )}

@@ -53,18 +53,29 @@ export function useCooldown(seconds: number, timers: CooldownTimers = {}) {
     }
   }, [now, stop]);
 
-  const start = useCallback(() => {
+  const start = useCallback(
+    (overrideSeconds?: number) => {
+      stop();
+
+      const duration = overrideSeconds ?? seconds;
+      if (duration <= 0) {
+        deadlineRef.current = null;
+        setRemaining(0);
+        return;
+      }
+
+      deadlineRef.current = now() + duration * 1000;
+      setRemaining(duration);
+      intervalRef.current = setIntervalFn(tick, TICK_MS);
+    },
+    [now, seconds, setIntervalFn, stop, tick],
+  );
+
+  const reset = useCallback(() => {
     stop();
+    deadlineRef.current = null;
+    setRemaining(0);
+  }, [stop]);
 
-    if (seconds <= 0) {
-      setRemaining(0);
-      return;
-    }
-
-    deadlineRef.current = now() + seconds * 1000;
-    setRemaining(seconds);
-    intervalRef.current = setIntervalFn(tick, TICK_MS);
-  }, [now, seconds, setIntervalFn, stop, tick]);
-
-  return { remaining, isCoolingDown: remaining > 0, start };
+  return { remaining, isCoolingDown: remaining > 0, start, reset };
 }

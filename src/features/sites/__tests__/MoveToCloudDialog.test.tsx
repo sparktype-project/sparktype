@@ -70,6 +70,14 @@ function signedIn(overrides: Partial<BillingSummary> = {}) {
     billing: billing(overrides),
     remoteSites: [],
   });
+vi.mock('@/features/sync/TurnstileWidget', () => ({
+  TurnstileWidget: ({ onToken }: { onToken: (token: string | null) => void }) => (
+    <button type="button" onClick={() => onToken('captcha-token')}>
+      Turnstile test token
+    </button>
+  ),
+}));
+
 }
 
 function storedIntent() {
@@ -582,7 +590,8 @@ describe('MoveToCloudDialog', () => {
       await screen.findByRole('heading', { name: 'Sign in' });
 
       await user.type(screen.getByLabelText('Email'), 'alex@example.com');
-      await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
+      await user.click(screen.getByRole('button', { name: 'Turnstile test token' }));
+    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
 
       expect(await screen.findByText('Check your email')).toBeInTheDocument();
       expect(localStorage.getItem('sparktype:last-signin-email')).toBe('alex@example.com');

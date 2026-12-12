@@ -118,7 +118,9 @@ export default function HomePageDashboard() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createInitial, setCreateInitial] = useState<CreateSiteDialogInitial | undefined>();
   const [isSignInOpen, setIsSignInOpen] = useState(false);
-  const [signInExpired, setSignInExpired] = useState(false);
+  const [signInInitialState, setSignInInitialState] = useState<
+    'expired' | 'verification-expired' | undefined
+  >();
   const [signInEmail, setSignInEmail] = useState<string | undefined>();
   const [activeImportModal, setActiveImportModal] = useState<ImportModalMode | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SiteRow | null>(null);
@@ -147,7 +149,7 @@ export default function HomePageDashboard() {
 
   const openSignIn = useCallback((email?: string) => {
     setSignInEmail(email);
-    setSignInExpired(false);
+    setSignInInitialState(undefined);
     setIsSignInOpen(true);
   }, []);
 
@@ -159,7 +161,7 @@ export default function HomePageDashboard() {
   const handleSignInOpenChange = (open: boolean) => {
     setIsSignInOpen(open);
     if (!open) {
-      setSignInExpired(false);
+      setSignInInitialState(undefined);
       setSignInEmail(undefined);
     }
   };
@@ -181,7 +183,16 @@ export default function HomePageDashboard() {
   const handleResumeExpired = useCallback(
     (email: string | null) => {
       setSignInEmail(email ?? undefined);
-      setSignInExpired(true);
+      setSignInInitialState('expired');
+      setIsSignInOpen(true);
+    },
+    [],
+  );
+
+  const handleResumeVerificationExpired = useCallback(
+    (email: string | null) => {
+      setSignInEmail(email ?? undefined);
+      setSignInInitialState('verification-expired');
       setIsSignInOpen(true);
     },
     [],
@@ -192,6 +203,7 @@ export default function HomePageDashboard() {
     onCreateCloud: handleResumeCreate,
     onMoveToCloud: handleResumeMove,
     onExpired: handleResumeExpired,
+    onVerificationExpired: handleResumeVerificationExpired,
   });
 
   const finishImport = useCallback(
@@ -733,7 +745,7 @@ export default function HomePageDashboard() {
       <SignInDialog
         open={isSignInOpen}
         onOpenChange={handleSignInOpenChange}
-        initialState={signInExpired ? 'expired' : undefined}
+        initialState={signInInitialState}
         initialEmail={signInEmail}
         onSent={rememberLastSignInEmail}
       />

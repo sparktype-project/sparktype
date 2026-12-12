@@ -44,6 +44,14 @@ vi.mock('react-router-dom', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-router-dom')>();
   return { ...actual, useNavigate: () => navigateMock };
 });
+vi.mock('@/features/sync/TurnstileWidget', () => ({
+  TurnstileWidget: ({ onToken }: { onToken: (token: string | null) => void }) => (
+    <button type="button" onClick={() => onToken('captcha-token')}>
+      Turnstile test token
+    </button>
+  ),
+}));
+
 
 vi.mock('sonner', () => ({
   toast: { error: toastErrorMock, success: vi.fn(), warning: vi.fn() },
@@ -641,7 +649,8 @@ describe('CreateSiteDialog', () => {
       await screen.findByRole('heading', { name: 'Sign in' });
 
       await user.type(screen.getByLabelText('Email'), 'alex@example.com');
-      await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
+      await user.click(screen.getByRole('button', { name: 'Turnstile test token' }));
+    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
 
       expect(await screen.findByText('Check your email')).toBeInTheDocument();
       expect(localStorage.getItem('sparktype:last-signin-email')).toBe('alex@example.com');
