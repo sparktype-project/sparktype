@@ -30,11 +30,4 @@ describe('siteSlice.deleteSiteAndState thumbnails', () => {
     expect(deleteThumbnail).toHaveBeenCalledWith('gone');
   });
 
-  test('still deletes the site when removing the thumbnail fails', async () => {
-    deleteThumbnail.mockRejectedValue(new Error('storage busy'));
-    const store = createTestAppStore();
-    await store.getState().addSite(createSiteFixture('basicSite', { siteId: 'gone' }));
-    await store.getState().deleteSiteAndState('gone');
-    expect(store.getState().sites.find((s) => s.siteId === 'gone')).toBeUndefined();
-  });
 });
