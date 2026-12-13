@@ -86,6 +86,31 @@ A content conflict opens the conflict dialog with keep-local or accept-remote pe
 pushed until every file has a choice. A page open with unsaved edits that also changed remotely
 keeps the user's text and shows an update-available banner; a clean open page reloads.
 
+## Accounts on a shared browser
+
+A cloud site is stored on the device as an ordinary local site plus a sync record. The record
+carries the `ownerId` of the account that linked it. A site with no sync record is local-only and
+is never touched by anything below.
+
+- **Sign-out** purges every cloud site from the device (site data, secrets, assets, sync record
+  and status) after the service confirms the sign-out. If the service call fails, nothing is
+  purged and the person stays signed in.
+- **Unsynced changes block sign-out.** A cloud site with `pending: true` or a conflict stops the
+  sign-out, and the account store returns the site ids and names. The sign-out dialog offers
+  "Sync now" (sync those sites, then sign out), "Discard changes and sign out" (with a second
+  confirmation) and "Cancel". Offline, only discard and cancel are offered.
+- **A different account signing in** purges the previous account's cloud sites even when no
+  sign-out ran here (for example an expired session). After `me()` and `listSites()` succeed, each
+  record is kept if its `ownerId` is the signed-in user, stamped and kept if it has no owner and
+  its remote site is in the user's list, and otherwise purged. Pending changes of another account
+  are discarded without a prompt. If `listSites()` fails, nothing is purged.
+- **Guard.** The sites page leaves out rows whose record has a different `ownerId`, and
+  `/sites/:id/*` redirects to the sites list. While signed out nothing is hidden, so an owner can
+  sign back in.
+
+Records written before owners were stored have no `ownerId`; the first signed-in refresh backfills
+them as above.
+
 ## Limits
 
 - 25 MB per file. Larger originals and uploaded theme files are skipped and reported; larger

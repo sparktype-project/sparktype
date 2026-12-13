@@ -1,0 +1,254 @@
+/**
+ * Account changes and the local cloud-site cache: the owner backfill, the switch-user purge and
+ * the sign-out pre-check. IndexedDB is reset once for the file: resetting per test deadlocks
+ * fake-indexeddb after a site has been deleted, so each test uses its own site ids and the
+ * sync records are cleared between tests.
+ */
+import { resetIndexedDbForTests } from '@/test/support/storage';
+import {
+  clearMetadataStore,
+  readMetadata,
+  writeMetadata,
+} from '@/core/services/storage/siteStorage.service';
+import { setDevToken } from '@/features/sync/engineInstance';
+import type { BillingSummary } from '../accountTypes';
+import { initialAccountState, setAccountClientGetter, useAccountStore } from '../accountStore';
+import type { RemoteSite } from '../serviceClient';
+import { ServiceError } from '../serviceClient';
+import { useServicesSyncStore } from '../servicesSyncStore';
+import { servicesSyncState } from '../syncState';
+import type { ServicesSyncState } from '../syncState';
+
+vi.mock('@/features/sync/engineInstance', () => ({
+  getServiceClient: vi.fn(() => {
+    throw new Error('the real service client must not be used in these tests');
+  }),
+  setDevToken: vi.fn(async () => {}),
+}));
+
+const setDevTokenMock = vi.mocked(setDevToken);
+
+const limits = (maxSites: number) => ({
+  maxSites,
+  maxStorageBytes: 5_368_709_120,
+  maxCustomDomains: 3,
+});
+
+function billing(overrides: Partial<BillingSummary> = {}): BillingSummary {
+  return {
+    enforced: true,
+    state: 'active',
+    via: 'subscription',
+    plan: 'cloud',
+    limits: limits(10),
+    graceUntil: null,
+    currentPeriodEnd: null,
+    canceledAt: null,
+    usage: { storageBytes: 0, siteCount: 0 },
+    ...overrides,
+  };
+}
+
+function remoteSite(id: string): RemoteSite {
+  return {
+    id,
+    name: `Site ${id}`,
+    slug: 'site',
+    currentRevision: 1,
+    liveRevision: 1,
+    online: false,
+    onlineAt: null,
+    url: 'https://site.sparktype.site',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+}
+
+function createFakeClient() {
+  return {
+    me: vi.fn(async (): Promise<{ id: string; email: string }> => ({
+      id: 'user-1',
+      email: 'person@example.test',
+    })),
+    listSites: vi.fn(async (): Promise<RemoteSite[]> => [remoteSite('remote-a')]),
+    getBilling: vi.fn(async (): Promise<BillingSummary> => billing()),
+    signOut: vi.fn(async (): Promise<void> => {}),
+  };
+}
+
+function syncStateFor(siteId: string): ServicesSyncState {
+  return {
+    siteId,
+    remoteSiteId: `remote-${siteId}`,
+    lastSyncedRevision: 1,
+    baseIndex: { 'manifest.json': { hash: 'aa', size: 1 } },
+    lastBuiltHash: null,
+    pending: false,
+    status: 'synced',
+    lastError: null,
+    lastSyncedAt: 1,
+  };
+}
+
+const offline = () => new ServiceError('offline');
+const serverError = () => new ServiceError('server', 502);
+
+describe('cloud cache and account changes', () => {
+  beforeAll(async () => {
+    await resetIndexedDbForTests();
+  });
+
+  beforeEach(async () => {
+    await clearMetadataStore('servicesSyncState');
+    useAccountStore.setState({ ...initialAccountState });
+    useServicesSyncStore.setState({ statuses: {} });
+    setAccountClientGetter(null);
+    setDevTokenMock.mockClear();
+  });
+
+  afterEach(() => {
+    setAccountClientGetter(null);
+  });
+
+  async function addSite(siteId: string, over: Partial<ServicesSyncState> = {}) {
+    await writeMetadata('siteManifests', siteId, { siteId, title: `Title ${siteId}` });
+    await servicesSyncState.save({ ...syncStateFor(siteId), ...over });
+  }
+
+  test('a refresh keeps the signed-in account’s sites and purges another account’s', async () => {
+    await addSite('mine', { ownerId: 'user-1' });
+    await addSite('theirs', { ownerId: 'user-2' });
+    await writeMetadata('siteManifests', 'local-only', { siteId: 'local-only', title: 'Local' });
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+
+    await useAccountStore.getState().refresh();
+
+    expect(useAccountStore.getState().userId).toBe('user-1');
+    await expect(servicesSyncState.listSiteIds()).resolves.toEqual(['mine']);
+    await expect(readMetadata('siteManifests', 'theirs')).resolves.toBeNull();
+    await expect(readMetadata('siteManifests', 'mine')).resolves.not.toBeNull();
+    await expect(readMetadata('siteManifests', 'local-only')).resolves.not.toBeNull();
+  });
+
+  test('a refresh stamps an owner-less record the site list proves is the account’s', async () => {
+    await addSite('legacy-in-list', { remoteSiteId: 'remote-a' });
+    await addSite('legacy-not-in-list', { remoteSiteId: 'remote-zzz' });
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+
+    await useAccountStore.getState().refresh();
+
+    await expect(servicesSyncState.get('legacy-in-list')).resolves.toMatchObject({
+      ownerId: 'user-1',
+    });
+    await expect(servicesSyncState.get('legacy-not-in-list')).resolves.toBeNull();
+    await expect(readMetadata('siteManifests', 'legacy-not-in-list')).resolves.toBeNull();
+  });
+
+  test('another account’s pending changes are discarded without a prompt', async () => {
+    await addSite('theirs', { ownerId: 'user-2', pending: true });
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+
+    await useAccountStore.getState().refresh();
+
+    await expect(servicesSyncState.listSiteIds()).resolves.toEqual([]);
+  });
+
+  test('a failed site list purges nothing', async () => {
+    await addSite('theirs', { ownerId: 'user-2' });
+    await addSite('legacy', { remoteSiteId: 'remote-zzz' });
+    const client = createFakeClient();
+    client.listSites.mockRejectedValueOnce(serverError());
+    setAccountClientGetter(() => client);
+
+    await useAccountStore.getState().refresh();
+
+    expect(useAccountStore.getState().remoteStatus).toBe('error');
+    await expect(servicesSyncState.listSiteIds()).resolves.toEqual(
+      expect.arrayContaining(['theirs', 'legacy']),
+    );
+  });
+
+  test('a refresh that a sign-out overtook writes nothing', async () => {
+    await addSite('legacy', { remoteSiteId: 'remote-a' });
+    const client = createFakeClient();
+    let release: () => void = () => {};
+    client.listSites.mockImplementationOnce(
+      () =>
+        new Promise<RemoteSite[]>((resolve) => {
+          release = () => resolve([remoteSite('remote-a')]);
+        }),
+    );
+    setAccountClientGetter(() => client);
+
+    const refresh = useAccountStore.getState().refresh();
+    await vi.waitFor(() => expect(client.listSites).toHaveBeenCalled());
+    await useAccountStore.getState().signOut();
+    release();
+    await refresh;
+
+    // The sign-out purged the site; the late refresh must not stamp it back into existence.
+    await expect(servicesSyncState.listSiteIds()).resolves.toEqual([]);
+    expect(useAccountStore.getState().status).toBe('signed-out');
+    expect(useAccountStore.getState().userId).toBeNull();
+  });
+
+  test('signOut refuses while a site has unsynced changes, and signs nothing out', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+    await addSite('pending-site', { pending: true, ownerId: 'user-1' });
+    await addSite('conflict-site', { status: 'conflict', ownerId: 'user-1' });
+    await addSite('quiet-site', { ownerId: 'user-1' });
+
+    const result = await useAccountStore.getState().signOut();
+
+    expect(result).toMatchObject({ ok: false, reason: 'unsynced' });
+    if (result.ok) throw new Error('expected a refusal');
+    expect(result.sites.map((site) => site.siteId).sort()).toEqual([
+      'conflict-site',
+      'pending-site',
+    ]);
+    expect(result.sites[0].name).toMatch(/^Title /);
+    expect(client.signOut).not.toHaveBeenCalled();
+    expect(useAccountStore.getState().status).toBe('signed-in');
+    await expect(servicesSyncState.listSiteIds()).resolves.toHaveLength(3);
+  });
+
+  test('a conflict shown only in the live status also blocks signOut', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+    await addSite('live-conflict', { ownerId: 'user-1' });
+    useServicesSyncStore.getState().setStatus('live-conflict', { status: 'conflict' });
+
+    await expect(useAccountStore.getState().signOut()).resolves.toMatchObject({ ok: false });
+  });
+
+  test('discardUnsynced skips the check and purges', async () => {
+    await addSite('pending-site', { pending: true, ownerId: 'user-1' });
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+
+    const result = await useAccountStore.getState().signOut({ discardUnsynced: true });
+
+    expect(result).toEqual({ ok: true, purgeFailed: [] });
+    await expect(readMetadata('siteManifests', 'pending-site')).resolves.toBeNull();
+  });
+
+  test('a signOut the service does not confirm purges nothing', async () => {
+    await addSite('quiet-site', { ownerId: 'user-1' });
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+    client.signOut.mockRejectedValueOnce(offline());
+
+    await expect(useAccountStore.getState().signOut()).rejects.toMatchObject({ code: 'offline' });
+
+    await expect(readMetadata('siteManifests', 'quiet-site')).resolves.not.toBeNull();
+    await expect(servicesSyncState.listSiteIds()).resolves.toEqual(['quiet-site']);
+  });
+});

@@ -91,6 +91,8 @@ export interface FakeServiceClient extends ServiceClient {
   readonly slugChecks: string[];
   /** Every argument set passed to `createSite`, in order. */
   readonly siteCreations: Array<{ name: string; slug?: string }>;
+  /** The account `me` answers with; sites created while it is set belong to it, and `listSites` shows only its own. */
+  user: { id: string; email: string };
   /** Whether `signOut` has been called. */
   readonly signedOut: boolean;
   /** Creates a remote site with no revisions and returns it. */
@@ -139,6 +141,8 @@ function treeHashes(trees: Trees): string[] {
 
 export function createFakeServiceClient(): FakeServiceClient {
   const sites = new Map<string, FakeSite>();
+  const siteOwners = new Map<string, string>();
+  let user = { id: 'fake-user', email: 'person@example.test' };
   const blobs = new Map<string, Uint8Array>();
   const calls: Record<FakeServiceMethod, number> = {
     me: 0,
@@ -194,6 +198,7 @@ export function createFakeServiceClient(): FakeServiceClient {
       onlineAt: null,
     };
     sites.set(site.id, { site, revisions: [] });
+    siteOwners.set(site.id, user.id);
     return { ...site };
   }
 
@@ -268,6 +273,12 @@ export function createFakeServiceClient(): FakeServiceClient {
     },
     slugChecks,
     siteCreations,
+    get user() {
+      return user;
+    },
+    set user(next) {
+      user = next;
+    },
     get signedOut() {
       return signedOut;
     },
@@ -293,11 +304,15 @@ export function createFakeServiceClient(): FakeServiceClient {
     },
 
     me() {
-      return invoke('me', [], () => ({ id: 'fake-user', email: 'person@example.test' }));
+      return invoke('me', [], () => ({ ...user }));
     },
 
     listSites() {
-      return invoke('listSites', [], () => [...sites.values()].map((entry) => ({ ...entry.site })));
+      return invoke('listSites', [], () =>
+        [...sites.values()]
+          .filter((entry) => siteOwners.get(entry.site.id) === user.id)
+          .map((entry) => ({ ...entry.site })),
+      );
     },
 
     createSite(name, slug) {

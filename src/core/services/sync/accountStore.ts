@@ -31,6 +31,7 @@ import { useServicesSyncStore } from './servicesSyncStore';
 import { withSiteSyncLock } from './syncEngine';
 import { servicesSyncState } from './syncState';
 import { useAppStore } from '@/core/state/useAppStore';
+import { getManifestById } from '@/core/services/localFileSystem.service';
 
 export type AccountStatus = 'unknown' | 'signed-out' | 'signed-in' | 'unreachable';
 export type RemoteStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -216,7 +217,15 @@ async function findUnsyncedSites(): Promise<UnsyncedSite[]> {
     const inConflict = record.status === 'conflict' || statuses[siteId]?.status === 'conflict';
     if (!record.pending && !inConflict) continue;
 
-    const title = useAppStore.getState().getSiteById(siteId)?.manifest.title?.trim();
+    // The app store may not have loaded this site yet; the stored manifest is the fallback.
+    let title = useAppStore.getState().getSiteById(siteId)?.manifest.title?.trim();
+    if (!title) {
+      try {
+        title = (await getManifestById(siteId))?.title?.trim();
+      } catch {
+        title = undefined;
+      }
+    }
     unsynced.push({ siteId, name: title || siteId });
   }
 
