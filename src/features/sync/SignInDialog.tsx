@@ -178,6 +178,8 @@ export function SignInDialog({
   const [captchaFailed, setCaptchaFailed] = useState(false);
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const [emailLoading, setEmailLoading] = useState(false);
+  /** The sign-in screen asks for the email only, and the button sends a sign-in link. */
+  const [linkMode, setLinkMode] = useState(false);
   /** The callback and purpose of the last magic link, so Resend keeps the same destination. */
   const [magicLinkCallback, setMagicLinkCallback] = useState(() => window.location.origin);
   const [magicLinkForgot, setMagicLinkForgot] = useState(false);
@@ -223,6 +225,7 @@ export function SignInDialog({
     setCaptchaToken(null);
     setCaptchaFailed(false);
     setEmailLoading(false);
+    setLinkMode(false);
     setMagicLinkCallback(window.location.origin);
     setMagicLinkForgot(false);
     resetCooldown();
@@ -240,6 +243,7 @@ export function SignInDialog({
     setCaptchaToken(null);
     setCaptchaFailed(false);
     setEmailLoading(false);
+    setLinkMode(false);
     setMagicLinkCallback(window.location.origin);
     setMagicLinkForgot(false);
     resetCooldown();
@@ -526,6 +530,7 @@ export function SignInDialog({
 
   const useDifferentEmail = () => {
     resetErrors();
+    setLinkMode(false);
     setPassword('');
     resetCooldown();
     setScreen('sign-in');
@@ -533,6 +538,7 @@ export function SignInDialog({
 
   const showSignIn = () => {
     resetErrors();
+    setLinkMode(false);
     setPassword('');
     resetCooldown();
     setScreen('sign-in');
@@ -565,7 +571,11 @@ export function SignInDialog({
         </DialogHeader>
 
         {isSignIn && (
-          <form onSubmit={submitSignIn} className="space-y-4" noValidate>
+          <form
+            onSubmit={linkMode ? (event) => void submitMagicLink(event) : submitSignIn}
+            className="space-y-4"
+            noValidate
+          >
             {throttled && (
               <p
                 role="alert"
@@ -609,69 +619,101 @@ export function SignInDialog({
               )}
             </div>
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <Label htmlFor="sign-in-password">Password</Label>
-                <button
-                  type="button"
-                  className="min-h-6 text-sm font-medium underline underline-offset-4 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+            {linkMode ? (
+              <>
+                <Button
+                  type="submit"
+                  className="w-full rounded-full"
                   disabled={busy !== null || !captchaReady}
-                  onClick={() => void submitMagicLink(undefined, { forgotPassword: true })}
                 >
-                  Forgot password?
-                </button>
-              </div>
-              <Input
-                ref={passwordRef}
-                id="sign-in-password"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                aria-invalid={passwordError || formError ? true : undefined}
-                aria-describedby={
-                  passwordError
-                    ? 'sign-in-password-error'
-                    : formError
-                      ? 'sign-in-form-error'
-                      : undefined
-                }
-                onChange={(event) => {
-                  setPassword(event.target.value);
-                  setPasswordError(null);
-                  setFormError(null);
-                  clearThrottle();
-                }}
-              />
-              {passwordError && (
-                <p id="sign-in-password-error" className="text-sm text-destructive">
-                  {passwordError}
+                  Email me a sign-in link
+                </Button>
+
+                <p className="text-center text-sm">
+                  <button
+                    type="button"
+                    className="min-h-6 font-medium underline underline-offset-4 hover:text-foreground"
+                    onClick={() => {
+                      resetErrors();
+                      setLinkMode(false);
+                    }}
+                  >
+                    Use a password instead
+                  </button>
                 </p>
-              )}
-            </div>
+              </>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="sign-in-password">Password</Label>
+                    <button
+                      type="button"
+                      className="min-h-6 text-sm font-medium underline underline-offset-4 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={busy !== null || !captchaReady}
+                      onClick={() => void submitMagicLink(undefined, { forgotPassword: true })}
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                  <Input
+                    ref={passwordRef}
+                    id="sign-in-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={password}
+                    aria-invalid={passwordError || formError ? true : undefined}
+                    aria-describedby={
+                      passwordError
+                        ? 'sign-in-password-error'
+                        : formError
+                          ? 'sign-in-form-error'
+                          : undefined
+                    }
+                    onChange={(event) => {
+                      setPassword(event.target.value);
+                      setPasswordError(null);
+                      setFormError(null);
+                      clearThrottle();
+                    }}
+                  />
+                  {passwordError && (
+                    <p id="sign-in-password-error" className="text-sm text-destructive">
+                      {passwordError}
+                    </p>
+                  )}
+                </div>
 
-            <Button
-              type="submit"
-              className="w-full rounded-full"
-              disabled={busy !== null || throttled || !captchaReady}
-            >
-              Sign in
-            </Button>
+                <Button
+                  type="submit"
+                  className="w-full rounded-full"
+                  disabled={busy !== null || throttled || !captchaReady}
+                >
+                  Sign in
+                </Button>
 
-            <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              <span className="h-px flex-1 bg-border" aria-hidden="true" />
-              <span>or</span>
-              <span className="h-px flex-1 bg-border" aria-hidden="true" />
-            </div>
+                <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                  <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                  <span>or</span>
+                  <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                </div>
 
-            <Button
-              type="button"
-              variant={throttled ? 'default' : 'outline'}
-              className="w-full rounded-full"
-              disabled={busy !== null || !captchaReady}
-              onClick={() => void submitMagicLink()}
-            >
-              Email me a sign-in link
-            </Button>
+                <Button
+                  type="button"
+                  variant={throttled ? 'default' : 'outline'}
+                  className="w-full rounded-full"
+                  disabled={busy !== null || !captchaReady}
+                  onClick={() => {
+                    resetErrors();
+                    clearThrottle();
+                    setLinkMode(true);
+                    emailRef.current?.focus();
+                  }}
+                >
+                  Email me a sign-in link
+                </Button>
+              </>
+            )}
 
             <p className="text-center text-sm text-muted-foreground">
               New to Sparktype?{' '}

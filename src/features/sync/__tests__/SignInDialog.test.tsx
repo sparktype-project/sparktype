@@ -92,6 +92,25 @@ describe('SignInDialog', () => {
     expect(screen.getByText('Protected by Cloudflare Turnstile')).toBeInTheDocument();
   });
 
+  test('Email me a sign-in link switches to an email-only form, and a password can be chosen again', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await primeCaptcha(user);
+
+    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
+
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Forgot password?' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Email')).toBeInTheDocument();
+    expect(auth.sendMagicLink).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Use a password instead' }));
+
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+  });
+
   test('moves focus to the heading when a screen opens', async () => {
     renderDialog();
     await waitFor(() =>
@@ -308,6 +327,8 @@ describe('SignInDialog', () => {
 
     await user.type(screen.getByLabelText('Email'), '  alex@example.com  ');
     await primeCaptcha(user);
+    // The first click switches to the email-only form; the second sends the link.
+    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
     await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
 
     expect(
@@ -383,6 +404,8 @@ describe('SignInDialog', () => {
 
     await user.type(screen.getByLabelText('Email'), 'not-an-email');
     await primeCaptcha(user);
+    // The first click switches to the email-only form; the second sends the link.
+    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
     await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
 
     expect(auth.sendMagicLink).not.toHaveBeenCalled();
@@ -410,6 +433,8 @@ describe('SignInDialog', () => {
 
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await primeCaptcha(user);
+    // The first click switches to the email-only form; the second sends the link.
+    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
     await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
     await screen.findByRole('heading', { name: 'Check your email' });
 
@@ -515,6 +540,8 @@ describe('SignInDialog', () => {
 
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await primeCaptcha(user);
+    // The first click switches to the email-only form; the second sends the link.
+    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
     await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
 
     expect(await screen.findByText(CAPTCHA_FAILED_MESSAGE)).toBeInTheDocument();
@@ -528,6 +555,8 @@ describe('SignInDialog', () => {
 
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await primeCaptcha(user);
+    // The first click switches to the email-only form; the second sends the link.
+    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
     await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
     await screen.findByText('We sent a sign-in link to alex@example.com. It works for 5 minutes.');
 

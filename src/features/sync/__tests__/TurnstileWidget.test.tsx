@@ -41,6 +41,7 @@ function fakeTurnstile(token?: string) {
 }
 
 type WidgetOptions = {
+  appearance?: string;
   'expired-callback'?: () => void;
   'error-callback'?: () => void;
   'timeout-callback'?: () => void;
@@ -93,6 +94,24 @@ describe('TurnstileWidget', () => {
 
     act(() => options.callback('token-1'));
     expect(onToken).toHaveBeenCalledWith('token-1');
+  });
+
+  test('stays out of sight unless Cloudflare needs an interaction, and can be shown', async () => {
+    const api = fakeTurnstile();
+    window.turnstile = api as unknown as TurnstileApi;
+
+    const { unmount } = render(<TurnstileWidget onToken={vi.fn()} />);
+    await waitFor(() => expect(api.render).toHaveBeenCalledTimes(1));
+    expect((api.render.mock.calls[0] as [HTMLElement, WidgetOptions])[1].appearance).toBe(
+      'interaction-only',
+    );
+    unmount();
+
+    render(<TurnstileWidget onToken={vi.fn()} appearance="always" />);
+    await waitFor(() => expect(api.render).toHaveBeenCalledTimes(2));
+    expect((api.render.mock.calls[1] as [HTMLElement, WidgetOptions])[1].appearance).toBe(
+      'always',
+    );
   });
 
   test('says so when the script cannot load and clears the token', async () => {

@@ -24,6 +24,11 @@ export interface TurnstileWidgetProps {
   onFailure?: () => void;
   /** Called once the challenge is rendered and a token can be expected. */
   onReady?: () => void;
+  /**
+   * `interaction-only` (the default) keeps the widget out of sight unless Cloudflare needs the
+   * person to do something; `always` shows it.
+   */
+  appearance?: 'always' | 'interaction-only';
   className?: string;
 }
 
@@ -32,6 +37,7 @@ export function TurnstileWidget({
   resetKey = 0,
   onFailure,
   onReady,
+  appearance = 'interaction-only',
   className,
 }: TurnstileWidgetProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -83,7 +89,7 @@ export function TurnstileWidget({
           const widgetId = turnstile.render(containerRef.current, {
             sitekey: siteKey,
             theme: 'auto',
-            appearance: 'always',
+            appearance,
             callback: (token) => onTokenRef.current(token),
             'expired-callback': failChallenge,
             'error-callback': failChallenge,
@@ -118,6 +124,7 @@ export function TurnstileWidget({
         }
       }
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
