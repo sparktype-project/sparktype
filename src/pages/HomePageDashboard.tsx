@@ -54,6 +54,7 @@ import {
 import ImportModal, { type ImportModalMode } from '@/core/components/ImportModal';
 import UnifiedHeader from '@/core/components/UnifiedHeader';
 import { SignInDialog } from '@/features/sync/SignInDialog';
+import { useSignOut } from '@/features/sync/useSignOut';
 import { CreateSiteDialog, type CreateSiteDialogInitial } from '@/features/sites/CreateSiteDialog';
 import { OpenCloudSiteDialog } from '@/features/sites/OpenCloudSiteDialog';
 import { MoveToCloudDialog, type MoveToCloudDialogInitial } from '@/features/sites/MoveToCloudDialog';
@@ -101,12 +102,12 @@ export default function HomePageDashboard() {
   const remoteSites = useAccountStore((state) => state.remoteSites);
   const refreshAccount = useAccountStore((state) => state.refresh);
   const refreshRemoteSites = useAccountStore((state) => state.refreshRemoteSites);
-  const signOut = useAccountStore((state) => state.signOut);
 
   const { rows, counts, remoteStatus, billing } = useSiteRows();
   const fixBilling = useFixBilling();
   const exportBackup = useBackupExport();
   const { requestTakeOffline, takeOfflineDialog } = useTakeSiteOffline();
+  const { signOut, signOutDialog } = useSignOut();
 
   const [filter, setFilter] = useState<SiteFilter>('all');
   const [query, setQuery] = useState('');
@@ -330,15 +331,7 @@ export default function HomePageDashboard() {
     };
   }, []);
 
-  const handleSignOut = async () => {
-    try {
-      await signOut();
-      toast.success('Signed out. Your sites on this device are unchanged.');
-    } catch {
-      // The account store keeps the signed-in state when the service did not confirm.
-      toast.error("We couldn't sign you out. Check your connection and try again.");
-    }
-  };
+  const handleSignOut = signOut;
 
   const handleOpen = (row: SiteRow) => {
     if (!row.localSiteId) return;
@@ -741,6 +734,8 @@ export default function HomePageDashboard() {
         }}
         onFixBilling={() => void fixBilling()}
       />
+
+      {signOutDialog}
 
       <SignInDialog
         open={isSignInOpen}
