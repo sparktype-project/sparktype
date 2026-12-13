@@ -41,6 +41,7 @@ import { mapPageFindings, type PageFindingFields } from './findings';
 import { buildPagePublishToast, type PublishToastModel } from './publishToast';
 import { FIX_BEFORE_PUBLISH, PAGE_PUBLISH_FAILED, SCHEDULE_TIME_REQUIRED, TITLE_REQUIRED } from './messages';
 import { useRemoteSite } from './useRemoteSite';
+import { requestThumbnail } from '@/core/services/thumbnails/thumbnailQueue';
 
 const FLOW_NAME = 'Publish page';
 
@@ -256,6 +257,7 @@ function PageFlowBody({ siteId, site, file, collection, onClose }: PageFlowBodyP
         if (!remoteSiteId) throw new Error('No remote site id');
         await getServiceClient().setSiteOnline(remoteSiteId, true);
         tookOnline = true;
+        requestThumbnail(siteId, { force: true });
         void useAccountStore.getState().refreshRemoteSites();
       } catch (failure) {
         if (failure instanceof ServiceError && failure.code === 'email_not_verified') {

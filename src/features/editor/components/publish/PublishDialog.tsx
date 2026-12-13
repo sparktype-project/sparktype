@@ -14,6 +14,7 @@ import {
 import { runPrePublishChecks } from '@/core/services/publishing/checks/runPrePublishChecks';
 import type { PrePublishFinding } from '@/core/services/publishing/checks/prePublishChecks';
 import { publishSite, type PublishingResult } from '@/core/services/publishing/publishing.service';
+import { requestThumbnail } from '@/core/services/thumbnails/thumbnailQueue';
 import type { LocalSiteData } from '@/core/types';
 import { PublishReport } from './PublishReport';
 import PublishSetup from './PublishSetup';
@@ -88,7 +89,10 @@ export default function PublishDialog({ siteId, open, onOpenChange }: PublishDia
       },
       onProgress: (event) => setSteps((current) => applyProgressEvent(current, event)),
     });
-    if (result.success) startDownload(result);
+    if (result.success) {
+      startDownload(result);
+      requestThumbnail(site.siteId, { force: true });
+    }
     setPhase({ name: 'done', result });
   };
 

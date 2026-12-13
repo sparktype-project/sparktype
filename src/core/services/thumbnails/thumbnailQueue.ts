@@ -5,7 +5,6 @@
  * site has not changed since the stored one, unless the request is forced (publishing forces).
  * Nothing here throws: a failed capture leaves the old thumbnail, or none, in place.
  */
-import { useAppStore } from '@/core/state/useAppStore';
 import { captureHomePage, computeContentHash } from './captureHomePage';
 import { getThumbnail, putThumbnail } from './siteThumbnail.store';
 
@@ -31,6 +30,8 @@ function schedulePump(): void {
 }
 
 async function runJob({ siteId, force }: Job): Promise<void> {
+  // Loaded on demand: the app store's site slice imports this module, so a static import would be circular.
+  const { useAppStore } = await import('@/core/state/useAppStore');
   const site = useAppStore.getState().getSiteById(siteId);
   if (!site) return;
 

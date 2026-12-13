@@ -5,7 +5,8 @@ import { createSiteFixture } from '@/test/support/siteFixtures';
 import type { PrePublishFinding } from '@/core/services/publishing/checks/prePublishChecks';
 import type { PublishProgressCallback } from '@/core/services/publishing/types';
 
-const { runChecksMock, publishSiteMock, storeState } = vi.hoisted(() => ({
+const { runChecksMock, publishSiteMock, storeState, requestThumbnailMock } = vi.hoisted(() => ({
+  requestThumbnailMock: vi.fn(),
   runChecksMock: vi.fn(),
   publishSiteMock: vi.fn(),
   storeState: {} as Record<string, unknown>,
@@ -14,6 +15,7 @@ const { runChecksMock, publishSiteMock, storeState } = vi.hoisted(() => ({
 vi.mock('@/core/services/publishing/checks/runPrePublishChecks', () => ({
   runPrePublishChecks: runChecksMock,
 }));
+vi.mock('@/core/services/thumbnails/thumbnailQueue', () => ({ requestThumbnail: requestThumbnailMock, cancelThumbnail: vi.fn() }));
 vi.mock('@/core/services/publishing/publishing.service', () => ({
   publishSite: publishSiteMock,
 }));
@@ -139,6 +141,32 @@ describe('PublishDialog', () => {
     expect(screen.getByRole('link', { name: 'https://example.netlify.app' })).toHaveAttribute('href', 'https://example.netlify.app');
     expect(publishSiteMock).toHaveBeenCalledTimes(1);
     expect(publishSiteMock).toHaveBeenCalledWith(netlifySite, expect.objectContaining({ findings: { blocking: 0, warning: 1 } }));
+  });
+
+  test('a successful publish asks for a fresh thumbnail', async () => {
+    runChecksMock.mockResolvedValue([]);
+    const netlifySite = createSiteFixture('basicSite', { siteId: 's1' });
+    netlifySite.manifest.publishingConfig = { provider: 'netlify' };
+    storeState.getSiteById = () => netlifySite;
+    requestThumbnailMock.mockClear();
+    publishSiteMock.mockResolvedValue({ success: true, message: 'Deployed.', url: 'https://example.netlify.app' });
+    renderDialog();
+    await userEvent.click(await screen.findByRole('button', { name: 'Publish' }));
+    await screen.findByText('Deployed.');
+    expect(requestThumbnailMock).toHaveBeenCalledWith('s1', { force: true });
+  });
+
+  test('a failed publish does not ask for a thumbnail', async () => {
+    runChecksMock.mockResolvedValue([]);
+    const netlifySite = createSiteFixture('basicSite', { siteId: 's1' });
+    netlifySite.manifest.publishingConfig = { provider: 'netlify' };
+    storeState.getSiteById = () => netlifySite;
+    requestThumbnailMock.mockClear();
+    publishSiteMock.mockResolvedValue({ success: false, message: 'Nope.' });
+    renderDialog();
+    await userEvent.click(await screen.findByRole('button', { name: 'Publish' }));
+    await screen.findByText('Nope.');
+    expect(requestThumbnailMock).not.toHaveBeenCalled();
   });
 
   test('a clean report offers a plain Publish', async () => {

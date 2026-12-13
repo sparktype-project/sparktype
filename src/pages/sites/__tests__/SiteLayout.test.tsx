@@ -17,6 +17,9 @@ vi.mock('@/features/sites/useForeignCloudSite', () => ({
 }));
 vi.mock('@/features/shell/AppHeaderContent', () => ({ default: () => <div>app header</div> }));
 
+vi.mock('@/core/services/thumbnails/thumbnailQueue', () => ({ requestThumbnail: (...a: unknown[]) => requestThumbnailSpy(...a) }));
+const requestThumbnailSpy = vi.fn();
+
 import SiteLayout from '../SiteLayout';
 
 function renderLayout(path: string) {
@@ -40,6 +43,14 @@ function renderLayout(path: string) {
 describe('SiteLayout', () => {
   beforeEach(() => {
     ownership.value = 'own';
+  });
+
+  test('asks for a fresh thumbnail when the person leaves the site', () => {
+    requestThumbnailSpy.mockClear();
+    const { unmount } = renderLayout('/sites/s1/pages');
+    expect(requestThumbnailSpy).not.toHaveBeenCalled();
+    unmount();
+    expect(requestThumbnailSpy).toHaveBeenCalledWith('s1');
   });
 
   test("redirects to the sites list for another account's cloud site", () => {

@@ -71,6 +71,9 @@ vi.mock('sonner', () => ({
   toast: { success: h.toastSuccess, error: vi.fn() },
 }));
 
+vi.mock('@/core/services/thumbnails/thumbnailQueue', () => ({ requestThumbnail: (...a: unknown[]) => requestThumbnailSpy(...a), cancelThumbnail: vi.fn() }));
+const requestThumbnailSpy = vi.fn();
+
 import PublishSiteFlow from '../PublishSiteFlow';
 
 const CLOUD_OFFLINE: SiteOnlineState = {
@@ -427,6 +430,33 @@ describe('PublishSiteFlow review', () => {
     await screen.findByText('Check your site');
     await user.click(await screen.findByRole('button', { name: 'Cancel' }));
     expect(await screen.findByText('Pages list')).toBeInTheDocument();
+  });
+});
+
+describe('PublishSiteFlow thumbnail', () => {
+  beforeEach(() => requestThumbnailSpy.mockClear());
+
+  test('going online asks for a fresh thumbnail', async () => {
+    h.remoteSiteId = h.client.addSite('Test').id;
+    const user = userEvent.setup();
+    renderFlow();
+    await openReview(user);
+    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    await screen.findByText('Pages list');
+    expect(requestThumbnailSpy).toHaveBeenCalledWith('s1', { force: true });
+  });
+
+  test('a failed attempt to go online does not', async () => {
+    h.remoteSiteId = h.client.addSite('Test').id;
+    h.client.failures.setSiteOnline = () => {
+      throw new ServiceError('not_ready');
+    };
+    const user = userEvent.setup();
+    renderFlow();
+    await openReview(user);
+    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    await screen.findByText(SITE_NOT_READY);
+    expect(requestThumbnailSpy).not.toHaveBeenCalled();
   });
 });
 

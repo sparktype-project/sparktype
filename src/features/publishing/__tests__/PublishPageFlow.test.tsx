@@ -64,6 +64,9 @@ vi.mock('sonner', () => ({
   toast: { success: h.toastSuccess, error: vi.fn() },
 }));
 
+vi.mock('@/core/services/thumbnails/thumbnailQueue', () => ({ requestThumbnail: (...a: unknown[]) => requestThumbnailSpy(...a), cancelThumbnail: vi.fn() }));
+const requestThumbnailSpy = vi.fn();
+
 import PublishPageFlow from '../PublishPageFlow';
 
 const LOCAL: SiteOnlineState = {
@@ -357,6 +360,33 @@ describe('PublishPageFlow schedule chooser', () => {
     await openReview(user);
 
     expect(screen.getByText(/not a valid date and time/)).toBeInTheDocument();
+  });
+});
+
+describe('PublishPageFlow thumbnail', () => {
+  beforeEach(() => requestThumbnailSpy.mockClear());
+
+  test('taking an offline site online asks for a fresh thumbnail', async () => {
+    const remote = h.client.addSite('Test');
+    h.online = CLOUD_OFFLINE;
+    h.remoteSiteId = remote.id;
+    const user = userEvent.setup();
+    renderFlow();
+    await openReview(user);
+    await user.click(screen.getByRole('button', { name: 'Publish page' }));
+    await screen.findByText('Pages list');
+    expect(requestThumbnailSpy).toHaveBeenCalledWith('s1', { force: true });
+  });
+
+  test('an already Online site is left alone', async () => {
+    h.online = CLOUD_ONLINE;
+    h.remoteSiteId = h.client.addSite('Test').id;
+    const user = userEvent.setup();
+    renderFlow();
+    await openReview(user);
+    await user.click(screen.getByRole('button', { name: 'Publish page' }));
+    await screen.findByText('Pages list');
+    expect(requestThumbnailSpy).not.toHaveBeenCalled();
   });
 });
 

@@ -37,6 +37,7 @@ import { buildSiteOnlineToast } from './publishToast';
 import { mapSiteOnlineError, type SiteOnlineError } from './siteOnlineError';
 import { CHOOSE_HOMEPAGE, SITE_ONLINE_VERIFY_REQUIRED } from './messages';
 import { useRemoteSite } from './useRemoteSite';
+import { requestThumbnail } from '@/core/services/thumbnails/thumbnailQueue';
 
 const FLOW_NAME = 'Take site online';
 
@@ -186,6 +187,7 @@ function SiteFlowBody({ siteId, site, siteUrl, remoteSiteId, onClose }: SiteFlow
 
       if (!remoteSiteId) throw new ServiceError('offline');
       await getServiceClient().setSiteOnline(remoteSiteId, true);
+      requestThumbnail(siteId, { force: true });
       void useAccountStore.getState().refreshRemoteSites();
 
       const model = buildSiteOnlineToast(siteUrl);

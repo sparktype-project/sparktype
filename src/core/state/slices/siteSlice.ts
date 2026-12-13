@@ -11,6 +11,8 @@ import { requiresAuthentication } from '@/core/services/authPolicy.service';
 import { notifySiteOpened } from '@/core/services/sync/engineRegistry';
 import type { AuthSlice } from './authSlice';
 import { toast } from 'sonner';
+import { cancelThumbnail } from '@/core/services/thumbnails/thumbnailQueue';
+import { deleteThumbnail } from '@/core/services/thumbnails/siteThumbnail.store';
 
 export interface SiteSlice {
   sites: LocalSiteData[];
@@ -207,7 +209,9 @@ export const createSiteSlice: StateCreator<SiteSlice, [], [], SiteSlice> = (set,
   },
 
   deleteSiteAndState: async (siteId) => {
+    cancelThumbnail(siteId);
     await localSiteFs.deleteSite(siteId);
+    await deleteThumbnail(siteId).catch(() => undefined);
     set(produce((draft: SiteSlice) => {
       draft.sites = draft.sites.filter(s => s.siteId !== siteId);
     }));

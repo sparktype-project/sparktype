@@ -19,6 +19,7 @@ import Loader from '@/core/components/ui/Loader';
 import StorageNoticeBanner from '@/features/backup/StorageNoticeBanner';
 import { useSiteOnlineState } from '@/features/sites/useSiteOnlineState';
 import { useForeignCloudSite } from '@/features/sites/useForeignCloudSite';
+import { requestThumbnail } from '@/core/services/thumbnails/thumbnailQueue';
 
 /**
  * A simple loading component displayed while the core site data is being fetched.
@@ -49,6 +50,12 @@ export default function SiteLayout() {
       setActiveSiteId(null);
     };
   }, [siteId, site, loadSite, setActiveSiteId]);
+
+  // Leaving the site (not moving between its screens) is when its thumbnail is refreshed.
+  useEffect(() => {
+    if (!siteId) return;
+    return () => requestThumbnail(siteId);
+  }, [siteId]);
 
   const isLocalSite = useSiteOnlineState(siteId ?? '').kind === 'local';
   const ownership = useForeignCloudSite(siteId);
