@@ -239,6 +239,25 @@ describe('cloud cache and account changes', () => {
     await expect(readMetadata('siteManifests', 'pending-site')).resolves.toBeNull();
   });
 
+  test('markSignedOut purges synced cloud sites and keeps ones with unsynced changes', async () => {
+    await addSite('quiet-site', { ownerId: 'user-1' });
+    await addSite('pending-site', { pending: true, ownerId: 'user-1' });
+    await addSite('conflict-site', { status: 'conflict', ownerId: 'user-1' });
+    await writeMetadata('siteManifests', 'local-only', { siteId: 'local-only', title: 'Local' });
+
+    useAccountStore.getState().markSignedOut();
+
+    await vi.waitFor(async () => {
+      await expect(servicesSyncState.listSiteIds()).resolves.toEqual(
+        expect.arrayContaining(['pending-site', 'conflict-site']),
+      );
+      await expect(servicesSyncState.listSiteIds()).resolves.not.toContain('quiet-site');
+    });
+    await expect(readMetadata('siteManifests', 'quiet-site')).resolves.toBeNull();
+    await expect(readMetadata('siteManifests', 'pending-site')).resolves.not.toBeNull();
+    await expect(readMetadata('siteManifests', 'local-only')).resolves.not.toBeNull();
+  });
+
   test('a signOut the service does not confirm purges nothing', async () => {
     await addSite('quiet-site', { ownerId: 'user-1' });
     const client = createFakeClient();

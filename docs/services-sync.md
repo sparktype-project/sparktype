@@ -61,8 +61,10 @@ The site header and the Sync settings page show one of:
 - **Offline** — the service could not be reached. Work stays local and retries with backoff
   (30 s, doubling to 10 min), and on the next focus or online event.
 - **Conflict** — both devices changed the same lines; nothing more is pushed until resolved.
-- **Signed out** — the session or token expired. Local work is kept and marked pending; it syncs
-  after signing in again.
+- **Signed out** — the session or token expired. Cloud sites the service already holds are removed
+  from the device straight away. Sites with changes that have not synced (or in conflict) are kept,
+  marked pending, and sync after the same account signs in again; a different account signing in
+  purges them. The queue of remote sites waiting to be deleted is never cleared by a purge.
 - **Disconnected** — the remote site was deleted. The local site is untouched.
 - **Sync failed** — a failure with a fixed message (for example an invalid path); it needs a
   person.

@@ -97,15 +97,13 @@ describe('purgeCloudSites', () => {
     await expect(servicesSyncState.listSiteIds()).resolves.toEqual(['mine']);
   });
 
-  test('clears the queued remote deletes only when purging everything', async () => {
+  test('leaves the queued remote deletes alone', async () => {
     await addSite('cloud-1', {});
     await pendingRemoteDeletes.add('orphan');
 
-    await purgeCloudSites({ keep: () => true });
-    await expect(pendingRemoteDeletes.list()).resolves.toEqual(['orphan']);
-
     await purgeCloudSites();
-    await expect(pendingRemoteDeletes.list()).resolves.toEqual([]);
+
+    await expect(pendingRemoteDeletes.list()).resolves.toEqual(['orphan']);
   });
 
   test('does not leave the open site pointing at a deleted site', async () => {

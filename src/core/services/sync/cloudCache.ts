@@ -8,7 +8,6 @@
 import { useAppStore } from '@/core/state/useAppStore';
 import {
   isForeignOwner,
-  pendingRemoteDeletes,
   servicesSyncState,
   type ServicesSyncState,
 } from './syncState';
@@ -37,7 +36,6 @@ export interface PurgeOptions {
 export async function purgeCloudSites(options: PurgeOptions = {}): Promise<CloudPurgeResult> {
   const result: CloudPurgeResult = { purged: [], failed: [] };
   const siteIds = await servicesSyncState.listSiteIds();
-  let keptAny = false;
 
   for (const siteId of siteIds) {
     try {
@@ -45,7 +43,6 @@ export async function purgeCloudSites(options: PurgeOptions = {}): Promise<Cloud
       if (!record) continue;
 
       if (options.keep?.(record)) {
-        keptAny = true;
         continue;
       }
 
@@ -65,16 +62,6 @@ export async function purgeCloudSites(options: PurgeOptions = {}): Promise<Cloud
       result.purged.push(siteId);
     } catch (error) {
       result.failed.push({ siteId, error });
-    }
-  }
-
-  // Queued remote deletions belong to the account that queued them; with every site purged
-  // there is no account left that could run them.
-  if (!options.keep && !keptAny && result.failed.length === 0) {
-    try {
-      await pendingRemoteDeletes.save([]);
-    } catch {
-      // Stale queue entries are harmless: the service refuses ids that are not the account's.
     }
   }
 

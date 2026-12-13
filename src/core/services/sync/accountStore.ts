@@ -409,6 +409,14 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
   markSignedOut() {
     invalidateRefreshes();
     set(signedOutData());
+
+    // The session ended without a sign-out (it expired, or another tab signed out). Remove the
+    // cloud sites whose copy the service already holds. A site with changes that have not synced
+    // stays, because nothing else holds them; the next account's refresh purges it if the next
+    // account is not its owner, and its owner can sign back in and sync it.
+    void runCloudCacheTask(() =>
+      purgeCloudSites({ keep: (record) => record.pending || record.status === 'conflict' }),
+    ).catch(() => undefined);
   },
 }));
 
