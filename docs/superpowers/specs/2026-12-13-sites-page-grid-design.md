@@ -71,3 +71,12 @@ The sites page should look and behave like the rest of the editor, and make clea
 
 - Account menu: drop Account until the screen exists? (gap A4)
 - Cloud thumbnail upload: needs a service change; not in the first build.
+
+## Spike result (2026-12-13)
+
+Captured the home page of a Sparksite site and a Sparkdocs site with `html2canvas-pro` (1200 x 900 hidden same-origin iframe, `srcdoc`, `sandbox="allow-same-origin"`), against the in-app preview.
+
+- **Matches the preview:** layout, colours, headings, lists, blockquote, footer, the Sparkdocs sidebar and header. Scripts in the captured page are blocked by the sandbox, which is wanted. Capture took 75 to 300 ms.
+- **Differs:** word spacing collapses in the serif body font ("Thisis the first paragraphwith"). It looks like text measured before the web font applied. Turning off kerning and ligatures did not fix it. At the stored 640 x 480 size the effect is barely visible.
+- **A site with no homepage** renders the 404 page; the capture must return nothing in that case, so the placeholder stays.
+- **Verdict:** good enough for a card thumbnail. Proceed. If the text spacing bothers anyone at card size, revisit with a different font-loading wait.
