@@ -9,6 +9,9 @@
   NODE_VERSION = "22"
   # Skip Next.js plugin detection
   NETLIFY_NEXT_PLUGIN_SKIP = "true"
+  # The Turnstile site key is public by design (it is published in the page and committed in
+  # .env.production). Netlify's secrets scan would otherwise fail the build on it.
+  SECRETS_SCAN_OMIT_KEYS = "VITE_TURNSTILE_SITE_KEY"
 
 # Handle client-side routing
 [[redirects]]
