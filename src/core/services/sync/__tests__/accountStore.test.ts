@@ -7,6 +7,7 @@ import {
   initialAccountState,
   onAccountSignedIn,
   setAccountClientGetter,
+  settleCloudCacheWorkForTests,
   startAccountSync,
   useAccountStore,
 } from '../accountStore';
@@ -115,9 +116,10 @@ describe('useAccountStore', () => {
     setDevTokenMock.mockClear();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.useRealTimers();
     setAccountClientGetter(null);
+    await settleCloudCacheWorkForTests();
   });
 
   test('a signed-in refresh loads the email, billing and cloud sites', async () => {

@@ -258,6 +258,22 @@ describe('cloud cache and account changes', () => {
     await expect(readMetadata('siteManifests', 'local-only')).resolves.not.toBeNull();
   });
 
+  test('an app start that finds no session purges synced cloud sites left behind', async () => {
+    await addSite('left-behind', { ownerId: 'user-2' });
+    await addSite('unsent', { ownerId: 'user-2', pending: true });
+    const client = createFakeClient();
+    client.me.mockRejectedValue(new ServiceError('unauthorized', 401));
+    setAccountClientGetter(() => client);
+
+    await useAccountStore.getState().refresh();
+
+    expect(useAccountStore.getState().status).toBe('signed-out');
+    await vi.waitFor(async () => {
+      await expect(servicesSyncState.listSiteIds()).resolves.toEqual(['unsent']);
+    });
+    await expect(readMetadata('siteManifests', 'left-behind')).resolves.toBeNull();
+  });
+
   test('a signOut the service does not confirm purges nothing', async () => {
     await addSite('quiet-site', { ownerId: 'user-1' });
     const client = createFakeClient();

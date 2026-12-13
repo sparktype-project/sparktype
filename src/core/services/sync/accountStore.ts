@@ -169,6 +169,11 @@ function invalidateRefreshes(): void {
  */
 let cloudCacheQueue: Promise<unknown> = Promise.resolve();
 
+/** Resolves once queued cloud-cache work has finished (tests wait for it before resetting storage). */
+export function settleCloudCacheWorkForTests(): Promise<unknown> {
+  return cloudCacheQueue;
+}
+
 function runCloudCacheTask<T>(task: () => Promise<T>): Promise<T> {
   const result = cloudCacheQueue.then(task, task);
   cloudCacheQueue = result.catch(() => undefined);
@@ -232,6 +237,18 @@ async function findUnsyncedSites(): Promise<UnsyncedSite[]> {
   return unsynced;
 }
 
+/**
+ * The session ended without a sign-out (it expired, or another tab signed out), or the app opened
+ * signed out. Remove the cloud sites whose copy the service already holds. A site with changes
+ * that have not synced stays, because nothing else holds them; the next account's refresh purges
+ * it if that account is not its owner, and its owner can sign back in and sync it.
+ */
+function purgeSyncedCloudSitesAfterSessionEnd(): void {
+  void runCloudCacheTask(() =>
+    purgeCloudSites({ keep: (record) => record.pending || record.status === 'conflict' }),
+  ).catch(() => undefined);
+}
+
 type SetAccount = (partial: Partial<AccountData>) => void;
 
 function signedOutData(): Partial<AccountData> {
@@ -268,6 +285,9 @@ async function refreshFromService(
 
     if (isUnauthorized(error)) {
       set(signedOutData());
+      // Also the app-start case: a browser that is already signed out holds whatever the last
+      // account left behind.
+      purgeSyncedCloudSitesAfterSessionEnd();
       return;
     }
 
@@ -410,13 +430,7 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
     invalidateRefreshes();
     set(signedOutData());
 
-    // The session ended without a sign-out (it expired, or another tab signed out). Remove the
-    // cloud sites whose copy the service already holds. A site with changes that have not synced
-    // stays, because nothing else holds them; the next account's refresh purges it if the next
-    // account is not its owner, and its owner can sign back in and sync it.
-    void runCloudCacheTask(() =>
-      purgeCloudSites({ keep: (record) => record.pending || record.status === 'conflict' }),
-    ).catch(() => undefined);
+    purgeSyncedCloudSitesAfterSessionEnd();
   },
 }));
 

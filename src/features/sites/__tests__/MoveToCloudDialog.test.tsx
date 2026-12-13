@@ -592,8 +592,6 @@ describe('MoveToCloudDialog', () => {
 
       await user.type(screen.getByLabelText('Email'), 'alex@example.com');
       await user.click(screen.getByRole('button', { name: 'Turnstile test token' }));
-      // The first click switches to the email-only form; the second sends the link.
-      await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
       await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
 
       expect(await screen.findByText('Check your email')).toBeInTheDocument();
@@ -621,6 +619,7 @@ describe('MoveToCloudDialog', () => {
     try {
       await user.click(screen.getByRole('button', { name: 'Move to Sparktype Cloud' }));
       await screen.findByRole('heading', { name: 'Sign in' });
+      await user.click(screen.getByRole('button', { name: 'Sign in with a password' }));
 
       await user.type(screen.getByLabelText('Email'), 'alex@example.com');
       await user.click(screen.getByRole('button', { name: 'Turnstile test token' }));

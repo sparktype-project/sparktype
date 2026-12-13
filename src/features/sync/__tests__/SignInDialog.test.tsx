@@ -79,36 +79,44 @@ describe('SignInDialog', () => {
     setAuthClient(null);
   });
 
-  test('shows the sign-in screen with every control and the Turnstile notice', () => {
+  test('starts with the email alone and a button for each way to sign in', () => {
     renderDialog();
 
     expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
     expect(screen.getByLabelText('Email')).toBeInTheDocument();
-    expect(screen.getByLabelText('Password')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Forgot password?' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Forgot password?' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in with a password' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Email me a sign-in link' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create an account' })).toBeInTheDocument();
     expect(screen.getByText('Protected by Cloudflare Turnstile')).toBeInTheDocument();
   });
 
-  test('Email me a sign-in link switches to an email-only form, and a password can be chosen again', async () => {
+  test('choosing a password reveals the password field, Sign in and Forgot password?', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.click(screen.getByRole('button', { name: 'Sign in with a password' }));
+
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Forgot password?' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Email me a sign-in link' })).toBeInTheDocument();
+    expect(auth.signIn).not.toHaveBeenCalled();
+  });
+
+  test('Email me a sign-in link never shows a password field', async () => {
+    auth.sendMagicLink.mockResolvedValue(undefined);
     const user = userEvent.setup();
     renderDialog();
     await primeCaptcha(user);
+    await user.type(screen.getByLabelText('Email'), 'alex@example.com');
 
     await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
 
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Forgot password?' })).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Email')).toBeInTheDocument();
-    expect(auth.sendMagicLink).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole('button', { name: 'Use a password instead' }));
-
-    expect(screen.getByLabelText('Password')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(auth.sendMagicLink).toHaveBeenCalledTimes(1);
   });
 
   test('moves focus to the heading when a screen opens', async () => {
@@ -124,6 +132,7 @@ describe('SignInDialog', () => {
     auth.signIn.mockResolvedValue(undefined);
     const user = userEvent.setup();
     renderDialog({ onOpenChange, onSignedIn });
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with a password' }));
 
     await user.click(screen.getByRole('button', { name: 'Turnstile test token' }));
     await signInAs('alex@example.com', 'longenough');
@@ -144,6 +153,7 @@ describe('SignInDialog', () => {
     auth.signIn.mockResolvedValue(undefined);
     accountState.status = 'unreachable';
     renderDialog({ onOpenChange, onSignedIn });
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with a password' }));
 
     await signInAs('alex@example.com', 'longenough');
 
@@ -160,6 +170,7 @@ describe('SignInDialog', () => {
   test('a wrong password shows the notice above the fields and marks the password', async () => {
     auth.signIn.mockRejectedValue(new AuthError('invalid_credentials'));
     renderDialog();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with a password' }));
 
     await signInAs('alex@example.com', 'wrong');
 
@@ -174,6 +185,7 @@ describe('SignInDialog', () => {
   test('too many attempts makes the sign-in button inactive and the link primary', async () => {
     auth.signIn.mockRejectedValue(new AuthError('too_many_attempts'));
     renderDialog();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with a password' }));
 
     await signInAs('alex@example.com', 'longenough');
 
@@ -281,6 +293,7 @@ describe('SignInDialog', () => {
     auth.resendVerification.mockResolvedValue(undefined);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
     renderDialog();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with a password' }));
 
     await signInAs('alex@example.com', 'longenough', user);
 
@@ -327,8 +340,6 @@ describe('SignInDialog', () => {
 
     await user.type(screen.getByLabelText('Email'), '  alex@example.com  ');
     await primeCaptcha(user);
-    // The first click switches to the email-only form; the second sends the link.
-    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
     await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
 
     expect(
@@ -361,6 +372,7 @@ describe('SignInDialog', () => {
     auth.sendMagicLink.mockResolvedValue(undefined);
     const user = userEvent.setup();
     renderDialog();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with a password' }));
 
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await primeCaptcha(user);
@@ -380,6 +392,7 @@ describe('SignInDialog', () => {
     auth.sendMagicLink.mockResolvedValue(undefined);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
     renderDialog();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with a password' }));
 
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await primeCaptcha(user);
@@ -404,8 +417,6 @@ describe('SignInDialog', () => {
 
     await user.type(screen.getByLabelText('Email'), 'not-an-email');
     await primeCaptcha(user);
-    // The first click switches to the email-only form; the second sends the link.
-    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
     await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
 
     expect(auth.sendMagicLink).not.toHaveBeenCalled();
@@ -433,8 +444,6 @@ describe('SignInDialog', () => {
 
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await primeCaptcha(user);
-    // The first click switches to the email-only form; the second sends the link.
-    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
     await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
     await screen.findByRole('heading', { name: 'Check your email' });
 
@@ -500,6 +509,7 @@ describe('SignInDialog', () => {
   test('keeps Sign in and Email me a sign-in link inactive until Turnstile hands over a token', async () => {
     const user = userEvent.setup();
     renderDialog();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with a password' }));
 
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Email me a sign-in link' })).toBeDisabled();
@@ -513,6 +523,7 @@ describe('SignInDialog', () => {
   test('shows the captcha message on sign-in', async () => {
     auth.signIn.mockRejectedValue(new AuthError('captcha'));
     renderDialog();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with a password' }));
 
     await signInAs('alex@example.com', 'longenough');
 
@@ -540,8 +551,6 @@ describe('SignInDialog', () => {
 
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await primeCaptcha(user);
-    // The first click switches to the email-only form; the second sends the link.
-    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
     await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
 
     expect(await screen.findByText(CAPTCHA_FAILED_MESSAGE)).toBeInTheDocument();
@@ -555,8 +564,6 @@ describe('SignInDialog', () => {
 
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await primeCaptcha(user);
-    // The first click switches to the email-only form; the second sends the link.
-    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
     await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
     await screen.findByText('We sent a sign-in link to alex@example.com. It works for 5 minutes.');
 
@@ -614,6 +621,7 @@ describe('SignInDialog', () => {
     auth.signIn.mockRejectedValue(new AuthError('too_many_attempts'));
     const user = userEvent.setup();
     renderDialog();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with a password' }));
 
     await signInAs('alex@example.com', 'longenough');
     expect(await screen.findByText(THROTTLED_NOTICE)).toBeInTheDocument();
@@ -632,6 +640,7 @@ describe('SignInDialog', () => {
     );
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
     renderDialog();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with a password' }));
 
     await signInAs('alex@example.com', 'longenough', user);
     expect(await screen.findByText(THROTTLED_NOTICE)).toBeInTheDocument();
@@ -654,6 +663,7 @@ describe('SignInDialog', () => {
       new AuthError('too_many_attempts', 429, { retryAfter: 0 }),
     );
     renderDialog();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with a password' }));
 
     await signInAs('alex@example.com', 'longenough');
 

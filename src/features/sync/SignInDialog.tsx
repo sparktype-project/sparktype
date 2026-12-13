@@ -178,8 +178,8 @@ export function SignInDialog({
   const [captchaFailed, setCaptchaFailed] = useState(false);
   const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const [emailLoading, setEmailLoading] = useState(false);
-  /** The sign-in screen asks for the email only, and the button sends a sign-in link. */
-  const [linkMode, setLinkMode] = useState(false);
+  /** The sign-in screen starts with the email alone; choosing a password reveals that field. */
+  const [passwordStep, setPasswordStep] = useState(false);
   /** The callback and purpose of the last magic link, so Resend keeps the same destination. */
   const [magicLinkCallback, setMagicLinkCallback] = useState(() => window.location.origin);
   const [magicLinkForgot, setMagicLinkForgot] = useState(false);
@@ -225,7 +225,7 @@ export function SignInDialog({
     setCaptchaToken(null);
     setCaptchaFailed(false);
     setEmailLoading(false);
-    setLinkMode(false);
+    setPasswordStep(false);
     setMagicLinkCallback(window.location.origin);
     setMagicLinkForgot(false);
     resetCooldown();
@@ -243,7 +243,7 @@ export function SignInDialog({
     setCaptchaToken(null);
     setCaptchaFailed(false);
     setEmailLoading(false);
-    setLinkMode(false);
+    setPasswordStep(false);
     setMagicLinkCallback(window.location.origin);
     setMagicLinkForgot(false);
     resetCooldown();
@@ -494,6 +494,16 @@ export function SignInDialog({
     await sendMagicLink(address, callbackURL, options);
   };
 
+  /** Step one of the sign-in screen: the person chose a password, so ask for it. */
+  const choosePassword = (event?: FormEvent<HTMLFormElement>) => {
+    event?.preventDefault();
+    if (busy) return;
+    resetErrors();
+    clearThrottle();
+    setPasswordStep(true);
+    window.setTimeout(() => passwordRef.current?.focus(), 0);
+  };
+
   const resendMagicLink = async () => {
     if (busy || remaining > 0 || (!captchaToken && !captchaFailed)) return;
     setFormError(null);
@@ -530,7 +540,7 @@ export function SignInDialog({
 
   const useDifferentEmail = () => {
     resetErrors();
-    setLinkMode(false);
+    setPasswordStep(false);
     setPassword('');
     resetCooldown();
     setScreen('sign-in');
@@ -538,7 +548,7 @@ export function SignInDialog({
 
   const showSignIn = () => {
     resetErrors();
-    setLinkMode(false);
+    setPasswordStep(false);
     setPassword('');
     resetCooldown();
     setScreen('sign-in');
@@ -572,7 +582,7 @@ export function SignInDialog({
 
         {isSignIn && (
           <form
-            onSubmit={linkMode ? (event) => void submitMagicLink(event) : submitSignIn}
+            onSubmit={passwordStep ? submitSignIn : choosePassword}
             className="space-y-4"
             noValidate
           >
@@ -619,30 +629,7 @@ export function SignInDialog({
               )}
             </div>
 
-            {linkMode ? (
-              <>
-                <Button
-                  type="submit"
-                  className="w-full rounded-full"
-                  disabled={busy !== null || !captchaReady}
-                >
-                  Email me a sign-in link
-                </Button>
-
-                <p className="text-center text-sm">
-                  <button
-                    type="button"
-                    className="min-h-6 font-medium underline underline-offset-4 hover:text-foreground"
-                    onClick={() => {
-                      resetErrors();
-                      setLinkMode(false);
-                    }}
-                  >
-                    Use a password instead
-                  </button>
-                </p>
-              </>
-            ) : (
+            {passwordStep ? (
               <>
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -703,12 +690,29 @@ export function SignInDialog({
                   variant={throttled ? 'default' : 'outline'}
                   className="w-full rounded-full"
                   disabled={busy !== null || !captchaReady}
-                  onClick={() => {
-                    resetErrors();
-                    clearThrottle();
-                    setLinkMode(true);
-                    emailRef.current?.focus();
-                  }}
+                  onClick={() => void submitMagicLink()}
+                >
+                  Email me a sign-in link
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button type="submit" className="w-full rounded-full" disabled={busy !== null}>
+                  Sign in with a password
+                </Button>
+
+                <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                  <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                  <span>or</span>
+                  <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                </div>
+
+                <Button
+                  type="button"
+                  variant={throttled ? 'default' : 'outline'}
+                  className="w-full rounded-full"
+                  disabled={busy !== null || !captchaReady}
+                  onClick={() => void submitMagicLink()}
                 >
                   Email me a sign-in link
                 </Button>
