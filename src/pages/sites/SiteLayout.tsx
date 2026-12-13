@@ -1,7 +1,7 @@
 // src/pages/sites/SiteLayout.tsx
 
 import { useEffect, useCallback, useState, type ReactNode } from 'react';
-import { Outlet, useParams, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, useParams, useLocation } from 'react-router-dom';
 
 // State Management
 import { useAppStore } from '@/core/state/useAppStore';
@@ -18,6 +18,7 @@ import { SiteSidebar } from '@/features/shell/SiteSidebar';
 import Loader from '@/core/components/ui/Loader';
 import StorageNoticeBanner from '@/features/backup/StorageNoticeBanner';
 import { useSiteOnlineState } from '@/features/sites/useSiteOnlineState';
+import { useForeignCloudSite } from '@/features/sites/useForeignCloudSite';
 
 /**
  * A simple loading component displayed while the core site data is being fetched.
@@ -50,6 +51,11 @@ export default function SiteLayout() {
   }, [siteId, site, loadSite, setActiveSiteId]);
 
   const isLocalSite = useSiteOnlineState(siteId ?? '').kind === 'local';
+  const ownership = useForeignCloudSite(siteId);
+
+  // Another account's cloud copy is not this person's to open.
+  if (ownership === 'foreign') return <Navigate to="/" replace />;
+  if (ownership === 'checking') return <SiteLayoutLoader />;
 
   if (!site || !site.contentFiles) {
     return <SiteLayoutLoader />;

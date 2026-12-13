@@ -1,13 +1,19 @@
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
-const { storeState } = vi.hoisted(() => ({ storeState: {} as Record<string, unknown> }));
+const { storeState, ownership } = vi.hoisted(() => ({
+  storeState: {} as Record<string, unknown>,
+  ownership: { value: 'own' as 'checking' | 'foreign' | 'own' },
+}));
 
 vi.mock('@/core/state/useAppStore', () => ({
   useAppStore: (selector: (state: Record<string, unknown>) => unknown) => selector(storeState),
 }));
 vi.mock('@/features/sites/useSiteOnlineState', () => ({
   useSiteOnlineState: () => ({ kind: 'cloud', online: false, suspended: false, siteUrl: null, goingOnline: false }),
+}));
+vi.mock('@/features/sites/useForeignCloudSite', () => ({
+  useForeignCloudSite: () => ownership.value,
 }));
 vi.mock('@/features/shell/AppHeaderContent', () => ({ default: () => <div>app header</div> }));
 
@@ -20,6 +26,7 @@ function renderLayout(path: string) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
+        <Route path="/" element={<div>sites list</div>} />
         <Route path="/sites/:siteId" element={<SiteLayout />}>
           <Route path="pages" element={<div>pages page</div>} />
           <Route path="settings/*" element={<div>settings page</div>} />
@@ -31,6 +38,24 @@ function renderLayout(path: string) {
 }
 
 describe('SiteLayout', () => {
+  beforeEach(() => {
+    ownership.value = 'own';
+  });
+
+  test("redirects to the sites list for another account's cloud site", () => {
+    ownership.value = 'foreign';
+    renderLayout('/sites/s1/edit/content/about');
+    expect(screen.getByText('sites list')).toBeInTheDocument();
+    expect(screen.queryByText('editor page')).not.toBeInTheDocument();
+  });
+
+  test('shows nothing of the site while the owner is being checked', () => {
+    ownership.value = 'checking';
+    renderLayout('/sites/s1/pages');
+    expect(screen.queryByText('pages page')).not.toBeInTheDocument();
+    expect(screen.queryByText('sites list')).not.toBeInTheDocument();
+  });
+
   test('shows the app header and the wide sidebar with Pages, Menus, Collections and Settings', () => {
     renderLayout('/sites/s1/pages');
     expect(screen.getByText('app header')).toBeInTheDocument();

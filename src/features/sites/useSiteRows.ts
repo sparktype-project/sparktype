@@ -59,6 +59,7 @@ function mergeSyncStates(
   for (const [siteId, entry] of Object.entries(persisted)) {
     merged[siteId] = {
       remoteSiteId: entry.remoteSiteId,
+      ...(entry.ownerId ? { ownerId: entry.ownerId } : {}),
       // The store is the freshest signal; storage is only the fallback after a reload.
       status: live[siteId]?.status ?? entry.status,
       ...(entry.lastSyncedAt !== null ? { lastSyncedAt: entry.lastSyncedAt } : {}),
@@ -74,6 +75,7 @@ export function useSiteRows(): UseSiteRowsResult {
   const accountStatus = useAccountStore((state) => state.status);
   const billingSummary = useAccountStore((state) => state.billing);
   const remoteSites = useAccountStore((state) => state.remoteSites);
+  const userId = useAccountStore((state) => state.userId);
   const remoteStatus = useAccountStore((state) => state.remoteStatus);
   const liveStatuses = useServicesSyncStore((state) => state.statuses);
 
@@ -122,6 +124,7 @@ export function useSiteRows(): UseSiteRowsResult {
     syncStates: mergeSyncStates(persistedSync, liveStatuses),
     remoteSites,
     account: { status: accountStatus, billingBanner: billing },
+    userId,
     now,
   });
   const cloud = countCloudSites(rows);

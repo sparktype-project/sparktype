@@ -713,6 +713,36 @@ describe('filters and counts', () => {
   });
 });
 
+describe('another account’s cloud sites', () => {
+  const owned = { localSites: [localSite()], syncStates: { l1: syncEntry({ ownerId: 'user-a' }) } };
+
+  test('are left out for a different signed-in user', () => {
+    expect(build({ ...owned, userId: 'user-b' })).toEqual([]);
+  });
+
+  test('never show their local copy, even when the remote site is in the account list', () => {
+    const rows = build({ ...owned, remoteSites: [remoteSite()], userId: 'user-b' });
+    expect(rows.map((row) => row.kind)).toEqual(['cloud-remote-only']);
+  });
+
+  test('stay listed for their owner', () => {
+    expect(build({ ...owned, userId: 'user-a' })).toHaveLength(1);
+  });
+
+  test('stay listed while signed out, so the owner can sign back in', () => {
+    expect(build({ ...owned, account: signedIn({ status: 'signed-out' }), userId: null })).toHaveLength(1);
+  });
+
+  test('records without an owner and local-only sites are never hidden', () => {
+    const rows = build({
+      localSites: [localSite(), localSite({ id: 'l2', name: 'Local only' })],
+      syncStates: { l1: syncEntry() },
+      userId: 'user-b',
+    });
+    expect(rows).toHaveLength(2);
+  });
+});
+
 describe('null and unknown inputs', () => {
   test('everything empty gives no rows', () => {
     expect(build()).toEqual([]);

@@ -98,6 +98,14 @@ async function flushPromises(): Promise<void> {
   for (let index = 0; index < 10; index += 1) await Promise.resolve();
 }
 
+/**
+ * Let a refresh finish its storage work (the cloud-cache reconcile reads IndexedDB, which needs
+ * real timers) while `Date` is faked.
+ */
+function settle(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 40));
+}
+
 describe('useAccountStore', () => {
   beforeEach(async () => {
     await resetIndexedDbForTests();
@@ -355,7 +363,7 @@ describe('useAccountStore', () => {
     expect(client.me).toHaveBeenCalledTimes(1);
   });
 
-  test('signOut clears the account, the dev token and every connected site status', async () => {
+  test('signOut clears the account and the dev token and purges every cloud site', async () => {
     const client = createFakeClient();
     setAccountClientGetter(() => client);
     await useAccountStore.getState().refresh();
@@ -380,18 +388,10 @@ describe('useAccountStore', () => {
     expect(state.remoteSites).toBeNull();
     expect(state.remoteStatus).toBe('idle');
 
-    const statuses = useServicesSyncStore.getState().statuses;
-    expect(statuses['site-a']).toMatchObject({ status: 'signed-out' });
-    expect(statuses['site-b']).toMatchObject({ status: 'signed-out' });
-
-    // Local site data and the sync bookkeeping are untouched; only auth state is cleared.
-    await expect(readMetadata('siteManifests', 'site-a')).resolves.toEqual({
-      siteId: 'site-a',
-      title: 'Local site',
-    });
-    await expect(servicesSyncState.listSiteIds()).resolves.toEqual(
-      expect.arrayContaining(['site-a', 'site-b']),
-    );
+    // Every cloud site is purged from the device, with its sync record and status.
+    expect(useServicesSyncStore.getState().statuses).toEqual({});
+    await expect(readMetadata('siteManifests', 'site-a')).resolves.toBeNull();
+    await expect(servicesSyncState.listSiteIds()).resolves.toEqual([]);
   });
 
   test('a failed sign-out request throws, keeps the signed-in account and does not report success', async () => {
@@ -521,57 +521,57 @@ describe('useAccountStore', () => {
   });
 
   test('startAccountSync runs onSignedIn after its first successful refresh and stops with it', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.useFakeTimers({ toFake: ['Date'] });
     const client = createFakeClient();
     setAccountClientGetter(() => client);
     const onSignedIn = vi.fn();
 
     const stop = startAccountSync({ onSignedIn });
-    await flushPromises();
+    await settle();
     expect(onSignedIn).toHaveBeenCalledTimes(1);
 
     stop();
 
     vi.advanceTimersByTime(ACCOUNT_REFRESH_MIN_INTERVAL_MS);
     window.dispatchEvent(new Event('focus'));
-    await flushPromises();
+    await settle();
     expect(onSignedIn).toHaveBeenCalledTimes(1);
   });
 
   test('focus and online refresh at most once per 15 seconds, and stop removes both', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.useFakeTimers({ toFake: ['Date'] });
     const client = createFakeClient();
     setAccountClientGetter(() => client);
 
     const stop = startAccountSync();
-    await flushPromises();
+    await settle();
     expect(client.me).toHaveBeenCalledTimes(1);
 
     // Within the 15 seconds after the app-start load: ignored.
     window.dispatchEvent(new Event('focus'));
-    await flushPromises();
+    await settle();
     expect(client.me).toHaveBeenCalledTimes(1);
 
     vi.advanceTimersByTime(ACCOUNT_REFRESH_MIN_INTERVAL_MS);
     window.dispatchEvent(new Event('focus'));
-    await flushPromises();
+    await settle();
     expect(client.me).toHaveBeenCalledTimes(2);
 
     // An `online` straight after that focus is inside the window again.
     window.dispatchEvent(new Event('online'));
-    await flushPromises();
+    await settle();
     expect(client.me).toHaveBeenCalledTimes(2);
 
     vi.advanceTimersByTime(ACCOUNT_REFRESH_MIN_INTERVAL_MS);
     window.dispatchEvent(new Event('online'));
-    await flushPromises();
+    await settle();
     expect(client.me).toHaveBeenCalledTimes(3);
 
     stop();
     vi.advanceTimersByTime(ACCOUNT_REFRESH_MIN_INTERVAL_MS);
     window.dispatchEvent(new Event('focus'));
     window.dispatchEvent(new Event('online'));
-    await flushPromises();
+    await settle();
     expect(client.me).toHaveBeenCalledTimes(3);
   });
 });

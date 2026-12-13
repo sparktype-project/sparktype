@@ -25,7 +25,7 @@ Mark each line pass or fail, and note what you saw.
 
   Operation failed: site-save warning
 - [ ] Open the same link a second time: the "This link has expired" state appears with your email filled in.
-- [ ] Sign out from the account menu: toast "Signed out. Your sites on this device are unchanged." and the local sites are still there. Sign back in.
+- [ ] Sign out from the account menu with everything synced: toast "Signed out. Your cloud sites were removed from this device." Cloud sites are gone from the page; sites that were only on this device are still there. Sign back in: the cloud sites return as "Not on this device yet".
 - [ ] Sign out while offline (browser dev tools, offline): toast "We couldn't sign you out..." and you stay signed in.
 
 ## 3. Create a cloud site
@@ -49,6 +49,18 @@ Mark each line pass or fail, and note what you saw.
 - [ ] In profile B sign in. The cloud sites appear with "Not on this device yet". Open one: the "Downloading ..." dialog runs, then the editor opens with the site. (The progress bar may jump to complete, because files arrive together.)
 - [ ] Edit in B, then A: the change appears in A after the sync.
 - [ ] From the cloud row menu choose "Download a local copy". A toast "A local copy of ... is on this device." with Open appears. The copy is a separate site named "(copy)", not synced, and editing it does not change the cloud site.
+
+## 5b. Two accounts in one browser
+
+One browser profile, two accounts (A and B), with a local-only site and a cloud site on A.
+
+- [ ] Sign in as A, create or open a cloud site and let it sync (the header shows Synced). Keep a local-only site as well.
+- [ ] Make an edit, then immediately sign out while offline (dev tools): the "Changes haven't synced" dialog lists the site and offers only "Discard changes and sign out" and "Cancel". Cancel; you stay signed in.
+- [ ] Go back online and sign out again: the dialog offers "Sync now". Choose it: the site syncs and you are signed out. A failed sync keeps the dialog open with the site and the reason.
+- [ ] Make another edit and choose "Discard changes and sign out": a second prompt appears; confirm and you are signed out.
+- [ ] Sign in as B in the same browser. The sites page shows only the local-only site and B's own cloud sites. A's cloud sites are not listed, and opening `/#/sites/<A's site id>/pages` redirects to the sites page.
+- [ ] Sign back in as A: A's cloud sites show "Not on this device yet" and download again on open. A's offline-only site is unchanged.
+- [ ] Expired session: sign in as A, let the session expire (or clear the cookie), then sign in as B without signing out. A's cloud sites are gone after sign-in.
 
 ## 6. Limits and billing (needs `BILLING_ENFORCED=true` on a test account)
 

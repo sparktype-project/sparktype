@@ -368,7 +368,7 @@ describe('HomePageDashboard', () => {
     h.accountState.refreshRemoteSites.mockReset();
     h.accountState.refreshRemoteSites.mockResolvedValue(undefined);
     h.accountState.signOut.mockReset();
-    h.accountState.signOut.mockResolvedValue(undefined);
+    h.accountState.signOut.mockResolvedValue({ ok: true, purgeFailed: [] });
 
     h.rowsState.rows = [];
     h.rowsState.counts = { total: 0, cloud: 0, local: 0 };
@@ -529,7 +529,7 @@ describe('HomePageDashboard', () => {
 
     await waitFor(() => expect(h.accountState.signOut).toHaveBeenCalledTimes(1));
     expect(h.toast.success).toHaveBeenCalledWith(
-      'Signed out. Your sites on this device are unchanged.',
+      'Signed out. Your cloud sites were removed from this device.',
     );
   });
 
@@ -547,9 +547,7 @@ describe('HomePageDashboard', () => {
         "We couldn't sign you out. Check your connection and try again.",
       ),
     );
-    expect(h.toast.success).not.toHaveBeenCalledWith(
-      'Signed out. Your sites on this device are unchanged.',
-    );
+    expect(h.toast.success).not.toHaveBeenCalled();
   });
 
   test('a billing banner sits above the title and makes the header action secondary', () => {

@@ -7,18 +7,31 @@
  * most once every 15 seconds, and concurrent callers share one request.
  *
  * A failed refresh never throws away good data: offline and server failures keep the previous
- * billing summary and site list, and only an explicit `unauthorized` signs out. Signing out
- * clears the account, the development token and each connected site's sync status; local site
- * data is never touched. A sign-out the service does not confirm throws and keeps the signed-in
- * state, so the caller can say that it did not happen.
+ * billing summary and site list, and only an explicit `unauthorized` signs out.
+ *
+ * Cloud sites live in IndexedDB as ordinary local sites with a sync record, so they belong to the
+ * account that linked them. Signing out clears the account, the development token and the sync
+ * status, and purges every cloud site from this device (`cloudCache.ts`); sites with no sync
+ * record are local-only and are never touched. Sign-out first refuses while a cloud site has
+ * changes that have not synced, so the caller can offer to sync or discard them. A sign-out the
+ * service does not confirm throws, purges nothing and keeps the signed-in state, so the caller
+ * can say that it did not happen.
+ *
+ * Each sync record carries the `ownerId` of the account that linked it. A refresh that learns who
+ * is signed in keeps that account's records, stamps owner-less ones the account's site list
+ * proves are its own, and purges the rest, so one account's sites never show to the next.
  */
 import { create } from 'zustand';
 import { getServiceClient, setDevToken } from '@/features/sync/engineInstance';
 import type { AccountClient, BillingSummary } from './accountTypes';
 import type { RemoteSite } from './serviceClient';
 import { ServiceError } from './serviceClient';
+import { purgeCloudSites } from './cloudCache';
 import { useServicesSyncStore } from './servicesSyncStore';
+import { withSiteSyncLock } from './syncEngine';
 import { servicesSyncState } from './syncState';
+import { useAppStore } from '@/core/state/useAppStore';
+import { getManifestById } from '@/core/services/localFileSystem.service';
 
 export type AccountStatus = 'unknown' | 'signed-out' | 'signed-in' | 'unreachable';
 export type RemoteStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -32,10 +45,26 @@ export interface AccountSnapshot {
 
 export interface AccountData extends AccountSnapshot {
   email: string | null;
+  /** The signed-in account's id, the value cloud sync records store as `ownerId`. */
+  userId: string | null;
   remoteStatus: RemoteStatus;
   /** When the account was last checked with the service, in milliseconds; null before the first check. */
   lastCheckedAt: number | null;
 }
+
+/** A cloud site whose changes have not reached the service. */
+export interface UnsyncedSite {
+  siteId: string;
+  name: string;
+}
+
+export type SignOutResult =
+  | {
+      ok: true;
+      /** Cloud sites that could not be removed from this device; empty when the purge was clean. */
+      purgeFailed: string[];
+    }
+  | { ok: false; reason: 'unsynced'; sites: UnsyncedSite[] };
 
 export type AccountClientGetter = () => AccountClient;
 
@@ -51,8 +80,13 @@ export interface AccountStore extends AccountData {
   refresh(options?: { force?: boolean }): Promise<void>;
   /** Reload only the cloud site list, e.g. after creating or deleting a site. */
   refreshRemoteSites(): Promise<void>;
-  /** Sign out on the service and locally. Local site data is untouched. */
-  signOut(): Promise<void>;
+  /**
+   * Sign out on the service, then purge this account's cloud sites from the device. Resolves with
+   * `{ ok: false, reason: 'unsynced' }` and does nothing when a cloud site has changes that have
+   * not synced or is in conflict; `discardUnsynced` skips that check. Throws when the service
+   * does not confirm the sign-out.
+   */
+  signOut(options?: { discardUnsynced?: boolean }): Promise<SignOutResult>;
   /** Record a 401 seen elsewhere (a sync cycle, another call) without asking the service. */
   markSignedOut(): void;
 }
@@ -62,6 +96,7 @@ export const ACCOUNT_REFRESH_MIN_INTERVAL_MS = 15_000;
 export const initialAccountState: AccountData = {
   status: 'unknown',
   email: null,
+  userId: null,
   billing: null,
   remoteSites: null,
   remoteStatus: 'idle',
@@ -128,12 +163,82 @@ function invalidateRefreshes(): void {
   refreshInFlight = null;
 }
 
+/**
+ * Cloud-cache work (the owner backfill and the sign-out purge) runs one task at a time, so a
+ * slow refresh cannot stamp or delete a record while a sign-out purges the same sites.
+ */
+let cloudCacheQueue: Promise<unknown> = Promise.resolve();
+
+function runCloudCacheTask<T>(task: () => Promise<T>): Promise<T> {
+  const result = cloudCacheQueue.then(task, task);
+  cloudCacheQueue = result.catch(() => undefined);
+  return result;
+}
+
+/**
+ * Make the local cloud sites match the signed-in account: keep its records, stamp owner-less
+ * records its site list proves are its own, purge the rest. `isCurrent` is checked before each
+ * write, and a stale refresh keeps everything.
+ */
+async function reconcileCloudCache(
+  userId: string,
+  remoteSites: RemoteSite[],
+  isCurrent: () => boolean,
+): Promise<void> {
+  const remoteIds = new Set(remoteSites.map((site) => site.id));
+
+  for (const siteId of await servicesSyncState.listSiteIds()) {
+    if (!isCurrent()) return;
+    await withSiteSyncLock(siteId, async () => {
+      // Read inside the lock: a sync cycle may have saved the record since the listing.
+      const record = await servicesSyncState.get(siteId);
+      if (!isCurrent() || !record || record.ownerId || !remoteIds.has(record.remoteSiteId)) return;
+      await servicesSyncState.save({ ...record, ownerId: userId });
+    });
+  }
+
+  await purgeCloudSites({
+    keep: (record) =>
+      !isCurrent() ||
+      record.ownerId === userId ||
+      (!record.ownerId && remoteIds.has(record.remoteSiteId)),
+  });
+}
+
+/** Cloud sites with changes that have not synced, or in conflict. */
+async function findUnsyncedSites(): Promise<UnsyncedSite[]> {
+  const unsynced: UnsyncedSite[] = [];
+  const { statuses } = useServicesSyncStore.getState();
+
+  for (const siteId of await servicesSyncState.listSiteIds()) {
+    const record = await servicesSyncState.get(siteId);
+    if (!record) continue;
+
+    const inConflict = record.status === 'conflict' || statuses[siteId]?.status === 'conflict';
+    if (!record.pending && !inConflict) continue;
+
+    // The app store may not have loaded this site yet; the stored manifest is the fallback.
+    let title = useAppStore.getState().getSiteById(siteId)?.manifest.title?.trim();
+    if (!title) {
+      try {
+        title = (await getManifestById(siteId))?.title?.trim();
+      } catch {
+        title = undefined;
+      }
+    }
+    unsynced.push({ siteId, name: title || siteId });
+  }
+
+  return unsynced;
+}
+
 type SetAccount = (partial: Partial<AccountData>) => void;
 
 function signedOutData(): Partial<AccountData> {
   return {
     status: 'signed-out',
     email: null,
+    userId: null,
     billing: null,
     remoteSites: null,
     remoteStatus: 'idle',
@@ -177,7 +282,7 @@ async function refreshFromService(
 
   if (!isCurrent()) return;
 
-  set({ status: 'signed-in', email: user.email, lastCheckedAt: Date.now() });
+  set({ status: 'signed-in', email: user.email, userId: user.id, lastCheckedAt: Date.now() });
   // Only show the loading state on a first load; a focus refresh must not blank an existing list.
   if (get().remoteSites === null) set({ remoteStatus: 'loading' });
 
@@ -196,6 +301,15 @@ async function refreshFromService(
     patch.remoteStatus = 'error';
   }
   set(patch);
+
+  // Without the site list there is no way to tell whose an owner-less record is, so purge nothing.
+  if (sites.status !== 'fulfilled') return;
+
+  try {
+    await runCloudCacheTask(() => reconcileCloudCache(user.id, sites.value, isCurrent));
+  } catch {
+    // Storage trouble: keep the records and try again on the next refresh.
+  }
 }
 
 export const useAccountStore = create<AccountStore>()((set, get) => ({
@@ -244,7 +358,12 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
     }
   },
 
-  async signOut() {
+  async signOut(options = {}) {
+    if (!options.discardUnsynced) {
+      const sites = await findUnsyncedSites();
+      if (sites.length > 0) return { ok: false, reason: 'unsynced', sites };
+    }
+
     try {
       await getAccountClient().signOut();
     } catch (error) {
@@ -263,9 +382,18 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
       // `setDevToken` clears the in-memory token before it writes; storage can be unavailable.
     }
 
+    let purgeFailed: string[] = [];
+    try {
+      const purged = await runCloudCacheTask(() => purgeCloudSites());
+      purgeFailed = purged.failed.map((failure) => failure.siteId);
+    } catch {
+      // Without stored sync state there is nothing to purge.
+    }
+
     set(signedOutData());
 
     try {
+      // Sites the purge could not remove stay marked as signed out.
       const siteIds = await servicesSyncState.listSiteIds();
       const { setStatus } = useServicesSyncStore.getState();
       for (const siteId of siteIds) {
@@ -274,6 +402,8 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
     } catch {
       // Without stored sync state there is nothing to mark.
     }
+
+    return { ok: true, purgeFailed };
   },
 
   markSignedOut() {

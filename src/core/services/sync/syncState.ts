@@ -28,6 +28,11 @@ export interface ServicesSyncState {
   siteId: string;
   /** The id Sparktype Services assigned to the linked remote site. */
   remoteSiteId: string;
+  /**
+   * The id of the account that linked this site. Absent on records written before owners were
+   * stored; the account store stamps it once it can tell the record belongs to the signed-in user.
+   */
+  ownerId?: string;
   /** Revision the local source tree matched at the last successful sync. */
   lastSyncedRevision: number | null;
   /** Source tree at `lastSyncedRevision`, the merge base for the next three-way merge. */
@@ -47,6 +52,15 @@ export interface ServicesSyncState {
   status: SyncStatus;
   lastError: string | null;
   lastSyncedAt: number | null;
+}
+
+/**
+ * Whether a sync record belongs to a different signed-in account. Only a known user hides a
+ * site: while signed out (`userId` is null) cloud sites stay visible to the owner who is about
+ * to sign back in, and a record with no owner is judged by the next refresh's backfill.
+ */
+export function isForeignOwner(ownerId: string | undefined, userId: string | null): boolean {
+  return Boolean(ownerId && userId && ownerId !== userId);
 }
 
 const STATE_STORE = 'servicesSyncState';

@@ -19,6 +19,7 @@ const {
     billing: null as BillingSummary | null,
     remoteSites: null as RemoteSite[] | null,
     remoteStatus: 'ready' as 'idle' | 'loading' | 'ready' | 'error',
+    userId: null as string | null,
   },
   syncState: { statuses: {} as Record<string, { status: SyncStatus }> },
   billingBannerMock: vi.fn(),
@@ -40,6 +41,8 @@ vi.mock('@/core/services/sync/servicesSyncStore', () => ({
 }));
 
 vi.mock('@/core/services/sync/syncState', () => ({
+  isForeignOwner: (ownerId: string | undefined, userId: string | null) =>
+    Boolean(ownerId && userId && ownerId !== userId),
   servicesSyncState: {
     listSiteIds: listSiteIdsMock,
     get: getSyncEntryMock,
@@ -86,6 +89,7 @@ describe('useSiteRows', () => {
     accountState.billing = null;
     accountState.remoteSites = null;
     accountState.remoteStatus = 'ready';
+    accountState.userId = null;
     syncState.statuses = {};
     billingBannerMock.mockReset();
     billingBannerMock.mockReturnValue(null);
@@ -105,6 +109,26 @@ describe('useSiteRows', () => {
     expect(result.current.counts).toEqual({ total: 1, cloud: 0, local: 1 });
     expect(result.current.accountStatus).toBe('signed-in');
     expect(result.current.remoteStatus).toBe('ready');
+  });
+
+  test("leaves out another signed-in account's cloud site, and keeps it while signed out", async () => {
+    appState.sites = [
+      { siteId: 'local-1', manifest: { siteId: 'local-1', title: 'Harbour Cafe' } },
+      { siteId: 'local-2', manifest: { siteId: 'local-2', title: 'Garden log' } },
+    ];
+    listSiteIdsMock.mockResolvedValue(['local-1']);
+    getSyncEntryMock.mockImplementation(async () => syncEntry({ ownerId: 'user-a' }));
+
+    accountState.userId = 'user-b';
+    const { result, rerender } = renderHook(() => useSiteRows());
+
+    await waitFor(() => expect(result.current.rows.map((row) => row.name)).toEqual(['Garden log']));
+
+    // Signed out: nobody is known to be different, so the owner's site is still listed.
+    accountState.status = 'signed-out';
+    accountState.userId = null;
+    rerender();
+    await waitFor(() => expect(result.current.rows).toHaveLength(2));
   });
 
   test('merges persistent sync state with the live status and the remote site', async () => {
