@@ -41,12 +41,20 @@ export interface UseSiteRowsResult {
   billing: BillingBanner;
 }
 
+function countPages(nodes: ReadonlyArray<{ children?: unknown[] }> | undefined): number {
+  return (nodes ?? []).reduce(
+    (total, node) => total + 1 + countPages(node.children as Array<{ children?: unknown[] }> | undefined),
+    0,
+  );
+}
+
 function localSiteSummaries(sites: ReturnType<typeof useAppStore.getState>['sites']): LocalSiteSummary[] {
   return sites
     .filter((site) => Boolean(site?.manifest))
     .map((site) => ({
       id: site.manifest.siteId,
       name: site.manifest.title || 'Untitled site',
+      pageCount: countPages(site.manifest.structure),
     }));
 }
 

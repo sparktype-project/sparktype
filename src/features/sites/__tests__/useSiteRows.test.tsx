@@ -13,7 +13,7 @@ const {
   listSiteIdsMock,
   getSyncEntryMock,
 } = vi.hoisted(() => ({
-  appState: { sites: [] as Array<{ siteId: string; manifest: { siteId: string; title: string } }> },
+  appState: { sites: [] as Array<{ siteId: string; manifest: { siteId: string; title: string; structure?: unknown[] } }> },
   accountState: {
     status: 'signed-in' as 'unknown' | 'signed-out' | 'signed-in' | 'unreachable',
     billing: null as BillingSummary | null,
@@ -109,6 +109,24 @@ describe('useSiteRows', () => {
     expect(result.current.counts).toEqual({ total: 1, cloud: 0, local: 1 });
     expect(result.current.accountStatus).toBe('signed-in');
     expect(result.current.remoteStatus).toBe('ready');
+  });
+
+  test('counts a local site\'s pages, including nested ones', async () => {
+    appState.sites = [
+      {
+        siteId: 'local-1',
+        manifest: {
+          siteId: 'local-1',
+          title: 'Garden log',
+          structure: [{ children: [{ children: [] }, { children: [] }] }, { children: [] }],
+        },
+      },
+    ];
+
+    const { result } = renderHook(() => useSiteRows());
+
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+    expect(result.current.rows[0].subline).toBe('4 pages');
   });
 
   test("leaves out another signed-in account's cloud site, and keeps it while signed out", async () => {

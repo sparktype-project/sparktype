@@ -131,6 +131,18 @@ describe('row kinds', () => {
     ]);
   });
 
+  test.each([
+    [0, '0 pages'],
+    [1, '1 page'],
+    [12, '12 pages'],
+  ])('a local site with %i pages says %s', (pageCount, expected) => {
+    expect(build({ localSites: [localSite({ pageCount })] })[0].subline).toBe(expected);
+  });
+
+  test('a page count wins over the size in the subline', () => {
+    expect(build({ localSites: [localSite({ pageCount: 3, sizeBytes: 2048 })] })[0].subline).toBe('3 pages');
+  });
+
   test('a local site with a known size shows it in the subline', () => {
     const rows = build({ localSites: [localSite({ sizeBytes: Math.round(4.2 * 1024 * 1024) })] });
     expect(rows[0].subline).toBe('On this device · 4.2 MB');

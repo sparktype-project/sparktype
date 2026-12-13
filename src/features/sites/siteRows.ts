@@ -21,6 +21,8 @@ export interface LocalSiteSummary {
   updatedAt?: string | number | Date;
   /** Total size on this device when it can be measured; no per-site size is stored today. */
   sizeBytes?: number;
+  /** How many pages the site has, counting nested ones. */
+  pageCount?: number;
 }
 
 /** The part of a site's sync state the row needs. */
@@ -290,10 +292,13 @@ interface TimedRow {
 
 function localRow(local: LocalSiteSummary, now: Date): TimedRow {
   const size = local.sizeBytes;
+  const count = local.pageCount;
   const subline =
-    typeof size === 'number' && Number.isFinite(size) && size >= 0
-      ? `On this device · ${formatBytes(size)}`
-      : 'On this device';
+    typeof count === 'number' && Number.isFinite(count) && count >= 0
+      ? `${count} ${count === 1 ? 'page' : 'pages'}`
+      : typeof size === 'number' && Number.isFinite(size) && size >= 0
+        ? `On this device · ${formatBytes(size)}`
+        : 'On this device';
 
   return {
     row: {
