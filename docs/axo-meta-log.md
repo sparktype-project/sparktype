@@ -5,7 +5,7 @@ Running log of Axo bugs, limitations and suggestions hit while designing Sparkty
 Each entry says what happened, what I expected, the workaround and how bad it is.
 Severity: **blocker** (stopped the work), **costly** (wasted many calls or tokens), **minor** (small annoyance).
 
-Last updated: 2026-12-11 (session: publishing and online state boards)
+Last updated: 2026-12-13 (session: sites page grid boards)
 
 ---
 
@@ -72,6 +72,11 @@ Last updated: 2026-12-11 (session: publishing and online state boards)
 - Argument shapes differ between sibling tools: `update_styles` takes `updates[].nodeIds`, `set_text_content` takes `updates[].{ nodeId, textContent }`, `rename_nodes` takes `updates[].{ nodeId, name }`, `delete_nodes` takes `nodeIds`. I hit one avoidable schema error from this.
 
 
+### 1.12 No way to switch pages or list them; `create_artboard` `pageId` is the route — minor (2026-12-13)
+- `create_page` does not change the viewed page and there is no list-pages or switch-page tool. `write_html` to `root` lands on the viewed page. Build on another page with `create_artboard` (`pageId`, `key`, `x`, `y`) and then `write_html` into the new artboard id.
+- `duplicate_nodes` is hidden until `find_tools` is asked for it ("ToolSearch select" alone does not find it). Pass `notes: false` to avoid copying notes.
+- `write_html mode: replace` on a duplicated board's inner frame (ids via `get_children` with `fields: [id, name, childIds]`) was the cheapest way to make filter and state variants.
+
 ### 1.10 Slash-path targets only resolve on the page being viewed — minor (2026-12-11)
 - `write_html` with `targetNodeId: "Board name / Editor header"` failed with "not found" for a board on another page (create_page does not switch the view). Ids work on any page. Use `get_children` on the board, then pass ids.
 
@@ -92,6 +97,11 @@ Last updated: 2026-12-11 (session: publishing and online state boards)
 - **What Axo does today.** Exact matches only: `snapTokens: true` on `write_html` and `update_styles`, and the `snap_tokens` tool, rewrite a raw value that equals a token. `review_design` reports each such match as a `token-match` hint, which is mostly noise (see 2.5). Both are opt-in, so an agent that does not pass the flag gets nothing.
 - **Gaps.** No nearest-token match for a value that is close but not equal. No reuse threshold: a value used once and a value used 40 times are treated alike. No way to create a token from a repeated value. Not on by default.
 - **Suggestion.** When a raw value repeats more than about three times in a write or on a page, `review_design` and the write result should name the nearest token (by colour distance, or the nearest step on the spacing and radius scale) with a ready `apply_ops` fix, or offer a new token when none is close. Make snapping of exact matches the default, with `snapTokens: false` to opt out. Say so in the `core-design` skill, which only says "a token wherever one exists".
+
+### 1.15 Parallel `write_html` calls hang, then report a timeout although the write landed — costly (2026-12-12)
+- **What happened.** Five `write_html` calls to five different artboards in one turn: one returned, four sat silent for 585 to 1110 seconds and the harness aborted them with "sent no response or progress". `get_children` afterwards showed all four had written their content.
+- **Workaround.** Send `write_html` calls one at a time. After any timeout, check with `get_children` before retrying, so a retry does not append a duplicate.
+- **Suggestion.** Queue concurrent writes server-side, or return as soon as the write is journaled.
 
 ---
 

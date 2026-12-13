@@ -7,7 +7,7 @@ Nothing here is a broken flow. Every state in the brief's table exists in some f
 ## A. Decisions (the brief and the code disagree, and one of them should change)
 
 1. **Status words. Resolved 2026-12-12.** Online and Offline, the owner's choice. The brief now has a "Site status" section (Offline, Going online, Online, Suspended) and its rows, menus, create and move flows are updated to match. "Not published yet", "Unpublished by you" and "Couldn't publish" are removed.
-2. **Default card in the create dialog.** The board and the brief's design notes select Sparktype Cloud by default. The code selects "On this device", and a test locks that in. The brief's own decision 1 says Cloud is an upsell. Which one?
+2. **Default card in the create dialog. Resolved 2026-12-12:** Sparktype Cloud is selected by default, as the board and the brief's design notes have. The code still selects "On this device" and a test locks that in, so this is now a code change (batch 2, with B5: the sign-in gate must then fire when Cloud is the default and the person is signed out).
 3. **Cancelled checkout. Resolved in the brief:** it now says step 2 with entries kept, as the design notes and the code do.
 4. **Account menu.** The brief lists Account, Billing and Sign out. There is no Account item and no Account or Billing screen; Billing opens Stripe. The brief puts those screens out of scope. Decide whether the menu should show Account at all before the screen exists.
 5. **Signed in, nothing yet. Resolved in the brief:** one empty state, as the design notes and the code have.
@@ -52,6 +52,6 @@ Take site online and offline (row and header), a Fix billing button inside a sus
 
 ## Suggested order
 
-1. Decide A2 (default card) and A4 (Account menu). A1, A3 and A5 are done in the brief.
+1. Decide A4 (Account menu). A1, A3 and A5 are done in the brief; A2 is decided (Cloud) and needs the code change.
 2. One batch for copy and accessibility: B4, B6, B7, B8, B10 and their tests.
 3. One batch for rows and empty states: B1, B2, B3, B5, B9.
