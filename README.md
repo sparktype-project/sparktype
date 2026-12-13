@@ -57,11 +57,12 @@ Variables are read at build time by Vite (`.env`, `.env.local`, or the shell):
 - `VITE_SPARKTYPE_SERVICE_URL`: the Sparktype Services origin. Defaults to
   `https://api.sparktype.org`.
 - `VITE_TURNSTILE_SITE_KEY`: the Cloudflare Turnstile site key used by the sign-in dialog and
-  `/account` (the secret key stays on the service). The production key is committed in
-  `.env.production` (a site key is public by design) and the widget only solves on the hostnames
-  allowed in its Cloudflare settings. In development and tests, when it is unset, the editor
-  falls back to Cloudflare's always-pass test key `1x00000000000000000000AA`. A production build
-  without a key shows the failed-captcha state and logs an error.
+  `/account` (the secret key stays on the service). Production sets it in the Netlify environment
+  (`netlify.toml` exempts it from the secrets scan, because a site key is public by design). The
+  widget only solves on the hostnames allowed in its Cloudflare settings. In development and
+  tests, when it is unset, the editor falls back to Cloudflare's always-pass test key
+  `1x00000000000000000000AA`. A production build without a key shows the failed-captcha state
+  and logs an error.
 
 ### Notes
 
