@@ -54,6 +54,15 @@ export interface ServicesSyncState {
   lastSyncedAt: number | null;
 }
 
+/**
+ * Whether a sync record belongs to a different signed-in account. Only a known user hides a
+ * site: while signed out (`userId` is null) cloud sites stay visible to the owner who is about
+ * to sign back in, and a record with no owner is judged by the next refresh's backfill.
+ */
+export function isForeignOwner(ownerId: string | undefined, userId: string | null): boolean {
+  return Boolean(ownerId && userId && ownerId !== userId);
+}
+
 const STATE_STORE = 'servicesSyncState';
 const AUTH_STORE = 'servicesSyncAuth';
 const TOKEN_KEY = 'token';

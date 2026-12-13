@@ -6,7 +6,12 @@
  * account purge it. A site with no sync record is local-only and is never touched here.
  */
 import { useAppStore } from '@/core/state/useAppStore';
-import { pendingRemoteDeletes, servicesSyncState, type ServicesSyncState } from './syncState';
+import {
+  isForeignOwner,
+  pendingRemoteDeletes,
+  servicesSyncState,
+  type ServicesSyncState,
+} from './syncState';
 import { useServicesSyncStore } from './servicesSyncStore';
 
 export interface CloudPurgeFailure {
@@ -74,4 +79,11 @@ export async function purgeCloudSites(options: PurgeOptions = {}): Promise<Cloud
   }
 
   return result;
+}
+
+/** Whether the site's sync record belongs to a different signed-in account than `userId`. */
+export async function isForeignCloudSite(siteId: string, userId: string | null): Promise<boolean> {
+  if (!userId) return false;
+  const record = await servicesSyncState.get(siteId);
+  return isForeignOwner(record?.ownerId, userId);
 }

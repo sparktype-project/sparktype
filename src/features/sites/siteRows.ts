@@ -9,7 +9,7 @@
 
 import type { RemoteSite } from '@/core/services/sync/serviceClient';
 import { isHttpUrl } from '@/core/services/sync/safeUrl';
-import type { SyncStatus } from '@/core/services/sync/syncState';
+import { isForeignOwner, type SyncStatus } from '@/core/services/sync/syncState';
 
 /** What the page needs to know about a site stored in this browser. */
 export interface LocalSiteSummary {
@@ -26,6 +26,8 @@ export interface LocalSiteSummary {
 /** The part of a site's sync state the row needs. */
 export interface SiteSyncState {
   remoteSiteId: string;
+  /** The account that linked the site, when the sync record stores one. */
+  ownerId?: string;
   status: SyncStatus;
   lastSyncedAt?: number;
   lastError?: string;
@@ -45,6 +47,8 @@ export interface BuildSiteRowsInput {
   /** `null` means not loaded, signed out, or the list could not be fetched. */
   remoteSites: RemoteSite[] | null;
   account: AccountSummary;
+  /** The signed-in account's id; `null` while signed out or not yet known. */
+  userId?: string | null;
   now: Date;
 }
 
@@ -396,6 +400,7 @@ export function buildSiteRows({
   syncStates,
   remoteSites,
   account,
+  userId = null,
   now,
 }: BuildSiteRowsInput): SiteRow[] {
   const remoteById = new Map((remoteSites ?? []).map((site) => [site.id, site]));
@@ -404,6 +409,8 @@ export function buildSiteRows({
 
   for (const local of localSites) {
     const sync = syncStates[local.id];
+    // Another signed-in account's cloud copy: not listed, and its remote site is not this account's.
+    if (isForeignOwner(sync?.ownerId, userId)) continue;
     if (!sync) {
       rows.push(localRow(local, now));
       continue;
