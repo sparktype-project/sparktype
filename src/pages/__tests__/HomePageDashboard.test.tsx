@@ -85,6 +85,8 @@ vi.mock('@/features/sites/BillingBanner', () => ({
   useFixBilling: () => h.fixBilling,
 }));
 
+vi.mock('@/features/sites/useSiteThumbnail', () => ({ useSiteThumbnail: () => null }));
+
 vi.mock('@/features/backup/useBackupExport', () => ({
   useBackupExport: () => h.exportBackup,
 }));
@@ -341,9 +343,9 @@ function setAccount(over: Partial<typeof h.accountState> = {}) {
   });
 }
 
-function renderPage() {
+function renderPage(entry = '/') {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[entry]}>
       <HomePageDashboard />
     </MemoryRouter>,
   );
@@ -395,25 +397,27 @@ describe('HomePageDashboard', () => {
     localStorage.clear();
   });
 
-  test('signed out with no sites welcomes the person and offers sign in', async () => {
+  test('signed out with no sites shows the empty state and a sign-in row', async () => {
     const user = userEvent.setup();
     setAccount({ status: 'signed-out', email: null, remoteSites: null });
     h.rowsState.accountStatus = 'signed-out';
     renderPage();
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Welcome to Sparktype' })).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Create a site' })).toHaveLength(2);
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'All sites' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'No sites yet' })).toBeInTheDocument();
+    expect(screen.getByText('Sign in to see your cloud sites.')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Sign in to see your cloud sites' }));
+    await user.click(screen.getAllByRole('button', { name: 'Sign in' })[0]);
     expect(screen.getByTestId('signin-dialog')).toBeInTheDocument();
   });
 
-  test('signed in with no sites shows the single empty state', () => {
+  test('signed in with no sites shows the single empty state with both actions', () => {
     renderPage();
 
-    expect(screen.getByRole('heading', { level: 1, name: 'No sites yet' })).toBeInTheDocument();
-    expect(screen.queryByText('Welcome to Sparktype')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'No sites yet' })).toBeInTheDocument();
+    expect(screen.getByText('Make a site on this device or on Sparktype Cloud. You can move it later.')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Create site' })).toHaveLength(2);
+    expect(screen.queryByText('Sign in to see your cloud sites.')).not.toBeInTheDocument();
     expect(h.accountState.refresh).toHaveBeenCalledTimes(1);
   });
 
@@ -550,7 +554,7 @@ describe('HomePageDashboard', () => {
     expect(h.toast.success).not.toHaveBeenCalled();
   });
 
-  test('a billing banner sits above the title and makes the header action secondary', () => {
+  test('a billing banner sits above the title', () => {
     h.rowsState.billing = { kind: 'past-due', graceUntil: null };
     setRows([localRow()]);
     renderPage();
@@ -558,11 +562,8 @@ describe('HomePageDashboard', () => {
     const banner = screen.getByTestId('billing-banner');
     expect(banner).toHaveAttribute('data-kind', 'past-due');
 
-    const heading = screen.getByRole('heading', { level: 1, name: 'Your sites' });
+    const heading = screen.getByRole('heading', { level: 1, name: 'All sites' });
     expect(banner.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-
-    const headerCreate = screen.getAllByRole('button', { name: 'Create a site' })[0];
-    expect(headerCreate.className).toContain('border');
   });
 
   test('the create dialog offers manage cloud sites and fix billing', async () => {
@@ -570,7 +571,7 @@ describe('HomePageDashboard', () => {
     setRows([cloudRow(), localRow()]);
     renderPage();
 
-    await user.click(screen.getAllByRole('button', { name: 'Create a site' })[0]);
+    await user.click(screen.getByRole('button', { name: 'Create site' }));
     expect(screen.getByTestId('create-dialog')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Fix billing in create' }));
@@ -578,7 +579,7 @@ describe('HomePageDashboard', () => {
 
     await user.click(screen.getByRole('button', { name: 'Manage cloud sites' }));
     expect(screen.queryByTestId('create-dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cloud' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('heading', { level: 1, name: 'Sparktype Cloud' })).toBeInTheDocument();
   });
 
   test('the cloud list loading shows skeleton rows and local rows at once', () => {
@@ -588,8 +589,7 @@ describe('HomePageDashboard', () => {
     renderPage();
 
     expect(screen.getByText('Garden log')).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Status' })).toBeInTheDocument();
-    expect(screen.getAllByRole('row', { hidden: true })).toHaveLength(4);
+    expect(screen.getAllByTestId('site-card-skeleton')).toHaveLength(2);
   });
 
   test('a failed cloud list explains the problem and retries', async () => {
@@ -621,15 +621,60 @@ describe('HomePageDashboard', () => {
 
     await user.type(screen.getByRole('searchbox', { name: 'Search sites' }), 'zzz');
 
-    expect(screen.getByText('No sites match "zzz"')).toBeInTheDocument();
+    expect(screen.getByText('No sites match \u201Czzz\u201D')).toBeInTheDocument();
     expect(screen.getByText('Check the spelling.')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Clear search' }));
     expect(screen.getByText('Garden log')).toBeInTheDocument();
   });
 
-  test('filters and search combine', async () => {
-    const user = userEvent.setup();
+  test('the Cloud filter shows only cloud sites', () => {
+    setRows([
+      cloudRow(),
+      cloudRow({ key: 'cloud:2', remoteSiteId: 'remote-2', name: 'Studio notes' }),
+      cloudRow({ key: 'cloud:3', remoteSiteId: 'remote-3', name: 'Field guide' }),
+      localRow(),
+      localRow({ key: 'local:2', localSiteId: 'local-2', name: 'Portfolio' }),
+    ]);
+    renderPage('/?show=cloud');
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Sparktype Cloud' })).toBeInTheDocument();
+    expect(screen.getByText('Harbour Cafe')).toBeInTheDocument();
+    expect(screen.queryByText('Garden log')).not.toBeInTheDocument();
+  });
+
+  test('the On this device filter shows only local sites, with the backup note', () => {
+    setRows([
+      cloudRow(),
+      cloudRow({ key: 'cloud:2', remoteSiteId: 'remote-2', name: 'Studio notes' }),
+      cloudRow({ key: 'cloud:3', remoteSiteId: 'remote-3', name: 'Field guide' }),
+      localRow(),
+      localRow({ key: 'local:2', localSiteId: 'local-2', name: 'Portfolio' }),
+    ]);
+    renderPage('/?show=local');
+
+    expect(screen.getByRole('heading', { level: 1, name: 'On this device' })).toBeInTheDocument();
+    expect(screen.getByText('Garden log')).toBeInTheDocument();
+    expect(screen.queryByText('Harbour Cafe')).not.toBeInTheDocument();
+    expect(screen.getByText('Your browser can delete these sites. Back up the ones you want to keep.')).toBeInTheDocument();
+  });
+
+  test('anything else in the address is All sites', () => {
+    setRows([
+      cloudRow(),
+      cloudRow({ key: 'cloud:2', remoteSiteId: 'remote-2', name: 'Studio notes' }),
+      cloudRow({ key: 'cloud:3', remoteSiteId: 'remote-3', name: 'Field guide' }),
+      localRow(),
+      localRow({ key: 'local:2', localSiteId: 'local-2', name: 'Portfolio' }),
+    ]);
+    renderPage('/?show=nonsense');
+
+    expect(screen.getByRole('heading', { level: 1, name: 'All sites' })).toBeInTheDocument();
+    expect(screen.getByText('Harbour Cafe')).toBeInTheDocument();
+    expect(screen.getByText('Garden log')).toBeInTheDocument();
+  });
+
+  test('all sites is one list with no sections, and shows where each site lives', () => {
     setRows([
       cloudRow(),
       cloudRow({ key: 'cloud:2', remoteSiteId: 'remote-2', name: 'Studio notes' }),
@@ -639,9 +684,34 @@ describe('HomePageDashboard', () => {
     ]);
     renderPage();
 
-    await user.click(screen.getByRole('button', { name: 'On this device' }));
-    expect(screen.queryByText('Harbour Cafe')).not.toBeInTheDocument();
-    expect(screen.getByText('Garden log')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('img', { name: 'Sparktype Cloud' })).toHaveLength(3);
+    expect(screen.getAllByRole('img', { name: 'On this device' })).toHaveLength(2);
+  });
+
+  test('filtered views leave out the origin badge', () => {
+    setRows([
+      cloudRow(),
+      cloudRow({ key: 'cloud:2', remoteSiteId: 'remote-2', name: 'Studio notes' }),
+      cloudRow({ key: 'cloud:3', remoteSiteId: 'remote-3', name: 'Field guide' }),
+      localRow(),
+      localRow({ key: 'local:2', localSiteId: 'local-2', name: 'Portfolio' }),
+    ]);
+    renderPage('/?show=cloud');
+
+    expect(screen.queryByRole('img', { name: 'Sparktype Cloud' })).not.toBeInTheDocument();
+  });
+
+  test('search combines with the filter', async () => {
+    const user = userEvent.setup();
+    setRows([
+      cloudRow(),
+      cloudRow({ key: 'cloud:2', remoteSiteId: 'remote-2', name: 'Studio notes' }),
+      cloudRow({ key: 'cloud:3', remoteSiteId: 'remote-3', name: 'Field guide' }),
+      localRow(),
+      localRow({ key: 'local:2', localSiteId: 'local-2', name: 'Portfolio' }),
+    ]);
+    renderPage('/?show=local');
 
     await user.type(screen.getByRole('searchbox', { name: 'Search sites' }), 'garden');
     expect(screen.getByText('Garden log')).toBeInTheDocument();
@@ -649,18 +719,60 @@ describe('HomePageDashboard', () => {
 
     await user.clear(screen.getByRole('searchbox', { name: 'Search sites' }));
     await user.type(screen.getByRole('searchbox', { name: 'Search sites' }), 'harbour');
-    expect(screen.getByText('No sites match "harbour"')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Cloud' }));
-    expect(screen.getByText('Harbour Cafe')).toBeInTheDocument();
+    expect(screen.getByText('No sites match \u201Charbour\u201D')).toBeInTheDocument();
   });
 
-  test('the More options menu keeps every import route', async () => {
+  test('signed out, the Cloud filter asks the person to sign in', async () => {
+    const user = userEvent.setup();
+    setAccount({ status: 'signed-out', email: null, remoteSites: null });
+    h.rowsState.accountStatus = 'signed-out';
+    setRows([localRow()]);
+    renderPage('/?show=cloud');
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Sign in to see your cloud sites' })).toBeInTheDocument();
+    const signInButtons = screen.getAllByRole('button', { name: 'Sign in' });
+    expect(signInButtons).toHaveLength(2); // the header's, and the one in the page
+    await user.click(signInButtons[1]);
+    expect(screen.getByTestId('signin-dialog')).toBeInTheDocument();
+  });
+
+  test('signed in with no cloud sites, the Cloud filter offers to create one', async () => {
+    const user = userEvent.setup();
+    setRows([localRow()]);
+    renderPage('/?show=cloud');
+
+    expect(screen.getByRole('heading', { level: 2, name: 'No cloud sites yet' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Create cloud site' }));
+    expect(screen.getByTestId('create-dialog')).toBeInTheDocument();
+  });
+
+  test('Back up sites on the local view backs up the only local site directly', async () => {
+    const user = userEvent.setup();
+    setRows([localRow()]);
+    renderPage('/?show=local');
+
+    await user.click(screen.getByRole('button', { name: 'Back up sites' }));
+    expect(h.exportBackup).toHaveBeenCalledWith('local-1');
+  });
+
+  test('Back up sites with several local sites asks which one', async () => {
+    const user = userEvent.setup();
+    setRows([localRow(), localRow({ key: 'local:2', localSiteId: 'local-2', name: 'Portfolio' })]);
+    renderPage('/?show=local');
+
+    await user.click(screen.getByRole('button', { name: 'Back up sites' }));
+    expect(h.exportBackup).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', { name: 'Back up a site' });
+    await user.click(within(dialog).getByRole('button', { name: 'Portfolio' }));
+    expect(h.exportBackup).toHaveBeenCalledWith('local-2');
+  });
+
+  test('the Import menu keeps every import route', async () => {
     const user = userEvent.setup();
     setRows([localRow()]);
     renderPage();
 
-    await user.click(screen.getByRole('button', { name: 'More options' }));
+    await user.click(screen.getByRole('button', { name: 'Import' }));
     expect(screen.getByRole('menuitem', { name: 'Upload ZIP file' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Import from GitHub repo' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Import from URL' })).toBeInTheDocument();
@@ -674,7 +786,7 @@ describe('HomePageDashboard', () => {
     setRows([localRow()]);
     renderPage();
 
-    await user.click(screen.getByRole('button', { name: 'More options' }));
+    await user.click(screen.getByRole('button', { name: 'Import' }));
     await user.click(screen.getByRole('menuitem', { name: 'Import from URL' }));
     expect(screen.getByTestId('import-modal')).toHaveTextContent('url');
   });
@@ -684,7 +796,7 @@ describe('HomePageDashboard', () => {
     setRows([localRow()]);
     renderPage();
 
-    await user.click(screen.getByRole('button', { name: 'Open' }));
+    await user.click(screen.getByRole('button', { name: 'Garden log' }));
     expect(h.navigate).toHaveBeenCalledWith('/sites/local-1/edit');
   });
 
@@ -693,7 +805,7 @@ describe('HomePageDashboard', () => {
     setRows([remoteOnlyRow()]);
     renderPage();
 
-    await user.click(screen.getByRole('button', { name: 'Open' }));
+    await user.click(screen.getByRole('button', { name: 'Away site' }));
     const dialog = screen.getByTestId('open-cloud-dialog');
     expect(dialog).toHaveAttribute('data-name', 'Away site');
 
@@ -709,7 +821,7 @@ describe('HomePageDashboard', () => {
     setRows([cloudRow()]);
     renderPage();
 
-    await user.click(screen.getByRole('button', { name: 'More actions for Harbour Cafe' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for Harbour Cafe' }));
     await user.click(screen.getByRole('menuitem', { name: 'Download a local copy' }));
 
     await waitFor(() =>
@@ -730,7 +842,7 @@ describe('HomePageDashboard', () => {
     renderPage();
 
     expect(screen.queryByTestId('move-dialog')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /More actions for/ }));
+    await user.click(screen.getByRole('button', { name: /Actions for/ }));
     await user.click(screen.getByRole('menuitem', { name: 'Move to Sparktype Cloud' }));
 
     const dialog = screen.getByTestId('move-dialog');
@@ -747,8 +859,8 @@ describe('HomePageDashboard', () => {
     setRows([cloudRow()]);
     renderPage();
 
-    await user.click(screen.getByRole('button', { name: 'More actions for Harbour Cafe' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for Harbour Cafe' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Site settings' }));
     expect(h.navigate).toHaveBeenCalledWith('/sites/local-1/settings/publishing');
   });
 
@@ -767,7 +879,8 @@ describe('HomePageDashboard', () => {
     ]);
     renderPage();
 
-    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for Harbour Cafe' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Take site online' }));
     expect(h.navigate).toHaveBeenCalledWith('/sites/local-1/publish/site');
   });
 
@@ -776,7 +889,7 @@ describe('HomePageDashboard', () => {
     setRows([cloudRow()]);
     renderPage();
 
-    await user.click(screen.getByRole('button', { name: 'More actions for Harbour Cafe' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for Harbour Cafe' }));
     await user.click(screen.getByRole('menuitem', { name: 'Take site offline' }));
 
     expect(await screen.findByText('Take your site offline?')).toBeInTheDocument();
@@ -787,8 +900,8 @@ describe('HomePageDashboard', () => {
     setRows([localRow()]);
     renderPage();
 
-    await user.click(screen.getByRole('button', { name: 'More actions for Garden log' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for Garden log' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete site' }));
 
     expect(screen.getByTestId('delete-dialog')).toHaveAttribute('data-name', 'Garden log');
     await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
@@ -802,8 +915,8 @@ describe('HomePageDashboard', () => {
     setRows([localRow()]);
     const { rerender } = renderPage();
 
-    await user.click(screen.getByRole('button', { name: 'More actions for Garden log' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for Garden log' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete site' }));
     expect(screen.getByTestId('delete-dialog')).toBeInTheDocument();
 
     // The site finishes moving to Sparktype Cloud while the dialog is open.
@@ -830,8 +943,8 @@ describe('HomePageDashboard', () => {
     setRows([localRow()]);
     const { rerender } = renderPage();
 
-    await user.click(screen.getByRole('button', { name: 'More actions for Garden log' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for Garden log' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete site' }));
 
     setRows([cloudRow()]);
     rerender(
@@ -855,8 +968,8 @@ describe('HomePageDashboard', () => {
     setRows([localRow()]);
     renderPage();
 
-    await user.click(screen.getByRole('button', { name: 'More actions for Garden log' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Export' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for Garden log' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Back up site' }));
     expect(h.exportBackup).toHaveBeenCalledWith('local-1');
   });
 
@@ -866,8 +979,8 @@ describe('HomePageDashboard', () => {
     setRows([cloudRow()]);
     renderPage();
 
-    await user.click(screen.getByRole('button', { name: 'More actions for Harbour Cafe' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Visit harbour-cafe.sparktype.site' }));
+    await user.click(screen.getByRole('button', { name: 'Actions for Harbour Cafe' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Visit site' }));
 
     expect(openSpy).toHaveBeenCalledWith(
       'https://harbour-cafe.sparktype.site',

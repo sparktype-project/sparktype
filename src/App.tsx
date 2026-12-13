@@ -15,6 +15,7 @@ import { getSyncEngine } from './features/sync/engineInstance';
 import { startAccountSync } from './core/services/sync/accountStore';
 import { PAGE_PUBLISH_ROUTE, SITE_PUBLISH_ROUTE } from './features/publishing/routes';
 import { VerifyEmailDialogHost } from './features/sync/VerifyEmailDialogHost';
+import { SitesLayout } from './features/sites/SitesLayout';
 // --- Code-Splitting Page Imports using React.lazy ---
 // This is a best practice to keep the initial bundle size small.
 // Each page component is only loaded when its route is visited.
@@ -154,7 +155,9 @@ export default function App() {
               <Routes>
           
 
-          <Route path="/" element={<HomePageDashboard />} />
+          <Route element={<SitesLayout />}>
+            <Route path="/" element={<HomePageDashboard />} />
+          </Route>
           <Route path="/account" element={<AuthGuard><AccountPage /></AuthGuard>} />
           <Route path="/sites/:siteId" element={<SiteLayout />}>
 

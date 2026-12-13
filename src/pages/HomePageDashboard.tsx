@@ -1,7 +1,7 @@
 // src/pages/HomePageDashboard.tsx
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 // State Management
 import { useAppStore } from '@/core/state/useAppStore';
@@ -11,7 +11,6 @@ import { type LocalSiteData } from '@/core/types';
 // Services
 import { importSiteFromZip } from '@/core/services/siteBackup.service';
 import BackupReminderBanner from '@/features/backup/BackupReminderBanner';
-import StorageNoticeBanner from '@/features/backup/StorageNoticeBanner';
 import { useBackupExport } from '@/features/backup/useBackupExport';
 import { restoreImportedImageRegistry } from '@/core/services/backup/backupImport';
 import { MEDIA_INDEX_PATH } from '@/core/services/backup/backupFormat';
@@ -22,25 +21,7 @@ import { cloudSiteCount, useAccountStore } from '@/core/services/sync/accountSto
 // UI Components & Icons
 import { Button } from '@/core/components/ui/button';
 import { toast } from 'sonner';
-import {
-  AlertCircle,
-  Cloud,
-  CreditCard,
-  Github,
-  Globe,
-  LogOut,
-  MoreVertical,
-  Upload,
-  ChevronDown,
-  User,
-} from 'lucide-react';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/core/components/ui/dropdown-menu';
+import { AlertCircle, Cloud } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -52,7 +33,7 @@ import {
   AlertDialogTitle,
 } from '@/core/components/ui/alert-dialog';
 import ImportModal, { type ImportModalMode } from '@/core/components/ImportModal';
-import UnifiedHeader from '@/core/components/UnifiedHeader';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/core/components/ui/dialog';
 import { SignInDialog } from '@/features/sync/SignInDialog';
 import { useSignOut } from '@/features/sync/useSignOut';
 import { CreateSiteDialog, type CreateSiteDialogInitial } from '@/features/sites/CreateSiteDialog';
@@ -63,22 +44,14 @@ import { DeleteSiteDialog } from '@/features/sites/DeleteSiteDialog';
 import { BillingBanner, useFixBilling } from '@/features/sites/BillingBanner';
 import { useTakeSiteOffline } from '@/features/sites/TakeSiteOfflineDialog';
 import { sitePublishPath } from '@/features/publishing/routes';
-import { SitesToolbar } from '@/features/sites/SitesToolbar';
-import { SitesTable } from '@/features/sites/SitesTable';
+import { SiteGrid } from '@/features/sites/SiteGrid';
+import { SitesHeader } from '@/features/sites/SitesHeader';
+import { filterFromParam } from '@/features/sites/siteFilter';
 import { useSiteRows } from '@/features/sites/useSiteRows';
 import { useSignInResume, rememberLastSignInEmail } from '@/features/sites/useSignInResume';
 import { duplicateSiteAsLocal } from '@/features/sites/duplicateSiteAsLocal';
 import { toastDeleteFailed, toastLocalCopyReady, toastSiteDeleted } from '@/features/sites/siteToasts';
 import { filterRows, type SiteFilter, type SiteRow } from '@/features/sites/siteRows';
-
-function initialsFor(email: string | null): string {
-  if (!email) return '?';
-  const local = email.split('@')[0] ?? '';
-  const parts = local.split(/[._-]+/).filter(Boolean);
-  const letters =
-    parts.length >= 2 ? `${parts[0][0]}${parts[1][0]}` : local.slice(0, 2);
-  return letters.toUpperCase() || '?';
-}
 
 /** Shown when a destructive row action is confirmed after the site became a cloud site. */
 const CLOUD_ROW_NOTICE = 'This site is now on Sparktype Cloud. Remove it from its settings.';
@@ -109,7 +82,13 @@ export default function HomePageDashboard() {
   const { requestTakeOffline, takeOfflineDialog } = useTakeSiteOffline();
   const { signOut, signOutDialog } = useSignOut();
 
-  const [filter, setFilter] = useState<SiteFilter>('all');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const filter = filterFromParam(searchParams.get('show'));
+  const setFilter = useCallback(
+    (next: SiteFilter) => setSearchParams(next === 'all' ? {} : { show: next }),
+    [setSearchParams],
+  );
+  const [isBackupPickerOpen, setIsBackupPickerOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [isImporting, setIsImporting] = useState(false);
   const [isOverwriteDialogOpen, setIsOverwriteDialogOpen] = useState(false);
@@ -438,259 +417,208 @@ export default function HomePageDashboard() {
 
   const validSites = sites.filter((site: LocalSiteData) => site && site.manifest);
   const visibleRows = filterRows(rows, { filter, query });
-  const noSearchMatches = query.trim() !== '' && visibleRows.length === 0;
-  const showStatus = counts.cloud > 0 || isCloudLoading;
-  const headerCreateIsOutline = Boolean(billing) || !hasSites;
+  const hasQuery = query.trim() !== '';
+  const noSearchMatches = hasQuery && visibleRows.length === 0;
+  const localRows = rows.filter((row) => row.kind === 'local');
+  const showSearch = counts.total >= 5;
+  const cloudUsage = cloudCountKnown ? `${cloudCount} of ${maxSites} cloud ${maxSites === 1 ? 'site' : 'sites'}` : null;
+  const title = filter === 'cloud' ? 'Sparktype Cloud' : filter === 'local' ? 'On this device' : 'All sites';
+
+  const handleBackUpSites = () => {
+    if (localRows.length === 1 && localRows[0].localSiteId) void exportBackup(localRows[0].localSiteId);
+    else if (localRows.length > 1) setIsBackupPickerOpen(true);
+  };
+
+  const emptyPanel = (heading: string, text: string | null, actions: ReactNode) => (
+    <div className="flex flex-col items-center gap-3 rounded-lg border bg-muted/30 px-6 py-16 text-center">
+      <h2 className="text-xl font-semibold">{heading}</h2>
+      {text ? <p className="max-w-md text-sm text-muted-foreground">{text}</p> : null}
+      <div className="mt-2 flex flex-wrap justify-center gap-3">{actions}</div>
+    </div>
+  );
+
+  const signInRow = (text: string) => (
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+      <Cloud className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span className="flex-1">{text}</span>
+      <Button type="button" variant="outline" size="sm" className="rounded-full" onClick={() => openSignIn()}>
+        Sign in
+      </Button>
+    </div>
+  );
+
+  const grid = (
+    <SiteGrid
+      rows={visibleRows}
+      loading={isCloudLoading && filter !== 'local'}
+      showOrigin={filter === 'all'}
+      onOpen={handleOpen}
+      onOpenRemote={handleOpenRemote}
+      onVisit={handleVisit}
+      onSettings={handleSettings}
+      onDownloadLocalCopy={(row) => void handleDownloadLocalCopy(row)}
+      onMoveToCloud={handleMoveToCloud}
+      onExport={handleExport}
+      onDelete={setDeleteTarget}
+      onTakeOnline={handleTakeOnline}
+      onTakeOffline={handleTakeOffline}
+      onFixBilling={() => void fixBilling()}
+    />
+  );
+
+  let body: ReactNode;
+  if (noSearchMatches) {
+    body = emptyPanel(
+      `No sites match “${query.trim()}”`,
+      'Check the spelling.',
+      <Button type="button" variant="outline" className="rounded-full" onClick={() => setQuery('')}>
+        Clear search
+      </Button>,
+    );
+  } else if (filter === 'cloud' && !signedIn) {
+    body = emptyPanel(
+      'Sign in to see your cloud sites',
+      null,
+      <Button type="button" className="rounded-full" onClick={() => openSignIn()}>
+        Sign in
+      </Button>,
+    );
+  } else if (filter === 'cloud' && visibleRows.length === 0 && !isCloudLoading) {
+    body = emptyPanel(
+      'No cloud sites yet',
+      'Move a site here from its menu, or create a new one.',
+      <Button type="button" className="rounded-full" onClick={() => openCreateSite()}>
+        Create cloud site
+      </Button>,
+    );
+  } else if (filter === 'local' && localRows.length === 0) {
+    body = emptyPanel(
+      'Nothing on this device yet',
+      null,
+      <Button type="button" className="rounded-full" onClick={() => openCreateSite()}>
+        Create site
+      </Button>,
+    );
+  } else if (!hasSites) {
+    body = emptyPanel(
+      'No sites yet',
+      'Make a site on this device or on Sparktype Cloud. You can move it later.',
+      <>
+        <Button type="button" className="rounded-full" onClick={() => openCreateSite()}>
+          Create site
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="rounded-full"
+          disabled={isImporting}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          Import
+        </Button>
+      </>,
+    );
+  } else {
+    body = grid;
+  }
 
   return (
     <>
       <title>Your sites | Sparktype</title>
 
-      <UnifiedHeader>
-        <div className="flex items-center gap-1.5">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8"
-                aria-label="More options"
-                disabled={isImporting}
-              >
-                <MoreVertical className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isImporting}
-              >
-                <Upload className="mr-2 h-4 w-4" aria-hidden="true" />
-                Upload ZIP file
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onClick={() => setActiveImportModal('github')}
-                disabled={isImporting}
-              >
-                <Github className="mr-2 h-4 w-4" aria-hidden="true" />
-                Import from GitHub repo
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => setActiveImportModal('url')}
-                disabled={isImporting}
-              >
-                <Globe className="mr-2 h-4 w-4" aria-hidden="true" />
-                Import from URL
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+      <div className="flex h-full flex-col">
+        <SitesHeader
+          query={query}
+          onQueryChange={setQuery}
+          showSearch={showSearch}
+          signedIn={signedIn}
+          accountEmail={accountEmail}
+          cloudUsage={cloudUsage}
+          importDisabled={isImporting}
+          onUploadZip={() => fileInputRef.current?.click()}
+          onImportGitHub={() => setActiveImportModal('github')}
+          onImportUrl={() => setActiveImportModal('url')}
+          onCreate={() => openCreateSite()}
+          onSignIn={() => openSignIn()}
+          onAccount={() => navigate('/account')}
+          onBilling={() => void fixBilling()}
+          onSignOut={() => void handleSignOut()}
+        />
 
-          {signedIn ? (
-            <>
-              <Button
-                type="button"
-                variant={headerCreateIsOutline ? 'outline' : 'default'}
-                className="rounded-full"
-                onClick={() => openCreateSite()}
-              >
-                Create a site
-              </Button>
+        <div className="flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-[1000px] space-y-6 p-6 md:p-10">
+            {billing ? <BillingBanner billing={billing} onFixBilling={() => void fixBilling()} /> : null}
 
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
+            <div>
+              <h1 className="text-3xl font-bold">{title}</h1>
+              {filter === 'local' && localRows.length > 0 ? (
+                <div className="mt-1 space-y-1">
+                  <p className="text-muted-foreground">
+                    Your browser can delete these sites. Back up the ones you want to keep.
+                  </p>
+                  <button
                     type="button"
-                    variant="outline"
-                    className="h-9 gap-2 rounded-full pl-3 pr-1.5"
+                    className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                    onClick={handleBackUpSites}
                   >
-                    <span className="hidden max-w-48 truncate text-sm sm:inline">
-                      {accountEmail ?? 'Account'}
-                    </span>
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-[10px] font-semibold text-background">
-                      {initialsFor(accountEmail)}
-                    </span>
-                    <ChevronDown className="h-3 w-3 opacity-70" aria-hidden="true" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-64">
-                  <div className="px-2 py-1.5">
-                    <p className="truncate text-sm font-semibold">{accountEmail}</p>
-                    {cloudCountKnown ? (
-                      <p className="text-xs text-muted-foreground">
-                        {cloudCount} of {maxSites} cloud {maxSites === 1 ? 'site' : 'sites'}
-                      </p>
-                    ) : null}
-                  </div>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => navigate('/account')}>
-                    <User className="h-4 w-4" aria-hidden="true" />
-                    Account
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => void fixBilling()}>
-                    <CreditCard className="h-4 w-4" aria-hidden="true" />
-                    Billing
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => void handleSignOut()}>
-                    <LogOut className="h-4 w-4" aria-hidden="true" />
-                    Sign out
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </>
-          ) : (
-            <>
-              <Button type="button" variant="ghost" onClick={() => openSignIn()}>
-                Sign in
-              </Button>
-              <Button
-                type="button"
-                variant={headerCreateIsOutline ? 'outline' : 'default'}
-                className="rounded-full"
-                onClick={() => openCreateSite()}
-              >
-                Create a site
-              </Button>
-            </>
-          )}
-        </div>
-      </UnifiedHeader>
-
-      {billing ? <BillingBanner billing={billing} onFixBilling={() => void fixBilling()} /> : null}
-
-      <StorageNoticeBanner
-        sites={rows
-          .filter((row) => row.kind === 'local' && row.localSiteId)
-          .map((row) => ({ siteId: row.localSiteId as string, title: row.name }))}
-      />
-
-      <main className="mx-auto max-w-5xl p-4">
-        {!hasSites ? (
-          signedIn ? (
-            <div className="flex flex-col items-center justify-center py-24 text-center">
-              <h1 className="font-serif text-4xl text-foreground">No sites yet</h1>
-              <Button type="button" className="mt-6 rounded-full" onClick={() => openCreateSite()}>
-                Create a site
-              </Button>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center justify-center py-24 text-center">
-              <h1 className="font-serif text-4xl text-foreground">Welcome to Sparktype</h1>
-              <Button type="button" className="mt-6 rounded-full" onClick={() => openCreateSite()}>
-                Create a site
-              </Button>
-              <button
-                type="button"
-                className="mt-4 text-sm underline underline-offset-4 hover:text-foreground"
-                onClick={() => openSignIn()}
-              >
-                Sign in to see your cloud sites
-              </button>
-            </div>
-          )
-        ) : (
-          <>
-            <div className="my-8 flex items-center justify-between gap-4">
-              <h1 className="font-serif text-4xl text-foreground">Your sites</h1>
-              {cloudCountKnown ? (
-                <p className="text-sm text-muted-foreground">
-                  {cloudCount} of {maxSites} cloud {maxSites === 1 ? 'site' : 'sites'}
-                </p>
+                    Back up sites
+                  </button>
+                </div>
               ) : null}
             </div>
 
-            {!signedIn ? (
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
-                <span className="flex items-center gap-2">
-                  <Cloud className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                  {counts.cloud > 0
-                    ? 'Sign in to sync your changes.'
-                    : 'Sign in to see your cloud sites.'}
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="rounded-full"
-                  onClick={() => openSignIn()}
-                >
-                  Sign in
-                </Button>
-              </div>
-            ) : null}
+            {!signedIn && filter !== 'cloud' && hasSites
+              ? signInRow(counts.cloud > 0 ? 'Sign in to sync your changes.' : 'Sign in to see your cloud sites.')
+              : null}
+            {!signedIn && filter === 'all' && !hasSites ? signInRow('Sign in to see your cloud sites.') : null}
 
-            <SitesToolbar
-              filter={filter}
-              onFilterChange={setFilter}
-              query={query}
-              onQueryChange={setQuery}
-              hasCloudRows={counts.cloud > 0}
-              totalRows={counts.total}
-            />
-
-            <BackupReminderBanner
-              sites={validSites}
-              onExport={(siteId) => void exportBackup(siteId)}
-            />
+            <BackupReminderBanner sites={validSites} onExport={(siteId) => void exportBackup(siteId)} />
 
             {signedIn && remoteStatus === 'error' ? (
               <div
                 role="alert"
-                className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm"
               >
                 <span className="flex items-center gap-2">
                   <AlertCircle className="h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
                   Couldn&apos;t load your cloud sites. Check your connection and try again.
                 </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void refreshRemoteSites()}
-                >
+                <Button type="button" variant="outline" size="sm" onClick={() => void refreshRemoteSites()}>
                   Try again
                 </Button>
               </div>
             ) : null}
 
-            {noSearchMatches ? (
-              <div className="py-16 text-center">
-                <h2 className="text-lg font-semibold text-foreground">
-                  No sites match &quot;{query.trim()}&quot;
-                </h2>
-                <p className="mt-1 text-sm text-muted-foreground">Check the spelling.</p>
+            {body}
+          </div>
+        </div>
+      </div>
+
+      <Dialog open={isBackupPickerOpen} onOpenChange={setIsBackupPickerOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Back up a site</DialogTitle>
+            <DialogDescription>Choose the site to back up.</DialogDescription>
+          </DialogHeader>
+          <ul className="space-y-1">
+            {localRows.map((row) => (
+              <li key={row.key}>
                 <Button
                   type="button"
-                  variant="outline"
-                  className="mt-4"
-                  onClick={() => setQuery('')}
+                  variant="ghost"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    setIsBackupPickerOpen(false);
+                    if (row.localSiteId) void exportBackup(row.localSiteId);
+                  }}
                 >
-                  Clear search
+                  {row.name}
                 </Button>
-              </div>
-            ) : (
-              <SitesTable
-                rows={visibleRows}
-                showStatus={showStatus}
-                loading={isCloudLoading}
-                onOpen={handleOpen}
-                onOpenRemote={handleOpenRemote}
-                onVisit={handleVisit}
-                onSettings={handleSettings}
-                onDownloadLocalCopy={(row) => void handleDownloadLocalCopy(row)}
-                onMoveToCloud={handleMoveToCloud}
-                onExport={handleExport}
-                onDelete={setDeleteTarget}
-                onTakeOnline={handleTakeOnline}
-                onTakeOffline={handleTakeOffline}
-                onFixBilling={() => void fixBilling()}
-              />
-            )}
-          </>
-        )}
-      </main>
+              </li>
+            ))}
+          </ul>
+        </DialogContent>
+      </Dialog>
 
       <input
         type="file"
