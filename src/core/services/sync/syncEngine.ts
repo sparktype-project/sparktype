@@ -356,6 +356,19 @@ class SyncEngineInstance implements SyncEngine {
       deps.cleanupDelay ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
+  /**
+   * The signed-in account's id, to stamp on a new sync record. A failure leaves the record
+   * without an owner; the account store backfills it on the next refresh.
+   */
+  private async currentOwnerId(): Promise<string | undefined> {
+    try {
+      const { id } = await this.client.me();
+      return id || undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   // --- public surface -------------------------------------------------------------------
 
   async connect(
@@ -371,6 +384,7 @@ class SyncEngineInstance implements SyncEngine {
       }
 
       const { site, snapshot, skipped } = await loadLocalSnapshot(siteId);
+      const ownerId = await this.currentOwnerId();
       const name = site.manifest.title?.trim() || siteId;
       const remote = await this.client.createSite(name, options.slug);
 
@@ -397,6 +411,7 @@ class SyncEngineInstance implements SyncEngine {
       const state: ServicesSyncState = {
         siteId,
         remoteSiteId: remote.id,
+        ...(ownerId ? { ownerId } : {}),
         lastSyncedRevision: pushed.revision,
         baseIndex: snapshot.index,
         lastBuiltHash: pushed.plan.builtHash,
@@ -429,6 +444,7 @@ class SyncEngineInstance implements SyncEngine {
     // local lock can be taken on the right site. Nothing is written until the lock is held.
     const remote = await this.client.getSite(remoteSiteId);
     if (remote.currentRevision === null) throw new ServiceError('invalid');
+    const ownerId = await this.currentOwnerId();
 
     const pulled = await pullRevision(this.client, remoteSiteId, remote.currentRevision, undefined, {
       onProgress: options.onProgress,
@@ -461,6 +477,7 @@ class SyncEngineInstance implements SyncEngine {
       const state: ServicesSyncState = {
         siteId,
         remoteSiteId,
+        ...(ownerId ? { ownerId } : {}),
         lastSyncedRevision: remote.currentRevision,
         baseIndex: pulled.index,
         lastBuiltHash: pulled.builtIndex ? await treeIndexHash(pulled.builtIndex) : null,
