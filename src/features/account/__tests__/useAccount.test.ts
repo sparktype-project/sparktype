@@ -13,6 +13,8 @@ const auth = {
   revokeOtherSessions: vi.fn(),
   updateName: vi.fn(),
   getAccount: vi.fn(),
+  acceptTerms: vi.fn(),
+  setMarketing: vi.fn(),
 };
 
 const ACCOUNT: AuthAccount = {
@@ -21,6 +23,9 @@ const ACCOUNT: AuthAccount = {
   emailVerified: true,
   hasPassword: true,
   recentSignIn: true,
+  termsAccepted: true,
+  termsVersion: '2026-12-13',
+  marketingSubscribed: false,
 };
 
 describe('useAccount', () => {

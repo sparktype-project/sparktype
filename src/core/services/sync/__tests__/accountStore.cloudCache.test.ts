@@ -73,6 +73,16 @@ function createFakeClient() {
     listSites: vi.fn(async (): Promise<RemoteSite[]> => [remoteSite('remote-a')]),
     getBilling: vi.fn(async (): Promise<BillingSummary> => billing()),
     signOut: vi.fn(async (): Promise<void> => {}),
+    getAccount: vi.fn(async () => ({
+      email: 'person@example.test',
+      name: 'Person',
+      emailVerified: true,
+      hasPassword: true,
+      recentSignIn: true,
+      termsAccepted: true,
+      termsVersion: '2026-12-13',
+      marketingSubscribed: false,
+    })),
   };
 }
 

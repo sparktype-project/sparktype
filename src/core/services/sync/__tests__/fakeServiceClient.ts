@@ -15,6 +15,7 @@
  * Ids and timestamps are deterministic so runs do not depend on the clock.
  */
 import { ServiceError } from '../serviceClient';
+import type { AuthAccount } from '../authClient';
 import type {
   BillingSummary,
   PrepareMissing,
@@ -40,6 +41,9 @@ export type FakeServiceMethod =
   | 'openPortal'
   | 'checkSlug'
   | 'signOut'
+  | 'getAccount'
+  | 'acceptTerms'
+  | 'setMarketing'
   | 'prepare'
   | 'uploadBlob'
   | 'commit'
@@ -93,8 +97,20 @@ export interface FakeServiceClient extends ServiceClient {
   readonly siteCreations: Array<{ name: string; slug?: string }>;
   /** The account `me` answers with; sites created while it is set belong to it, and `listSites` shows only its own. */
   user: { id: string; email: string };
+  /** The summary `getAccount` answers with; change its fields to drive terms and marketing tests. */
+  readonly account: AuthAccount;
+  /** Every version handed to `acceptTerms`, in order. */
+  readonly acceptedTermsVersions: string[];
+  /** Every value handed to `setMarketing`, in order. */
+  readonly marketingChanges: boolean[];
   /** Whether `signOut` has been called. */
   readonly signedOut: boolean;
+  /** The summary `GET /v1/account` answers with. */
+  getAccount(): Promise<AuthAccount>;
+  /** Records the version as accepted, the way the service does. */
+  acceptTerms(version: string): Promise<void>;
+  /** Records the choice, the way the service does. */
+  setMarketing(subscribed: boolean): Promise<void>;
   /** Creates a remote site with no revisions and returns it. */
   addSite(name: string): RemoteSite;
   /** Stores blob bytes as if they had been uploaded. */
@@ -156,6 +172,9 @@ export function createFakeServiceClient(): FakeServiceClient {
     openPortal: 0,
     checkSlug: 0,
     signOut: 0,
+    getAccount: 0,
+    acceptTerms: 0,
+    setMarketing: 0,
     prepare: 0,
     uploadBlob: 0,
     commit: 0,
@@ -167,6 +186,18 @@ export function createFakeServiceClient(): FakeServiceClient {
   const slugAvailability = new Map<string, SlugCheck>();
   const slugChecks: string[] = [];
   const siteCreations: Array<{ name: string; slug?: string }> = [];
+  const acceptedTermsVersions: string[] = [];
+  const marketingChanges: boolean[] = [];
+  const account: AuthAccount = {
+    email: 'person@example.test',
+    name: 'Person',
+    emailVerified: true,
+    hasPassword: true,
+    recentSignIn: true,
+    termsAccepted: true,
+    termsVersion: '2026-12-13',
+    marketingSubscribed: false,
+  };
 
   let billing = defaultBillingSummary();
   let checkoutUrl = 'https://checkout.fake.invalid/session';
@@ -273,6 +304,9 @@ export function createFakeServiceClient(): FakeServiceClient {
     },
     slugChecks,
     siteCreations,
+    account,
+    acceptedTermsVersions,
+    marketingChanges,
     get user() {
       return user;
     },
@@ -373,6 +407,25 @@ export function createFakeServiceClient(): FakeServiceClient {
     signOut() {
       return invoke('signOut', [], () => {
         signedOut = true;
+      });
+    },
+
+    getAccount() {
+      return invoke('getAccount', [], () => ({ ...account }));
+    },
+
+    acceptTerms(version) {
+      return invoke('acceptTerms', [version], () => {
+        acceptedTermsVersions.push(version);
+        account.termsAccepted = true;
+        account.termsVersion = version;
+      });
+    },
+
+    setMarketing(subscribed) {
+      return invoke('setMarketing', [subscribed], () => {
+        marketingChanges.push(subscribed);
+        account.marketingSubscribed = subscribed;
       });
     },
 

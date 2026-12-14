@@ -13,6 +13,7 @@
  */
 import { sha256Hex } from './hash';
 import { isSafeNavigationUrl } from './safeUrl';
+import { reportTermsNotAccepted } from './termsGate';
 import type { TreeIndex } from './types';
 
 export type ServiceErrorCode =
@@ -31,7 +32,8 @@ export type ServiceErrorCode =
   | 'slug_taken'
   | 'slug_invalid'
   | 'not_ready'
-  | 'email_not_verified';
+  | 'email_not_verified'
+  | 'terms_not_accepted';
 
 const ERROR_MESSAGES: Record<ServiceErrorCode, string> = {
   stale: 'The site changed on another device. Syncing again should fix it.',
@@ -50,6 +52,7 @@ const ERROR_MESSAGES: Record<ServiceErrorCode, string> = {
   slug_invalid: 'That address cannot be used.',
   not_ready: 'The site is not ready to go online yet. Try again in a minute.',
   email_not_verified: 'Verify your email to continue.',
+  terms_not_accepted: 'Accept the terms to use Sparktype Cloud.',
 };
 
 export class ServiceError extends Error {
@@ -215,6 +218,12 @@ export function createServiceClient(options: {
       }
       if (status === 403) {
         if (code === 'email_not_verified') return new ServiceError('email_not_verified', status);
+        if (code === 'terms_not_accepted') {
+          // The account store opens the terms dialog; the caller still gets the refusal and can
+          // retry the action once the terms are accepted.
+          reportTermsNotAccepted();
+          return new ServiceError('terms_not_accepted', status);
+        }
         return code === 'account_suspended' || code === 'site_suspended'
           ? new ServiceError('suspended', status, { message })
           : new ServiceError('forbidden', status);

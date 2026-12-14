@@ -13,6 +13,7 @@ import {
 } from '../accountStore';
 import type { RemoteSite } from '../serviceClient';
 import { ServiceError } from '../serviceClient';
+import type { AuthAccount } from '../authClient';
 import { useServicesSyncStore } from '../servicesSyncStore';
 import { servicesSyncState } from '../syncState';
 import type { ServicesSyncState } from '../syncState';
@@ -73,6 +74,21 @@ function createFakeClient() {
     listSites: vi.fn(async (): Promise<RemoteSite[]> => [remoteSite('remote-a')]),
     getBilling: vi.fn(async (): Promise<BillingSummary> => billing()),
     signOut: vi.fn(async (): Promise<void> => {}),
+    getAccount: vi.fn(async () => accountSummary()),
+  };
+}
+
+function accountSummary(overrides: Partial<AuthAccount> = {}): AuthAccount {
+  return {
+    email: 'person@example.test',
+    name: 'Person',
+    emailVerified: true,
+    hasPassword: true,
+    recentSignIn: true,
+    termsAccepted: true,
+    termsVersion: '2026-12-13',
+    marketingSubscribed: false,
+    ...overrides,
   };
 }
 
@@ -138,6 +154,55 @@ describe('useAccountStore', () => {
     expect(client.me).toHaveBeenCalledTimes(1);
     expect(client.getBilling).toHaveBeenCalledTimes(1);
     expect(client.listSites).toHaveBeenCalledTimes(1);
+  });
+
+  test('a signed-in refresh loads the terms and marketing state', async () => {
+    const client = createFakeClient();
+    client.getAccount.mockResolvedValueOnce(
+      accountSummary({ termsAccepted: false, termsVersion: '2027-01-01', marketingSubscribed: true }),
+    );
+    setAccountClientGetter(() => client);
+
+    await useAccountStore.getState().refresh();
+
+    const state = useAccountStore.getState();
+    expect(client.getAccount).toHaveBeenCalledTimes(1);
+    expect(state.termsAccepted).toBe(false);
+    expect(state.termsVersion).toBe('2027-01-01');
+    expect(state.marketingSubscribed).toBe(true);
+  });
+
+  test('a failed account summary keeps the terms state already shown', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+    expect(useAccountStore.getState().termsAccepted).toBe(true);
+
+    client.getAccount.mockRejectedValueOnce(serverError());
+    client.getBilling.mockRejectedValueOnce(serverError());
+    client.listSites.mockRejectedValueOnce(serverError());
+    await useAccountStore.getState().refresh();
+
+    expect(useAccountStore.getState().termsAccepted).toBe(true);
+    expect(useAccountStore.getState().termsVersion).toBe('2026-12-13');
+  });
+
+  test('a refusal for the terms opens the dialog and keeps the account signed in', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+
+    useAccountStore.getState().markTermsRequired();
+
+    const state = useAccountStore.getState();
+    expect(state.status).toBe('signed-in');
+    expect(state.termsAccepted).toBe(false);
+    expect(state.termsBlockedCount).toBe(1);
+
+    useAccountStore.getState().markTermsAccepted('2026-12-13');
+
+    expect(useAccountStore.getState().termsAccepted).toBe(true);
+    expect(useAccountStore.getState().termsVersion).toBe('2026-12-13');
   });
 
   test('a 401 signs out and clears billing and cloud sites', async () => {

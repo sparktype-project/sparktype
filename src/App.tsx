@@ -15,6 +15,7 @@ import { getSyncEngine } from './features/sync/engineInstance';
 import { startAccountSync } from './core/services/sync/accountStore';
 import { PAGE_PUBLISH_ROUTE, SITE_PUBLISH_ROUTE } from './features/publishing/routes';
 import { VerifyEmailDialogHost } from './features/sync/VerifyEmailDialogHost';
+import { TermsDialogHost } from './features/sync/TermsDialog';
 import { SitesLayout } from './features/sites/SitesLayout';
 // --- Code-Splitting Page Imports using React.lazy ---
 // This is a best practice to keep the initial bundle size small.
@@ -200,6 +201,7 @@ export default function App() {
             <Toaster richColors position="top-center" />
             <BackupReminderToast />
             <VerifyEmailDialogHost />
+            <TermsDialogHost />
     </>
   );
 }

@@ -19,6 +19,7 @@ export type AuthErrorKind =
   | 'invalid_credentials'
   | 'too_many_attempts'
   | 'email_not_verified'
+  | 'terms_required'
   | 'password_breached'
   | 'password_too_short'
   | 'reauth_required'
@@ -36,11 +37,13 @@ export const INVALID_CREDENTIALS_MESSAGE = 'Email or password is incorrect';
 /** Neutral wording; the sign-in screen adds the sign-in-link suggestion where it belongs. */
 export const TOO_MANY_ATTEMPTS_MESSAGE = 'Too many attempts. Try again in a few minutes';
 export const REAUTH_REQUIRED_MESSAGE = 'Sign in again to change your password';
+export const TERMS_REQUIRED_MESSAGE = 'Accept the terms to create an account';
 
 const AUTH_ERROR_MESSAGES: Record<AuthErrorKind, string> = {
   invalid_credentials: INVALID_CREDENTIALS_MESSAGE,
   too_many_attempts: TOO_MANY_ATTEMPTS_MESSAGE,
   email_not_verified: 'Verify your email to continue',
+  terms_required: TERMS_REQUIRED_MESSAGE,
   password_breached: BREACHED_PASSWORD_MESSAGE,
   password_too_short: WEAK_PASSWORD_MESSAGE,
   reauth_required: REAUTH_REQUIRED_MESSAGE,
@@ -83,6 +86,12 @@ export interface AuthAccount {
    * `undefined` means the service did not say; only an explicit `false` means "too old".
    */
   recentSignIn?: boolean;
+  /** Whether the account has accepted the current terms version. */
+  termsAccepted: boolean;
+  /** The version the service is asking for, recorded by `acceptTerms`. */
+  termsVersion: string;
+  /** Whether the account wants product news and tips. Never inferred from the terms. */
+  marketingSubscribed: boolean;
 }
 
 export interface SignUpInput {
@@ -92,6 +101,10 @@ export interface SignUpInput {
   /** Where the verification link sends the person after verifying. */
   callbackURL?: string;
   captchaToken?: string | null;
+  /** The required terms checkbox. The service refuses a sign-up without it. */
+  acceptTerms: boolean;
+  /** The optional marketing checkbox; unticked by default. */
+  marketing: boolean;
 }
 
 export interface SignInInput {
@@ -122,6 +135,10 @@ export interface AuthClient {
   revokeOtherSessions(): Promise<void>;
   updateName(name: string): Promise<void>;
   getAccount(): Promise<AuthAccount>;
+  /** Record acceptance of the current terms version. Idempotent on the service. */
+  acceptTerms(version: string): Promise<void>;
+  /** Change the marketing choice. The service stores the row, independent of the terms. */
+  setMarketing(subscribed: boolean): Promise<void>;
 }
 
 type ErrorContext = 'sign-in' | 'password' | 'generic';
@@ -234,6 +251,10 @@ export async function authErrorFromResponse(
     return new AuthError('email_not_verified', status);
   }
 
+  if (upper === 'TERMS_REQUIRED' || code === 'terms_required') {
+    return new AuthError('terms_required', status, { message: TERMS_REQUIRED_MESSAGE });
+  }
+
   if (status === 403 && code === 'reauth_required') {
     return new AuthError('reauth_required', status);
   }
@@ -287,7 +308,7 @@ export function createAuthClient(options: {
 
   async function request(
     path: string,
-    init: { method?: 'GET' | 'POST'; body?: unknown; captchaToken?: string | null } = {},
+    init: { method?: 'GET' | 'POST' | 'PUT'; body?: unknown; captchaToken?: string | null } = {},
     context: ErrorContext = 'generic',
   ): Promise<unknown> {
     const hasBody = init.body !== undefined;
@@ -318,6 +339,10 @@ export function createAuthClient(options: {
       hasPassword: record.hasPassword === true,
       recentSignIn:
         typeof record.recentSignIn === 'boolean' ? record.recentSignIn : undefined,
+      // Fail closed: a service answer without the field must still show the terms dialog.
+      termsAccepted: record.termsAccepted === true,
+      termsVersion: typeof record.termsVersion === 'string' ? record.termsVersion : '',
+      marketingSubscribed: record.marketingSubscribed === true,
     };
   }
 
@@ -332,6 +357,8 @@ export function createAuthClient(options: {
             password: input.password,
             name: input.name,
             ...(input.callbackURL ? { callbackURL: input.callbackURL } : {}),
+            acceptTerms: input.acceptTerms,
+            marketing: input.marketing,
           },
           captchaToken: input.captchaToken,
         },
@@ -406,6 +433,14 @@ export function createAuthClient(options: {
 
     async getAccount() {
       return accountFromResponse(await request('/v1/account'));
+    },
+
+    async acceptTerms(version) {
+      await request('/v1/account/terms', { method: 'POST', body: { version } });
+    },
+
+    async setMarketing(subscribed) {
+      await request('/v1/account/marketing', { method: 'PUT', body: { subscribed } });
     },
   };
 }

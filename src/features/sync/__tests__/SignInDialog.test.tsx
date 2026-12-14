@@ -41,6 +41,8 @@ const auth = {
   revokeOtherSessions: vi.fn(),
   updateName: vi.fn(),
   getAccount: vi.fn(),
+  acceptTerms: vi.fn(),
+  setMarketing: vi.fn(),
 };
 
 type DialogProps = ComponentProps<typeof SignInDialog>;
@@ -52,6 +54,11 @@ function renderDialog(props: Partial<DialogProps> = {}) {
 /** The mocked widget hands a token over when its button is clicked. */
 async function primeCaptcha(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Turnstile test token' }));
+}
+
+/** Tick the required sign-up terms box. */
+async function tickTerms(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('checkbox', { name: 'I agree to the terms and privacy policy' }));
 }
 
 async function signInAs(
@@ -213,6 +220,7 @@ describe('SignInDialog', () => {
 
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await user.type(screen.getByLabelText('Password'), 'short');
+    await tickTerms(user);
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
     expect(await screen.findByText('Use at least 10 characters')).toBeInTheDocument();
@@ -229,12 +237,102 @@ describe('SignInDialog', () => {
         name: 'alex',
         callbackURL: window.location.origin,
         captchaToken: 'captcha-token',
+        acceptTerms: true,
+        marketing: false,
       }),
     );
     expect(
       await screen.findByText('We sent a link to alex@example.com. Open it to verify your account.'),
     ).toBeInTheDocument();
     expect(onSent).toHaveBeenCalledWith('alex@example.com');
+  });
+
+  test('the create-account button waits for the required terms box', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.click(screen.getByRole('button', { name: 'Create an account' }));
+    await primeCaptcha(user);
+    await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+    await user.type(screen.getByLabelText('Password'), 'longenough');
+
+    const submit = screen.getByRole('button', { name: 'Create account' });
+    expect(submit).toBeDisabled();
+
+    const terms = screen.getByRole('checkbox', {
+      name: 'I agree to the terms and privacy policy',
+    });
+    expect(screen.getByRole('link', { name: 'terms' })).toHaveAttribute(
+      'href',
+      'https://sparktype.org/terms',
+    );
+    expect(screen.getByRole('link', { name: 'privacy policy' })).toHaveAttribute(
+      'href',
+      'https://sparktype.org/privacy',
+    );
+    for (const link of screen.getAllByRole('link', { name: /terms|privacy policy/ })) {
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+
+    await user.click(terms);
+    expect(submit).not.toBeDisabled();
+  });
+
+  test('the marketing box starts unticked and is sent as false unless chosen', async () => {
+    auth.signUp.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.click(screen.getByRole('button', { name: 'Create an account' }));
+    const marketing = screen.getByRole('checkbox', { name: 'Email me product news and tips' });
+    expect(marketing).toHaveAttribute('aria-checked', 'false');
+
+    await primeCaptcha(user);
+    await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+    await user.type(screen.getByLabelText('Password'), 'longenough');
+    await tickTerms(user);
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    await waitFor(() => expect(auth.signUp).toHaveBeenCalledTimes(1));
+    expect(auth.signUp.mock.calls[0][0]).toMatchObject({ marketing: false });
+  });
+
+  test('a ticked marketing box is sent as true', async () => {
+    auth.signUp.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.click(screen.getByRole('button', { name: 'Create an account' }));
+    await primeCaptcha(user);
+    await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+    await user.type(screen.getByLabelText('Password'), 'longenough');
+    await tickTerms(user);
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Email me product news and tips' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    await waitFor(() =>
+      expect(auth.signUp).toHaveBeenCalledWith(
+        expect.objectContaining({ acceptTerms: true, marketing: true }),
+      ),
+    );
+  });
+
+  test('a TERMS_REQUIRED refusal says to accept the terms', async () => {
+    auth.signUp.mockRejectedValue(new AuthError('terms_required'));
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.click(screen.getByRole('button', { name: 'Create an account' }));
+    await primeCaptcha(user);
+    await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+    await user.type(screen.getByLabelText('Password'), 'longenough');
+    await tickTerms(user);
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByText('Accept the terms to create an account')).toBeInTheDocument();
   });
 
   test('shows the breach message verbatim under the password field', async () => {
@@ -246,6 +344,7 @@ describe('SignInDialog', () => {
     await primeCaptcha(user);
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await user.type(screen.getByLabelText('Password'), 'longenough');
+    await tickTerms(user);
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
     expect(await screen.findByText(BREACHED_PASSWORD_MESSAGE)).toBeInTheDocument();
@@ -263,6 +362,7 @@ describe('SignInDialog', () => {
     await primeCaptcha(user);
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await user.type(screen.getByLabelText('Password'), 'longenough');
+    await tickTerms(user);
     await user.click(screen.getByRole('button', { name: 'Create account' }));
     await screen.findByText(/Open it to verify your account/);
 
@@ -539,6 +639,7 @@ describe('SignInDialog', () => {
     await primeCaptcha(user);
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await user.type(screen.getByLabelText('Password'), 'longenough');
+    await tickTerms(user);
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
     expect(await screen.findByText(CAPTCHA_FAILED_MESSAGE)).toBeInTheDocument();
@@ -678,6 +779,9 @@ describe('SignInDialog', () => {
       emailVerified: false,
       hasPassword: true,
       recentSignIn: false,
+      termsAccepted: true,
+      termsVersion: '2026-12-13',
+      marketingSubscribed: false,
     };
     auth.getAccount.mockResolvedValue(account);
     renderDialog({ mode: 'verify-email' });
@@ -712,6 +816,9 @@ describe('SignInDialog', () => {
         name: 'Someone',
         emailVerified: false,
         hasPassword: true,
+        termsAccepted: true,
+        termsVersion: '2026-12-13',
+        marketingSubscribed: false,
       });
     });
   });

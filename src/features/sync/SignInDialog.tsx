@@ -16,6 +16,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Mail } from 'lucide-react';
 import { Button } from '@/core/components/ui/button';
+import { Checkbox } from '@/core/components/ui/checkbox';
 import { Input } from '@/core/components/ui/input';
 import { Label } from '@/core/components/ui/label';
 import {
@@ -30,6 +31,7 @@ import { useAccountStore } from '@/core/services/sync/accountStore';
 import {
   AuthError,
   INVALID_CREDENTIALS_MESSAGE,
+  TERMS_REQUIRED_MESSAGE,
   WEAK_PASSWORD_MESSAGE,
   getAuthClient,
 } from '@/core/services/sync/authClient';
@@ -80,6 +82,8 @@ const VERIFICATION_EXPIRED_BODY =
   'Verification links only work for a short time, and once. We can send you a new one.';
 const FOOTNOTE = 'Protected by Cloudflare Turnstile';
 const RESEND_SENT = 'Email sent';
+const TERMS_URL = 'https://sparktype.org/terms';
+const PRIVACY_URL = 'https://sparktype.org/privacy';
 /** The sign-in screen keeps the recovery suggestion; other 429 notices stay neutral. */
 export const THROTTLED_NOTICE =
   'Too many attempts. Try again in a few minutes, or email yourself a sign-in link.';
@@ -180,6 +184,10 @@ export function SignInDialog({
   const [emailLoading, setEmailLoading] = useState(false);
   /** The sign-in screen starts with the email alone; choosing a password reveals that field. */
   const [passwordStep, setPasswordStep] = useState(false);
+  /** The required sign-up checkbox; the submit button waits for it. */
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  /** The optional marketing checkbox: always unticked until the person chooses. */
+  const [marketing, setMarketing] = useState(false);
   /** The callback and purpose of the last magic link, so Resend keeps the same destination. */
   const [magicLinkCallback, setMagicLinkCallback] = useState(() => window.location.origin);
   const [magicLinkForgot, setMagicLinkForgot] = useState(false);
@@ -226,6 +234,8 @@ export function SignInDialog({
     setCaptchaFailed(false);
     setEmailLoading(false);
     setPasswordStep(false);
+    setAcceptedTerms(false);
+    setMarketing(false);
     setMagicLinkCallback(window.location.origin);
     setMagicLinkForgot(false);
     resetCooldown();
@@ -244,6 +254,8 @@ export function SignInDialog({
     setCaptchaFailed(false);
     setEmailLoading(false);
     setPasswordStep(false);
+    setAcceptedTerms(false);
+    setMarketing(false);
     setMagicLinkCallback(window.location.origin);
     setMagicLinkForgot(false);
     resetCooldown();
@@ -406,6 +418,12 @@ export function SignInDialog({
     if (busy) return;
 
     resetErrors();
+
+    if (!acceptedTerms) {
+      setFormError(TERMS_REQUIRED_MESSAGE);
+      return;
+    }
+
     const address = validatedEmail();
     if (!address) return;
 
@@ -424,6 +442,8 @@ export function SignInDialog({
         name: address.split('@')[0] || address,
         callbackURL: window.location.origin,
         captchaToken,
+        acceptTerms: true,
+        marketing,
       });
       setEmail(address);
       setScreen('check-email');
@@ -434,6 +454,10 @@ export function SignInDialog({
         if (error.kind === 'password_breached' || error.kind === 'password_too_short') {
           setPasswordError(error.message);
           passwordRef.current?.focus();
+          return;
+        }
+        if (error.kind === 'terms_required') {
+          setFormError(TERMS_REQUIRED_MESSAGE);
           return;
         }
         if (error.kind === 'offline' || error.kind === 'server') {
@@ -806,10 +830,64 @@ export function SignInDialog({
               )}
             </div>
 
+            <div className="space-y-3">
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id="create-account-terms"
+                  checked={acceptedTerms}
+                  onCheckedChange={(checked) => {
+                    setAcceptedTerms(checked === true);
+                    setFormError(null);
+                  }}
+                  aria-label="I agree to the terms and privacy policy"
+                  className="mt-0.5"
+                />
+                <label
+                  htmlFor="create-account-terms"
+                  className="text-xs leading-relaxed text-muted-foreground"
+                >
+                  I agree to the{' '}
+                  <a
+                    href={TERMS_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-foreground underline underline-offset-4"
+                  >
+                    terms
+                  </a>{' '}
+                  and{' '}
+                  <a
+                    href={PRIVACY_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-foreground underline underline-offset-4"
+                  >
+                    privacy policy
+                  </a>
+                </label>
+              </div>
+
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id="create-account-marketing"
+                  checked={marketing}
+                  onCheckedChange={(checked) => setMarketing(checked === true)}
+                  aria-label="Email me product news and tips"
+                  className="mt-0.5"
+                />
+                <label
+                  htmlFor="create-account-marketing"
+                  className="text-xs leading-relaxed text-muted-foreground"
+                >
+                  Email me product news and tips
+                </label>
+              </div>
+            </div>
+
             <Button
               type="submit"
               className="w-full rounded-full"
-              disabled={busy !== null || !captchaReady}
+              disabled={busy !== null || !captchaReady || !acceptedTerms}
             >
               Create account
             </Button>

@@ -68,6 +68,8 @@ describe('createAuthClient', () => {
       name: 'alex',
       callbackURL: 'https://app.test',
       captchaToken: 'turnstile-2',
+      acceptTerms: true,
+      marketing: false,
     });
 
     const { url, init, headers } = lastCall(fetchImpl);
@@ -78,6 +80,8 @@ describe('createAuthClient', () => {
       password: 'longenough',
       name: 'alex',
       callbackURL: 'https://app.test',
+      acceptTerms: true,
+      marketing: false,
     });
   });
 
@@ -160,6 +164,9 @@ describe('createAuthClient', () => {
         emailVerified: true,
         hasPassword: false,
         recentSignIn: true,
+        termsAccepted: true,
+        termsVersion: '2026-12-13',
+        marketingSubscribed: true,
       }),
     );
 
@@ -169,6 +176,9 @@ describe('createAuthClient', () => {
       emailVerified: true,
       hasPassword: false,
       recentSignIn: true,
+      termsAccepted: true,
+      termsVersion: '2026-12-13',
+      marketingSubscribed: true,
     });
 
     const { url, init } = lastCall(fetchImpl);
@@ -177,7 +187,7 @@ describe('createAuthClient', () => {
     expect(init.credentials).toBe('include');
   });
 
-  test('leaves recentSignIn undefined when the service omits it', async () => {
+  test('leaves recentSignIn undefined when the service omits it, and fails closed on terms', async () => {
     const { client } = makeClient(() =>
       jsonResponse({
         email: 'a@b.test',
@@ -193,12 +203,53 @@ describe('createAuthClient', () => {
       emailVerified: true,
       hasPassword: true,
       recentSignIn: undefined,
+      termsAccepted: false,
+      termsVersion: '',
+      marketingSubscribed: false,
     });
   });
 
   test('rejects a malformed account answer', async () => {
     const { client } = makeClient(() => jsonResponse({ name: 'Alex' }));
     await expectAuthError(client.getAccount(), 'invalid');
+  });
+
+  test('records terms acceptance and the marketing choice', async () => {
+    const { client, fetchImpl } = makeClient();
+
+    await client.acceptTerms('2026-12-13');
+    let { url, init } = lastCall(fetchImpl);
+    expect(url).toBe('http://service.test/v1/account/terms');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({ version: '2026-12-13' });
+
+    await client.setMarketing(true);
+    ({ url, init } = lastCall(fetchImpl));
+    expect(url).toBe('http://service.test/v1/account/marketing');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(String(init.body))).toEqual({ subscribed: true });
+  });
+
+  test('a TERMS_REQUIRED refusal is its own kind with the sign-up wording', async () => {
+    const { client } = makeClient(() =>
+      jsonResponse({ code: 'TERMS_REQUIRED', message: 'Accept the terms to create an account' }, 400),
+    );
+
+    const error = await client
+      .signUp({
+        email: 'a@b.test',
+        password: 'longenough',
+        name: 'alex',
+        acceptTerms: false,
+        marketing: false,
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(AuthError);
+    expect(error).toMatchObject({
+      kind: 'terms_required',
+      message: 'Accept the terms to create an account',
+    });
   });
 
   test('maps wrong credentials to one message', async () => {
@@ -246,7 +297,7 @@ describe('createAuthClient', () => {
       jsonResponse({ code: 'VERIFICATION_FAILED', message: 'Captcha verification failed' }, 403),
     );
     await expect(
-      rejected.client.signUp({ email: 'a@b.test', password: 'longenough', name: 'alex' }),
+      rejected.client.signUp({ email: 'a@b.test', password: 'longenough', name: 'alex', acceptTerms: true, marketing: false }),
     ).rejects.toMatchObject({
       kind: 'captcha',
       message: CAPTCHA_FAILED_MESSAGE,
@@ -273,7 +324,7 @@ describe('createAuthClient', () => {
       jsonResponse({ code: 'UNKNOWN_ERROR', message: 'Captcha verification failed' }, 400),
     );
     await expectAuthError(
-      unknown.client.signUp({ email: 'a@b.test', password: 'longenough', name: 'alex' }),
+      unknown.client.signUp({ email: 'a@b.test', password: 'longenough', name: 'alex', acceptTerms: true, marketing: false }),
       'captcha',
     );
   });
@@ -299,7 +350,7 @@ describe('createAuthClient', () => {
       ),
     );
 
-    await expect(client.signUp({ email: 'a@b.test', password: 'pwned', name: 'alex' })).rejects
+    await expect(client.signUp({ email: 'a@b.test', password: 'pwned', name: 'alex', acceptTerms: true, marketing: false })).rejects
       .toMatchObject({
         kind: 'password_breached',
         message: BREACHED_PASSWORD_MESSAGE,

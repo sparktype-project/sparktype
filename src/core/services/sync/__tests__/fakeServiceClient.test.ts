@@ -69,6 +69,32 @@ describe('fakeServiceClient billing, slug and sign-out', () => {
     expect(fake.signedOut).toBe(true);
   });
 
+  test('getAccount answers the summary, and the terms and marketing calls record it', async () => {
+    const fake = createFakeServiceClient();
+    fake.account.termsAccepted = false;
+
+    await expect(fake.getAccount()).resolves.toMatchObject({
+      email: 'person@example.test',
+      termsAccepted: false,
+      termsVersion: '2026-12-13',
+      marketingSubscribed: false,
+    });
+
+    await fake.acceptTerms('2027-01-01');
+    await fake.setMarketing(true);
+
+    expect(fake.acceptedTermsVersions).toEqual(['2027-01-01']);
+    expect(fake.marketingChanges).toEqual([true]);
+    expect(fake.calls.getAccount).toBe(1);
+    expect(fake.calls.acceptTerms).toBe(1);
+    expect(fake.calls.setMarketing).toBe(1);
+    await expect(fake.getAccount()).resolves.toMatchObject({
+      termsAccepted: true,
+      termsVersion: '2027-01-01',
+      marketingSubscribed: true,
+    });
+  });
+
   test('createSite records the optional slug and still creates the site', async () => {
     const fake = createFakeServiceClient();
 

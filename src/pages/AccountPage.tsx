@@ -26,6 +26,7 @@ import {
   hasForgotPasswordMarker,
 } from '@/features/sync/signInReturn';
 import { SignInDialog } from '@/features/sync/SignInDialog';
+import { MarketingToggle } from '@/features/sync/MarketingToggle';
 import { VERIFICATION_COOLDOWN_SECONDS } from '@/features/sync/authTiming';
 import { TurnstileWidget } from '@/features/sync/TurnstileWidget';
 import { useCooldown } from '@/features/sync/useCooldown';
@@ -457,6 +458,16 @@ export default function AccountPage() {
                   )}
                 </div>
               )}
+            </section>
+
+            <section aria-labelledby="account-marketing-heading" className="space-y-3">
+              <h2 id="account-marketing-heading" className="text-base font-semibold">
+                Marketing
+              </h2>
+              <MarketingToggle
+                subscribed={account.marketingSubscribed}
+                onChange={(subscribed) => setAccount({ ...account, marketingSubscribed: subscribed })}
+              />
             </section>
 
             <section aria-labelledby="account-password-heading" className="space-y-3">

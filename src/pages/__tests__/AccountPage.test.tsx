@@ -35,6 +35,8 @@ const auth = {
   revokeOtherSessions: vi.fn(),
   updateName: vi.fn(),
   getAccount: vi.fn(),
+  acceptTerms: vi.fn(),
+  setMarketing: vi.fn(),
 };
 
 const BASE_ACCOUNT: AuthAccount = {
@@ -43,6 +45,9 @@ const BASE_ACCOUNT: AuthAccount = {
   emailVerified: true,
   hasPassword: true,
   recentSignIn: true,
+  termsAccepted: true,
+  termsVersion: '2026-12-13',
+  marketingSubscribed: false,
 };
 
 function renderPage() {
@@ -359,6 +364,37 @@ describe('AccountPage', () => {
 
     expect(await screen.findByText('Sign in to see your account.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+  });
+
+  test('the marketing switch saves a new choice and says so', async () => {
+    auth.setMarketing.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    await loaded();
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Marketing' })).toBeInTheDocument();
+    expect(screen.getByText(/Account and billing emails are separate and always sent/)).toBeInTheDocument();
+    const toggle = screen.getByRole('switch', { name: 'Email me product news and tips' });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(toggle);
+
+    await waitFor(() => expect(auth.setMarketing).toHaveBeenCalledWith(true));
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+  });
+
+  test('a failed marketing save puts the switch back and says so', async () => {
+    auth.setMarketing.mockRejectedValue(new AuthError('server'));
+    const user = userEvent.setup();
+    await loaded();
+
+    const toggle = screen.getByRole('switch', { name: 'Email me product news and tips' });
+    await user.click(toggle);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Sparktype had a problem. Try again.',
+    );
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
   });
 
   test('a failed load can be retried', async () => {

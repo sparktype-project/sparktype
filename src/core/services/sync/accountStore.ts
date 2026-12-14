@@ -23,7 +23,9 @@
  */
 import { create } from 'zustand';
 import { getServiceClient, setDevToken } from '@/features/sync/engineInstance';
+import { getAuthClient } from './authClient';
 import type { AccountClient, BillingSummary } from './accountTypes';
+import { onTermsNotAccepted } from './termsGate';
 import type { RemoteSite } from './serviceClient';
 import { ServiceError } from './serviceClient';
 import { purgeCloudSites } from './cloudCache';
@@ -50,6 +52,20 @@ export interface AccountData extends AccountSnapshot {
   remoteStatus: RemoteStatus;
   /** When the account was last checked with the service, in milliseconds; null before the first check. */
   lastCheckedAt: number | null;
+  /**
+   * Whether the current terms version is accepted; `null` until the account summary is read.
+   * `false` opens the terms dialog and the service refuses cloud writes until it is accepted.
+   */
+  termsAccepted: boolean | null;
+  /** The version the service asks for, recorded when the dialog accepts it. */
+  termsVersion: string | null;
+  /** The marketing choice, shown by the account page toggle. Never inferred from the terms. */
+  marketingSubscribed: boolean | null;
+  /**
+   * Bumped by every cloud call the service refused for the terms. The dialog reopens on a new
+   * value even after the person dismissed it, so a refusal never passes without an explanation.
+   */
+  termsBlockedCount: number;
 }
 
 /** A cloud site whose changes have not reached the service. */
@@ -89,6 +105,13 @@ export interface AccountStore extends AccountData {
   signOut(options?: { discardUnsynced?: boolean }): Promise<SignOutResult>;
   /** Record a 401 seen elsewhere (a sync cycle, another call) without asking the service. */
   markSignedOut(): void;
+  /**
+   * Record that a cloud call was refused because the terms are not accepted. Opens the terms
+   * dialog; the refused action stays the caller's to retry after acceptance.
+   */
+  markTermsRequired(): void;
+  /** Record that the terms dialog accepted `version`, so the dialog closes. */
+  markTermsAccepted(version: string): void;
 }
 
 export const ACCOUNT_REFRESH_MIN_INTERVAL_MS = 15_000;
@@ -101,6 +124,10 @@ export const initialAccountState: AccountData = {
   remoteSites: null,
   remoteStatus: 'idle',
   lastCheckedAt: null,
+  termsAccepted: null,
+  termsVersion: null,
+  marketingSubscribed: null,
+  termsBlockedCount: 0,
 };
 
 /**
@@ -108,7 +135,15 @@ export const initialAccountState: AccountData = {
  * E1 adds `getBilling` and `signOut` to the real client.
  */
 function realAccountClient(): AccountClient {
-  return getServiceClient() as unknown as AccountClient;
+  const service = getServiceClient();
+  return {
+    me: () => service.me(),
+    listSites: () => service.listSites(),
+    getBilling: () => service.getBilling(),
+    signOut: () => service.signOut(),
+    // The account summary (and the terms fields) live on the auth client, not the cloud API.
+    getAccount: () => getAuthClient().getAccount(),
+  };
 }
 
 let clientGetter: AccountClientGetter = realAccountClient;
@@ -260,6 +295,10 @@ function signedOutData(): Partial<AccountData> {
     remoteSites: null,
     remoteStatus: 'idle',
     lastCheckedAt: Date.now(),
+    termsAccepted: null,
+    termsVersion: null,
+    marketingSubscribed: null,
+    termsBlockedCount: 0,
   };
 }
 
@@ -306,7 +345,11 @@ async function refreshFromService(
   // Only show the loading state on a first load; a focus refresh must not blank an existing list.
   if (get().remoteSites === null) set({ remoteStatus: 'loading' });
 
-  const [billing, sites] = await Promise.allSettled([client.getBilling(), client.listSites()]);
+  const [billing, sites, summary] = await Promise.allSettled([
+    client.getBilling(),
+    client.listSites(),
+    client.getAccount(),
+  ]);
 
   if (!isCurrent()) return;
 
@@ -314,6 +357,11 @@ async function refreshFromService(
   // site list keeps the rows already on screen while marking the load as failed.
   const patch: Partial<AccountData> = {};
   if (billing.status === 'fulfilled') patch.billing = billing.value;
+  if (summary.status === 'fulfilled') {
+    patch.termsAccepted = summary.value.termsAccepted;
+    patch.termsVersion = summary.value.termsVersion || null;
+    patch.marketingSubscribed = summary.value.marketingSubscribed;
+  }
   if (sites.status === 'fulfilled') {
     patch.remoteSites = sites.value;
     patch.remoteStatus = 'ready';
@@ -432,7 +480,27 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
 
     purgeSyncedCloudSitesAfterSessionEnd();
   },
+
+  markTermsRequired() {
+    // A signed-out store has no account to accept for; a 403 can arrive before the first
+    // refresh has finished, so `unknown` still counts as signed in for this purpose.
+    if (get().status === 'signed-out') return;
+    set((state) => ({
+      termsAccepted: false,
+      termsBlockedCount: state.termsBlockedCount + 1,
+    }));
+  },
+
+  markTermsAccepted(version) {
+    set({ termsAccepted: true, termsVersion: version });
+  },
 }));
+
+// A cloud call the service refused for the terms opens the dialog wherever the person is
+// working. Registered once: the store is the app's single account surface.
+onTermsNotAccepted(() => {
+  useAccountStore.getState().markTermsRequired();
+});
 
 /**
  * Start the account refresh loop: once now, then on window focus and when the browser comes back
