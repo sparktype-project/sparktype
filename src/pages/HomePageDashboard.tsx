@@ -466,8 +466,14 @@ export default function HomePageDashboard() {
     />
   );
 
+  // A failed cloud load says nothing about whether there are cloud sites; the alert above is the answer.
+  const cloudLoadFailedWithNothing =
+    signedIn && remoteStatus === 'error' && filter !== 'local' && visibleRows.length === 0 && !hasQuery;
+
   let body: ReactNode;
-  if (noSearchMatches) {
+  if (cloudLoadFailedWithNothing) {
+    body = null;
+  } else if (noSearchMatches) {
     body = emptyPanel(
       `No sites match “${query.trim()}”`,
       'Check the spelling.',

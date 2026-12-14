@@ -16,6 +16,8 @@ export const THUMB_WIDTH = 640;
 export const THUMB_HEIGHT = 480;
 /** The longest the frame may take to load its fonts, styles and images. */
 const SETTLE_TIMEOUT_MS = 10_000;
+/** The longest the rasteriser may take; past this the capture is abandoned so the queue moves on. */
+export const RASTERISE_TIMEOUT_MS = 20_000;
 
 /** Turns a loaded document into the finished thumbnail image, or `null` if it cannot. */
 export type Rasteriser = (doc: Document) => Promise<Blob | null>;
@@ -106,7 +108,11 @@ export async function captureHomePage(
     doc.close();
     await settle(doc);
 
-    const blob = await (customRasteriser ?? defaultRasteriser)(doc);
+    const rasterise = customRasteriser ?? defaultRasteriser;
+    const blob = await Promise.race([
+      rasterise(doc),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), RASTERISE_TIMEOUT_MS)),
+    ]);
     if (!blob) return null;
     return { blob, contentHash: await computeContentHash(site) };
   } catch (error) {

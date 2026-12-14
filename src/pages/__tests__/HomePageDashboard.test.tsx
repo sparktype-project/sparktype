@@ -592,6 +592,19 @@ describe('HomePageDashboard', () => {
     expect(screen.getAllByTestId('site-card-skeleton')).toHaveLength(2);
   });
 
+  test.each([
+    ['/?show=cloud', 'No cloud sites yet'],
+    ['/', 'No sites yet'],
+  ])('a failed cloud list with nothing else to show does not claim there are none (%s)', (entry, claim) => {
+    setAccount({ remoteStatus: 'error' });
+    h.rowsState.remoteStatus = 'error';
+    setRows([]);
+    renderPage(entry);
+
+    expect(screen.getByText("Couldn't load your cloud sites. Check your connection and try again.")).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: claim })).not.toBeInTheDocument();
+  });
+
   test('a failed cloud list explains the problem and retries', async () => {
     const user = userEvent.setup();
     setAccount({ remoteStatus: 'error' });

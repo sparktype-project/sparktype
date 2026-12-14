@@ -28,3 +28,6 @@ blob-report
 
 # TypeScript incremental build cache (rewritten by every `tsc -b` / build:web run)
 tsconfig.tsbuildinfo
+
+# Scratch and review workspaces
+.superpowers/

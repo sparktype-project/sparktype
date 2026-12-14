@@ -14,6 +14,7 @@ vi.mock('@/core/services/renderer/render.service', () => ({
 import {
   CAPTURE_HEIGHT,
   CAPTURE_WIDTH,
+  RASTERISE_TIMEOUT_MS,
   captureHomePage,
   computeContentHash,
   setRasteriser,
@@ -108,6 +109,19 @@ describe('captureHomePage', () => {
     });
     expect(await captureHomePage(site())).toBeNull();
     expect(document.querySelector('iframe')).toBeNull();
+  });
+
+  it('gives up on a rasteriser that never finishes, and removes the frame', async () => {
+    vi.useFakeTimers();
+    try {
+      setRasteriser(() => new Promise<Blob | null>(() => {}));
+      const pending = captureHomePage(site());
+      await vi.advanceTimersByTimeAsync(RASTERISE_TIMEOUT_MS + 1000);
+      expect(await pending).toBeNull();
+      expect(document.querySelector('iframe')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('returns null when the rasteriser gives no image', async () => {

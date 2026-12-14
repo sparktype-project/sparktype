@@ -17,6 +17,8 @@ interface Job {
 }
 
 let waiting: Job[] = [];
+/** Sites cancelled since they were last requested; a capture already running for one is thrown away. */
+const cancelled = new Set<string>();
 let running = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<(siteId: string) => void>();
@@ -31,6 +33,7 @@ function schedulePump(): void {
 
 async function runJob({ siteId, force }: Job): Promise<void> {
   // Loaded on demand: the app store's site slice imports this module, so a static import would be circular.
+  // Loaded on demand: the app store's site slice imports this module, so a static import would be circular.
   const { useAppStore } = await import('@/core/state/useAppStore');
   const site = useAppStore.getState().getSiteById(siteId);
   if (!site) return;
@@ -42,6 +45,8 @@ async function runJob({ siteId, force }: Job): Promise<void> {
 
   const captured = await captureHomePage(site);
   if (!captured) return;
+  // The site may have been deleted while it was being captured.
+  if (cancelled.has(siteId) || !useAppStore.getState().getSiteById(siteId)) return;
 
   await putThumbnail(siteId, { blob: captured.blob, capturedAt: Date.now(), contentHash: captured.contentHash });
   listeners.forEach((listener) => listener(siteId));
@@ -64,6 +69,7 @@ async function pump(): Promise<void> {
 /** Asks for a capture of a site's home page. Fire and forget. */
 export function requestThumbnail(siteId: string, options: { force?: boolean } = {}): void {
   const force = options.force === true;
+  cancelled.delete(siteId);
   const queued = waiting.find((job) => job.siteId === siteId);
   if (queued) {
     queued.force = queued.force || force;
@@ -75,6 +81,7 @@ export function requestThumbnail(siteId: string, options: { force?: boolean } = 
 
 /** Drops a waiting capture, for a site that has been deleted. */
 export function cancelThumbnail(siteId: string): void {
+  cancelled.add(siteId);
   waiting = waiting.filter((job) => job.siteId !== siteId);
 }
 
@@ -88,6 +95,7 @@ export function onThumbnailChange(listener: (siteId: string) => void): () => voi
 
 export function resetThumbnailQueueForTests(): void {
   waiting = [];
+  cancelled.clear();
   running = false;
   if (timer !== null) clearTimeout(timer);
   timer = null;

@@ -96,6 +96,40 @@ describe('thumbnailQueue', () => {
     expect(captureHomePage).not.toHaveBeenCalled();
   });
 
+  it('stores nothing for a site cancelled while its capture is running', async () => {
+    const running = deferred<{ blob: Blob; contentHash: string }>();
+    captureHomePage.mockReturnValueOnce(running.promise);
+    const heard = vi.fn();
+    onThumbnailChange(heard);
+    requestThumbnail('a');
+    await settle();
+    expect(captureHomePage).toHaveBeenCalledTimes(1);
+    cancelThumbnail('a');
+    running.resolve({ blob, contentHash: 'h1' });
+    await settle();
+    expect(putThumbnail).not.toHaveBeenCalled();
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it('stores nothing when the site is gone by the time its capture finishes', async () => {
+    const running = deferred<{ blob: Blob; contentHash: string }>();
+    captureHomePage.mockReturnValueOnce(running.promise);
+    requestThumbnail('a');
+    await settle();
+    sites.delete('a');
+    running.resolve({ blob, contentHash: 'h1' });
+    await settle();
+    expect(putThumbnail).not.toHaveBeenCalled();
+  });
+
+  it('captures a site again when it is requested after being cancelled', async () => {
+    requestThumbnail('a');
+    cancelThumbnail('a');
+    requestThumbnail('a');
+    await settle();
+    expect(putThumbnail).toHaveBeenCalledWith('a', expect.anything());
+  });
+
   it('drops a site that is no longer in the app when its turn comes', async () => {
     requestThumbnail('a');
     sites.delete('a');
