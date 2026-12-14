@@ -25,7 +25,12 @@ import { FORGOT_PASSWORD_PARAM, hasForgotPasswordMarker } from '@/features/sync/
 import { SignInDialog } from '@/features/sync/SignInDialog';
 import { ReauthPrompt } from '@/features/sync/ReauthPrompt';
 import { ExportSection } from '@/features/sync/ExportSection';
-import { DeleteAccountDialog } from '@/features/sync/DeleteAccountDialog';
+import {
+  DeleteAccountDialog,
+  type DeleteAccountResult,
+} from '@/features/sync/DeleteAccountDialog';
+import { DELETE_PURGE_WARNING, deleteSectionCopy } from '@/features/sync/accountCopy';
+import { formatAccountDate } from '@/features/sync/accountDates';
 import { MarketingToggle } from '@/features/sync/MarketingToggle';
 import { VERIFICATION_COOLDOWN_SECONDS } from '@/features/sync/authTiming';
 import { useCooldown } from '@/features/sync/useCooldown';
@@ -78,8 +83,10 @@ export default function AccountPage() {
   );
 
   const [deleteOpen, setDeleteOpen] = useState(false);
-  /** The service accepted the deletion; this device is signed out and the page says so. */
-  const [deleted, setDeleted] = useState(false);
+  /** What the service answered when it accepted the deletion; null until then. */
+  const [deletion, setDeletion] = useState<DeleteAccountResult | null>(null);
+  /** Cloud sites this device could not remove after the deletion. */
+  const [deletePurgeFailed, setDeletePurgeFailed] = useState<string[]>([]);
 
   const [devicesBusy, setDevicesBusy] = useState(false);
   const [devicesError, setDevicesError] = useState<string | null>(null);
@@ -282,7 +289,15 @@ export default function AccountPage() {
     </header>
   );
 
-  if (deleted) {
+  const finishDeletion = async (result: DeleteAccountResult) => {
+    const outcome = await useAccountStore.getState().forgetDeletedAccount();
+    setDeleteOpen(false);
+    setDeletion(result);
+    setDeletePurgeFailed(outcome.purgeFailed);
+    if (outcome.purgeFailed.length > 0) toast.warning(DELETE_PURGE_WARNING);
+  };
+
+  if (deletion) {
     return (
       <>
         <title>Account | Sparktype</title>
@@ -297,12 +312,20 @@ export default function AccountPage() {
           </h1>
           <div className="mt-6 space-y-4">
             <p role="status" className="text-sm text-foreground">
-              Your account is scheduled for deletion
+              {deletion.purgeAt
+                ? `Your account is scheduled for deletion on ${formatAccountDate(deletion.purgeAt)}`
+                : 'Your account is scheduled for deletion'}
             </p>
             <p className="text-sm text-muted-foreground">
-              Your sites are offline and billing has stopped. We sent a restore link to{' '}
-              {account?.email ?? 'your email'}. It works for 14 days.
+              {deletion.status === 'locked'
+                ? `Sites are offline and billing has stopped. We sent a restore link to ${account?.email ?? 'your email'}.`
+                : 'Sites are offline and billing has stopped. Check your email for the restore link we sent earlier.'}
             </p>
+            {deletePurgeFailed.length > 0 ? (
+              <p role="alert" className="text-sm text-destructive">
+                {DELETE_PURGE_WARNING}
+              </p>
+            ) : null}
             <Button asChild className="rounded-full">
               <Link to="/">Go to sites</Link>
             </Button>
@@ -592,10 +615,7 @@ export default function AccountPage() {
               <h2 id="account-delete-heading" className="text-base font-semibold">
                 Delete account
               </h2>
-              <p className="text-sm text-muted-foreground">
-                Delete the account and everything in it. Sites go offline and billing stops now,
-                and you have 14 days to change your mind.
-              </p>
+              <p className="text-sm text-muted-foreground">{deleteSectionCopy()}</p>
               <Button
                 type="button"
                 variant="destructive"
@@ -614,13 +634,10 @@ export default function AccountPage() {
           open={deleteOpen}
           onOpenChange={setDeleteOpen}
           email={account.email}
-          onDeleted={() => {
+          onDeleted={(result) => {
             // The service revoked every session, so a sign-out request would be refused. Clear
             // what a confirmed sign-out clears: the account and its cloud sites on this device.
-            void useAccountStore.getState().forgetDeletedAccount().then(() => {
-              setDeleteOpen(false);
-              setDeleted(true);
-            });
+            void finishDeletion(result);
           }}
         />
       ) : null}

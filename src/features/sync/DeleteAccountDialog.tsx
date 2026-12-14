@@ -25,12 +25,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/core/components/ui/dialog';
-import { findUnsyncedCloudSites, type UnsyncedSite } from '@/core/services/sync/accountStore';
+import {
+  findUnsyncedCloudSites,
+  useAccountStore,
+  type UnsyncedSite,
+} from '@/core/services/sync/accountStore';
 import {
   AuthError,
   STAFF_CANNOT_DELETE_MESSAGE,
   getAuthClient,
 } from '@/core/services/sync/authClient';
+import { deletionNotice } from './accountCopy';
 import { getSyncEngine } from './engineInstance';
 import { ReauthPrompt } from './ReauthPrompt';
 import { SignOutDialog } from './SignOutDialog';
@@ -38,16 +43,20 @@ import { syncFailureReason } from './useSignOut';
 
 export const DELETE_ACCOUNT_FAILED =
   "We couldn't delete your account. Check your connection and try again.";
-export const RETENTION_NOTICE =
-  'Sites go offline and billing stops now. You can restore the account for 14 days, then everything is erased.';
+
+/** What the service answered: the purge date, and whether this request started the deletion. */
+export interface DeleteAccountResult {
+  status: 'locked' | 'already_pending';
+  purgeAt: string | null;
+}
 
 interface DeleteAccountDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The signed-in account's address, which the person has to type back. */
   email: string;
-  /** The service deleted the account; the page clears this device and leaves. */
-  onDeleted(): void;
+  /** The service deleted the account; the page clears this device and says what happens next. */
+  onDeleted(result: DeleteAccountResult): void;
 }
 
 /** The typed address matches, ignoring case and surrounding spaces. */
@@ -91,9 +100,9 @@ export function DeleteAccountDialog({
     setReauthRequired(false);
 
     try {
-      await getAuthClient().deleteAccount(typed.trim());
+      const result = await getAuthClient().deleteAccount(typed.trim());
       setBlocked(null);
-      onDeleted();
+      onDeleted(result);
     } catch (failure) {
       if (failure instanceof AuthError) {
         if (failure.kind === 'reauth_required') {
@@ -103,6 +112,16 @@ export function DeleteAccountDialog({
         if (failure.kind === 'staff_cannot_delete') {
           setError(STAFF_CANNOT_DELETE_MESSAGE);
           return;
+        }
+        if (
+          failure.kind === 'offline' ||
+          failure.kind === 'server' ||
+          failure.kind === 'unauthorized'
+        ) {
+          // The deletion may have reached the service and the answer been lost: the session can
+          // be revoked now, or the account may already be pending. Ask before showing the form
+          // again, so the page can say what is actually true.
+          void useAccountStore.getState().refresh();
         }
       }
       setError(
@@ -174,6 +193,7 @@ export function DeleteAccountDialog({
     return (
       <SignOutDialog
         sites={blocked}
+        action="delete-account"
         reasons={reasons}
         online={typeof navigator === 'undefined' ? true : navigator.onLine}
         syncing={syncing}
@@ -197,7 +217,7 @@ export function DeleteAccountDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Delete account</DialogTitle>
-          <DialogDescription>{RETENTION_NOTICE}</DialogDescription>
+          <DialogDescription>{deletionNotice()}</DialogDescription>
         </DialogHeader>
 
         <p className="text-sm text-muted-foreground">

@@ -1,10 +1,14 @@
 /**
- * The dialog `useSignOut` opens when signing out would lose changes that have not synced.
+ * The dialog `useSignOut` opens when signing out would lose changes that have not synced, and the
+ * one the delete flow opens for the same reason.
  *
  * Signing out removes the account's cloud sites from this device, so a site with unsynced changes
- * or an open conflict would lose work. The dialog offers to sync them first,
- * to discard the changes (behind a second confirmation), or to cancel. A failed sync keeps the
- * dialog open and keeps the site listed with the reason. Offline, only discard and cancel remain.
+ * or an open conflict would lose work. The dialog offers to sync them first, to discard the
+ * changes (behind a second confirmation), or to cancel. A failed sync keeps the dialog open and
+ * keeps the site listed with the reason. Offline, only discard and cancel remain.
+ *
+ * `action` changes the wording, not the steps. Saying "sign out" while the person is deleting
+ * their account would misdescribe the button that erases it.
  */
 import { useState } from 'react';
 import { Button } from '@/core/components/ui/button';
@@ -20,9 +24,41 @@ import type { UnsyncedSite } from '@/core/services/sync/accountStore';
 
 type Step = 'choose' | 'confirm-discard';
 
+/** What the person is about to do, so the copy names it. */
+export type SignOutDialogAction = 'sign-out' | 'delete-account';
+
 function siteCountText(count: number): string {
   return count === 1 ? '1 site has' : `${count} sites have`;
 }
+
+interface ActionCopy {
+  title: string;
+  online(count: number): string;
+  offline(count: number): string;
+  discard: string;
+  confirmDiscard: string;
+}
+
+const COPY: Record<SignOutDialogAction, ActionCopy> = {
+  'sign-out': {
+    title: "Changes haven't synced",
+    online: (count) =>
+      `${siteCountText(count)} changes that haven't synced. Sync them before you sign out, or discard the changes.`,
+    offline: (count) =>
+      `${siteCountText(count)} changes that haven't synced. Sync isn't possible while you're offline. Discard the changes to sign out, or cancel.`,
+    discard: 'Discard changes and sign out',
+    confirmDiscard: 'Discard and sign out',
+  },
+  'delete-account': {
+    title: 'Delete account',
+    online: (count) =>
+      `${siteCountText(count)} changes that haven't synced. Sync them before you delete your account, or discard the changes.`,
+    offline: (count) =>
+      `${siteCountText(count)} changes that haven't synced. Sync isn't possible while you're offline. Discard the changes to delete your account, or cancel.`,
+    discard: 'Discard changes and delete account',
+    confirmDiscard: 'Discard and delete account',
+  },
+};
 
 interface SignOutDialogProps {
   sites: UnsyncedSite[];
@@ -30,6 +66,8 @@ interface SignOutDialogProps {
   reasons: Record<string, string>;
   online: boolean;
   syncing: boolean;
+  /** What the person is doing; the steps are the same either way. */
+  action?: SignOutDialogAction;
   onSync(): void;
   onDiscard(): void;
   onCancel(): void;
@@ -40,11 +78,13 @@ export function SignOutDialog({
   reasons,
   online,
   syncing,
+  action = 'sign-out',
   onSync,
   onDiscard,
   onCancel,
 }: SignOutDialogProps) {
   const [step, setStep] = useState<Step>('choose');
+  const copy = COPY[action];
   const list = (
     <ul className="space-y-1 text-sm">
       {sites.map((site) => (
@@ -64,11 +104,9 @@ export function SignOutDialog({
         {step === 'choose' ? (
           <>
             <DialogHeader>
-              <DialogTitle>Changes haven&apos;t synced</DialogTitle>
+              <DialogTitle>{copy.title}</DialogTitle>
               <DialogDescription>
-                {online
-                  ? `${siteCountText(sites.length)} changes that haven't synced. Sync them before you sign out, or discard the changes.`
-                  : `${siteCountText(sites.length)} changes that haven't synced. Sync isn't possible while you're offline. Discard the changes to sign out, or cancel.`}
+                {online ? copy.online(sites.length) : copy.offline(sites.length)}
               </DialogDescription>
             </DialogHeader>
             {list}
@@ -82,7 +120,7 @@ export function SignOutDialog({
                 disabled={syncing}
                 onClick={() => setStep('confirm-discard')}
               >
-                Discard changes and sign out
+                {copy.discard}
               </Button>
               {online ? (
                 <Button type="button" disabled={syncing} onClick={onSync}>
@@ -106,7 +144,7 @@ export function SignOutDialog({
                 Go back
               </Button>
               <Button type="button" variant="destructive" onClick={onDiscard}>
-                Discard and sign out
+                {copy.confirmDiscard}
               </Button>
             </DialogFooter>
           </>

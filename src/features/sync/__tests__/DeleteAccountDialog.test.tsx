@@ -3,15 +3,18 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { AuthError, setAuthClient, type AuthClient } from '@/core/services/sync/authClient';
 import type { UnsyncedSite } from '@/core/services/sync/accountStore';
-import { DeleteAccountDialog, RETENTION_NOTICE } from '../DeleteAccountDialog';
+import { deletionNotice } from '../accountCopy';
+import { DeleteAccountDialog } from '../DeleteAccountDialog';
 
-const { findUnsyncedMock, syncNowMock } = vi.hoisted(() => ({
+const { findUnsyncedMock, syncNowMock, refreshAccountMock } = vi.hoisted(() => ({
   findUnsyncedMock: vi.fn(async (): Promise<UnsyncedSite[]> => []),
   syncNowMock: vi.fn(async () => {}),
+  refreshAccountMock: vi.fn(async () => {}),
 }));
 
 vi.mock('@/core/services/sync/accountStore', () => ({
   findUnsyncedCloudSites: findUnsyncedMock,
+  useAccountStore: { getState: () => ({ refresh: refreshAccountMock }) },
 }));
 
 vi.mock('../engineInstance', () => ({
@@ -85,6 +88,8 @@ describe('DeleteAccountDialog', () => {
     findUnsyncedMock.mockResolvedValue([]);
     syncNowMock.mockReset();
     syncNowMock.mockResolvedValue(undefined);
+    refreshAccountMock.mockReset();
+    refreshAccountMock.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -96,7 +101,7 @@ describe('DeleteAccountDialog', () => {
     renderDialog();
 
     expect(screen.getByRole('heading', { name: 'Delete account' })).toBeInTheDocument();
-    expect(screen.getByText(RETENTION_NOTICE)).toBeInTheDocument();
+    expect(screen.getByText(deletionNotice())).toBeInTheDocument();
     expect(confirmButton()).toBeDisabled();
 
     await typeEmail('alex@example', user);
@@ -110,7 +115,7 @@ describe('DeleteAccountDialog', () => {
     expect(auth.deleteAccount).not.toHaveBeenCalled();
   });
 
-  test('deletes the account with the typed address and hands the page the local cleanup', async () => {
+  test('deletes the account with the typed address and passes the purge date to the page', async () => {
     const user = userEvent.setup();
     const { onDeleted } = renderDialog();
     await typeEmail(EMAIL, user);
@@ -118,7 +123,47 @@ describe('DeleteAccountDialog', () => {
     await user.click(confirmButton());
 
     await waitFor(() => expect(auth.deleteAccount).toHaveBeenCalledWith(EMAIL));
-    await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(onDeleted).toHaveBeenCalledWith({
+        status: 'locked',
+        purgeAt: '2026-12-28T00:00:00.000Z',
+      }),
+    );
+  });
+
+  test('a second request reports the deletion that was already pending', async () => {
+    const user = userEvent.setup();
+    auth.deleteAccount = vi.fn(async () => ({
+      status: 'already_pending' as const,
+      purgeAt: '2026-12-20T00:00:00.000Z',
+    }));
+    const { onDeleted } = renderDialog();
+    await typeEmail(EMAIL, user);
+
+    await user.click(confirmButton());
+
+    await waitFor(() =>
+      expect(onDeleted).toHaveBeenCalledWith({
+        status: 'already_pending',
+        purgeAt: '2026-12-20T00:00:00.000Z',
+      }),
+    );
+  });
+
+  test('a lost connection refreshes the account, which may now be signed out or pending', async () => {
+    const user = userEvent.setup();
+    auth.deleteAccount = vi.fn(async () => {
+      throw new AuthError('offline');
+    });
+    renderDialog();
+    await typeEmail(EMAIL, user);
+
+    await user.click(confirmButton());
+
+    expect(
+      await screen.findByText("We couldn't reach Sparktype. Check your connection and try again."),
+    ).toBeInTheDocument();
+    expect(refreshAccountMock).toHaveBeenCalledTimes(1);
   });
 
   test('an old session asks the person to sign in again instead of deleting', async () => {
@@ -156,7 +201,7 @@ describe('DeleteAccountDialog', () => {
     expect(onDeleted).not.toHaveBeenCalled();
   });
 
-  test('unsynced sites stop the deletion and open the sign-out dialog', async () => {
+  test('unsynced sites stop the deletion with delete wording, not sign-out wording', async () => {
     const user = userEvent.setup();
     findUnsyncedMock.mockResolvedValue([{ siteId: 'site-1', name: 'Harbour cafe' }]);
     const { onDeleted } = renderDialog();
@@ -164,12 +209,36 @@ describe('DeleteAccountDialog', () => {
 
     await user.click(confirmButton());
 
+    expect(await screen.findByRole('heading', { name: 'Delete account' })).toBeInTheDocument();
     expect(
-      await screen.findByText(/1 site has changes that haven't synced\./),
+      screen.getByText(/1 site has changes that haven't synced\./),
     ).toBeInTheDocument();
+    expect(screen.getByText(/Sync them before you delete your account, or discard the changes\./)).toBeInTheDocument();
     expect(screen.getByText('Harbour cafe')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Discard changes and delete account' }),
+    ).toBeInTheDocument();
     expect(auth.deleteAccount).not.toHaveBeenCalled();
     expect(onDeleted).not.toHaveBeenCalled();
+  });
+
+  test('discarding unsynced changes asks again, then deletes the account', async () => {
+    const user = userEvent.setup();
+    findUnsyncedMock.mockResolvedValue([{ siteId: 'site-1', name: 'Harbour cafe' }]);
+    const { onDeleted } = renderDialog();
+    await typeEmail(EMAIL, user);
+    await user.click(confirmButton());
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Discard changes and delete account' }),
+    );
+    expect(screen.getByRole('heading', { name: 'Discard changes?' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Discard and delete account' }));
+
+    await waitFor(() => expect(auth.deleteAccount).toHaveBeenCalledWith(EMAIL));
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
+    expect(syncNowMock).not.toHaveBeenCalled();
   });
 
   test('syncing first lets the deletion continue with no work lost', async () => {

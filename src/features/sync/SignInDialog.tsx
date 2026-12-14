@@ -859,10 +859,13 @@ export function SignInDialog({
                     setFormError(null);
                   }}
                   aria-label="I agree to the terms and privacy policy"
+                  aria-describedby="create-account-terms-description"
                   className="mt-0.5"
                 />
-                <label
-                  htmlFor="create-account-terms"
+                {/* The links sit outside the label: inside it, a click on "terms" would toggle
+                    the checkbox as well as open the page. */}
+                <p
+                  id="create-account-terms-description"
                   className="text-xs leading-relaxed text-muted-foreground"
                 >
                   I agree to the{' '}
@@ -883,7 +886,7 @@ export function SignInDialog({
                   >
                     privacy policy
                   </a>
-                </label>
+                </p>
               </div>
 
               <div className="flex items-start gap-2">
@@ -1119,12 +1122,14 @@ export function SignInDialog({
 
         {screen === 'pending-deletion' && (
           <div className="space-y-4">
-            <p className="text-sm text-foreground">
+            <p className="text-base font-medium text-foreground">
               {purgeAt
                 ? `Your account is scheduled for deletion on ${formatAccountDate(purgeAt)}`
                 : 'Your account is scheduled for deletion'}
             </p>
-            <p className="text-sm text-muted-foreground">Check your email for a restore link</p>
+            <p className="text-sm text-muted-foreground">
+              Check your email for the link to restore it
+            </p>
             <p className="text-sm text-muted-foreground">
               We have sent you a new restore link if one was due
             </p>

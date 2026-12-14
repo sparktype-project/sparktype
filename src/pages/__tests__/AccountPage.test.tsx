@@ -8,16 +8,19 @@ import {
   setAuthClient,
   type AuthAccount,
 } from '@/core/services/sync/authClient';
+import { formatAccountDate } from '@/features/sync/accountDates';
+import { DELETE_PURGE_WARNING } from '@/features/sync/accountCopy';
 import { buildAccountCallbackUrl } from '@/features/sync/signInReturn';
 import AccountPage from '../AccountPage';
 
-const { toastSuccess, forgetDeletedAccount } = vi.hoisted(() => ({
+const { toastSuccess, toastWarning, forgetDeletedAccount } = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
-  forgetDeletedAccount: vi.fn(async () => ({ ok: true, purgeFailed: [] })),
+  toastWarning: vi.fn(),
+  forgetDeletedAccount: vi.fn(async () => ({ ok: true, purgeFailed: [] as string[] })),
 }));
 
 vi.mock('sonner', () => ({
-  toast: { success: toastSuccess, error: vi.fn() },
+  toast: { success: toastSuccess, error: vi.fn(), warning: toastWarning },
 }));
 
 vi.mock('@/core/services/sync/accountStore', () => ({
@@ -86,7 +89,13 @@ describe('AccountPage', () => {
     auth.getExport.mockResolvedValue(null);
     setAuthClient(auth);
     toastSuccess.mockClear();
+    toastWarning.mockClear();
     forgetDeletedAccount.mockClear();
+    forgetDeletedAccount.mockResolvedValue({ ok: true, purgeFailed: [] });
+    auth.deleteAccount.mockResolvedValue({
+      status: 'locked',
+      purgeAt: '2026-12-28T10:00:00.000Z',
+    });
   });
 
   afterEach(() => {
@@ -422,7 +431,7 @@ describe('AccountPage', () => {
     expect(screen.getByRole('button', { name: 'Delete account' })).toBeInTheDocument();
   });
 
-  test('deleting the account clears this device and says what happens next', async () => {
+  test('deleting the account clears this device and names the purge date', async () => {
     const user = userEvent.setup();
     await loaded();
 
@@ -437,9 +446,56 @@ describe('AccountPage', () => {
     await waitFor(() => expect(auth.deleteAccount).toHaveBeenCalledWith('alex@example.com'));
     await waitFor(() => expect(forgetDeletedAccount).toHaveBeenCalledTimes(1));
     expect(
-      await screen.findByText('Your account is scheduled for deletion'),
+      await screen.findByText(
+        `Your account is scheduled for deletion on ${formatAccountDate('2026-12-28T10:00:00.000Z')}`,
+      ),
     ).toBeInTheDocument();
+    expect(screen.getByText(/We sent a restore link to alex@example\.com/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Go to sites' })).toBeInTheDocument();
+    expect(toastWarning).not.toHaveBeenCalled();
+  });
+
+  test('a second deletion request says where the earlier restore link went', async () => {
+    const user = userEvent.setup();
+    auth.deleteAccount.mockResolvedValue({
+      status: 'already_pending',
+      purgeAt: '2026-12-20T10:00:00.000Z',
+    });
+    await loaded();
+
+    await user.click(screen.getByRole('button', { name: 'Delete account' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(
+      within(dialog).getByLabelText('Type alex@example.com to confirm'),
+      'alex@example.com',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+
+    expect(
+      await screen.findByText(
+        `Your account is scheduled for deletion on ${formatAccountDate('2026-12-20T10:00:00.000Z')}`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Check your email for the restore link we sent earlier\./),
+    ).toBeInTheDocument();
+  });
+
+  test('a cloud site that could not be removed is not hidden after deletion', async () => {
+    const user = userEvent.setup();
+    forgetDeletedAccount.mockResolvedValue({ ok: true, purgeFailed: ['site-1'] });
+    await loaded();
+
+    await user.click(screen.getByRole('button', { name: 'Delete account' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(
+      within(dialog).getByLabelText('Type alex@example.com to confirm'),
+      'alex@example.com',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(DELETE_PURGE_WARNING);
+    expect(toastWarning).toHaveBeenCalledWith(DELETE_PURGE_WARNING);
   });
 
   test('a failed load can be retried', async () => {

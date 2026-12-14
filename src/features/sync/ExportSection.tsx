@@ -28,6 +28,7 @@ export const EXPORT_POLL_MS = 5_000;
 export const EXPORT_LOAD_ERROR = "We couldn't check your exports. Check your connection and try again.";
 export const EXPORT_REQUEST_ERROR =
   "We couldn't start your export. Check your connection and try again.";
+export const SIGNED_OUT_MESSAGE = 'Sign in again to see your exports';
 
 function messageFor(failure: unknown, fallback: string): string {
   return failure instanceof AuthError && failure.message.trim() ? failure.message : fallback;
@@ -46,6 +47,11 @@ export function ExportSection({ email }: ExportSectionProps) {
   const [error, setError] = useState<string | null>(null);
   const [reauthRequired, setReauthRequired] = useState(false);
   const mountedRef = useRef(true);
+  /**
+   * Only the newest request may write. A slow answer for an older state must never replace a
+   * newer one, or the section would go back to polling a job that has already finished.
+   */
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -54,7 +60,11 @@ export function ExportSection({ email }: ExportSectionProps) {
     };
   }, []);
 
-  const read = useCallback(async (options: { silent?: boolean } = {}) => {
+  /** Read the latest state. `stop` ends polling: the session is gone and asking again is noise. */
+  const read = useCallback(async (options: { silent?: boolean } = {}): Promise<'ok' | 'stop'> => {
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
+
     if (!options.silent) {
       setLoading(true);
       setLoadError(null);
@@ -62,17 +72,26 @@ export function ExportSection({ email }: ExportSectionProps) {
 
     try {
       const latest = await getAuthClient().getExport();
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || requestId !== requestIdRef.current) return 'ok';
       setCurrent(latest);
       setLoadError(null);
+      return 'ok';
     } catch (failure) {
+      if (!mountedRef.current || requestId !== requestIdRef.current) return 'ok';
+      if (failure instanceof AuthError && failure.kind === 'unauthorized') {
+        setLoadError(SIGNED_OUT_MESSAGE);
+        return 'stop';
+      }
       // A poll that fails keeps the state it already has: the next poll tries again.
-      if (!mountedRef.current || options.silent) return;
+      if (options.silent) return 'ok';
       // The account page has already handled a signed-out answer; here the useful thing to say is
       // that the export state could not be read.
       setLoadError(messageFor(failure, EXPORT_LOAD_ERROR));
+      return 'ok';
     } finally {
-      if (mountedRef.current && !options.silent) setLoading(false);
+      if (mountedRef.current && !options.silent && requestId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -82,14 +101,31 @@ export function ExportSection({ email }: ExportSectionProps) {
 
   const state = current?.state ?? null;
 
-  // Poll only while the job is running. The effect tears down on unmount and on the first
-  // answer that is not `requested`, so a ready export is never asked about again.
+  // Poll only while the job is running, one request at a time: the next one starts five seconds
+  // after the last answer, so a slow connection never stacks requests. The effect tears down on
+  // unmount and on the first answer that is not `requested`.
   useEffect(() => {
     if (state !== 'requested') return;
-    const handle = window.setInterval(() => {
-      void read({ silent: true });
+
+    let cancelled = false;
+    let timer: number | undefined;
+
+    const poll = async () => {
+      const outcome = await read({ silent: true });
+      if (cancelled || outcome === 'stop') return;
+      timer = window.setTimeout(() => {
+        void poll();
+      }, EXPORT_POLL_MS);
+    };
+
+    timer = window.setTimeout(() => {
+      void poll();
     }, EXPORT_POLL_MS);
-    return () => window.clearInterval(handle);
+
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
   }, [state, read]);
 
   const startExport = async () => {
@@ -102,6 +138,8 @@ export function ExportSection({ email }: ExportSectionProps) {
     try {
       const started = await getAuthClient().requestExport();
       if (!mountedRef.current) return;
+      // A read started before this request must not put the older state back.
+      requestIdRef.current += 1;
       setCurrent(started);
     } catch (failure) {
       if (!mountedRef.current) return;
@@ -208,7 +246,7 @@ export function ExportSection({ email }: ExportSectionProps) {
           <p className="text-sm text-foreground">Export failed</p>
           {current?.failureReason === 'too_large' ? (
             <p className="text-sm text-muted-foreground">
-              Your data is too large to export here. Contact support
+              Your data is too large to export here. Contact support by email
             </p>
           ) : (
             <>

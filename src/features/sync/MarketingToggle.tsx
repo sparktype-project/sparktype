@@ -61,7 +61,7 @@ export function MarketingToggle({ subscribed, onChange }: MarketingToggleProps) 
         <div className="space-y-1">
           <Label htmlFor="account-marketing">Email me product news and tips</Label>
           <p id="account-marketing-hint" className="text-sm text-muted-foreground">
-            We send news about Sparktype. Account and billing emails are separate and always sent
+            News and tips about Sparktype. Account and billing emails are separate and always sent.
           </p>
         </div>
         <Switch

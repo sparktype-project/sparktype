@@ -853,7 +853,9 @@ describe('SignInDialog', () => {
         `Your account is scheduled for deletion on ${formatAccountDate(purgeAt)}`,
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText('Check your email for a restore link')).toBeInTheDocument();
+    expect(
+      screen.getByText('Check your email for the link to restore it'),
+    ).toBeInTheDocument();
     expect(
       screen.getByText('We have sent you a new restore link if one was due'),
     ).toBeInTheDocument();
@@ -874,7 +876,9 @@ describe('SignInDialog', () => {
     await signInAs('alex@example.com', 'a good password', user);
 
     expect(await screen.findByText('Your account is scheduled for deletion')).toBeInTheDocument();
-    expect(screen.getByText('Check your email for a restore link')).toBeInTheDocument();
+    expect(
+      screen.getByText('Check your email for the link to restore it'),
+    ).toBeInTheDocument();
   });
 });
 

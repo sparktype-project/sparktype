@@ -109,7 +109,7 @@ export interface AccountStore extends AccountData {
    * statuses and every cloud site on this device - without a sign-out request the service would
    * refuse. The caller must have settled unsynced changes first: this purges them.
    */
-  forgetDeletedAccount(): Promise<SignOutResult>;
+  forgetDeletedAccount(): Promise<{ ok: true; purgeFailed: string[] }>;
   /** Record a 401 seen elsewhere (a sync cycle, another call) without asking the service. */
   markSignedOut(): void;
   /**
@@ -421,12 +421,22 @@ export const useAccountStore = create<AccountStore>()((set, get) => {
       // `setDevToken` clears the in-memory token before it writes; storage can be unavailable.
     }
 
-    let purgeFailed: string[] = [];
-    try {
-      const purged = await runCloudCacheTask(() => purgeCloudSites());
-      purgeFailed = purged.failed.map((failure) => failure.siteId);
-    } catch {
-      // Without stored sync state there is nothing to purge.
+    const purgeOnce = async (): Promise<string[]> => {
+      try {
+        const purged = await runCloudCacheTask(() => purgeCloudSites());
+        return purged.failed.map((failure) => failure.siteId);
+      } catch {
+        // Without stored sync state there is nothing to purge.
+        return [];
+      }
+    };
+
+    let purgeFailed = await purgeOnce();
+    if (purgeFailed.length > 0) {
+      // A failed site keeps its sync record, so one more pass usually clears a transient storage
+      // failure. The caller still hears about anything left: the account is gone from the service,
+      // and a leftover copy on this device is what a different account could see.
+      purgeFailed = await purgeOnce();
     }
 
     set(signedOutData());

@@ -127,7 +127,7 @@ describe('ExportSection', () => {
     await loaded();
     expect(screen.getByText('Export failed')).toBeInTheDocument();
     expect(
-      screen.getByText('Your data is too large to export here. Contact support'),
+      screen.getByText('Your data is too large to export here. Contact support by email'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Export my data' })).not.toBeInTheDocument();
@@ -179,6 +179,73 @@ describe('ExportSection', () => {
     expect(secondGetExport).toHaveBeenCalledTimes(1);
 
     view.unmount();
+  });
+
+  test('never asks for the next state while the previous request is still running', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const pending: Array<(value: AccountExport | null) => void> = [];
+    const getExport = vi.fn(
+      () =>
+        new Promise<AccountExport | null>((resolve) => {
+          pending.push(resolve);
+        }),
+    );
+    auth.getExport = getExport;
+    renderSection();
+
+    await act(async () => {
+      pending.shift()?.(requested());
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText('Preparing your export')).toBeInTheDocument();
+
+    // The first poll starts and is still in flight when the next interval would have fired.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_MS);
+    });
+    expect(getExport).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_MS * 3);
+    });
+    expect(getExport).toHaveBeenCalledTimes(2);
+
+    // Answering schedules the next poll from the answer, not from a fixed interval.
+    await act(async () => {
+      pending.shift()?.(requested());
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_MS);
+    });
+    expect(getExport).toHaveBeenCalledTimes(3);
+  });
+
+  test('stops polling when the session is gone instead of collecting 401s', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const getExport = vi
+      .fn<() => Promise<AccountExport | null>>()
+      .mockResolvedValueOnce(requested())
+      .mockRejectedValue(new AuthError('unauthorized', 401));
+    auth.getExport = getExport;
+    renderSection();
+
+    // Let the first answer land and the poll timer be scheduled before advancing to it.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText('Preparing your export')).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_MS);
+    });
+    expect(await screen.findByText('Sign in again to see your exports')).toBeInTheDocument();
+    const callsAfterRefusal = getExport.mock.calls.length;
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_MS * 5);
+    });
+    expect(getExport).toHaveBeenCalledTimes(callsAfterRefusal);
   });
 
   test('an old session shows the sign-in-again prompt, which emails a link', async () => {
