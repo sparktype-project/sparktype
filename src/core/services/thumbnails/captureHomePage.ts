@@ -77,7 +77,20 @@ async function defaultRasteriser(doc: Document): Promise<Blob | null> {
   const context = small.getContext('2d');
   if (!context) return null;
   context.drawImage(full, 0, 0, full.width, full.height, 0, 0, THUMB_WIDTH, THUMB_HEIGHT);
-  return new Promise((resolve) => small.toBlob((blob) => resolve(blob), 'image/webp', 0.8));
+  return encodeThumbnail(small);
+}
+
+/**
+ * Encodes the canvas as WebP, or as JPEG where the browser answers a WebP request with a PNG
+ * (Safari does), since a PNG of a page is far larger than a thumbnail should be.
+ */
+export async function encodeThumbnail(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  const encode = (type: string) =>
+    new Promise<Blob | null>((resolve) => canvas.toBlob((blob) => resolve(blob), type, 0.8));
+  const webp = await encode('image/webp');
+  if (webp && webp.type === 'image/webp') return webp;
+  const jpeg = await encode('image/jpeg');
+  return jpeg ?? webp;
 }
 
 export async function captureHomePage(
@@ -98,6 +111,7 @@ export async function captureHomePage(
     frame.setAttribute('sandbox', 'allow-same-origin');
     frame.setAttribute('aria-hidden', 'true');
     frame.tabIndex = -1;
+    frame.setAttribute('inert', '');
     frame.style.cssText = `position:fixed;left:-10000px;top:0;width:${CAPTURE_WIDTH}px;height:${CAPTURE_HEIGHT}px;border:0;pointer-events:none`;
     document.body.appendChild(frame);
 

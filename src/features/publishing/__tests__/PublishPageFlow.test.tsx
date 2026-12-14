@@ -378,7 +378,7 @@ describe('PublishPageFlow thumbnail', () => {
     expect(requestThumbnailSpy).toHaveBeenCalledWith('s1', { force: true });
   });
 
-  test('an already Online site is left alone', async () => {
+  test('publishing a page to an already Online site asks for a fresh thumbnail too', async () => {
     h.online = CLOUD_ONLINE;
     h.remoteSiteId = h.client.addSite('Test').id;
     const user = userEvent.setup();
@@ -386,6 +386,18 @@ describe('PublishPageFlow thumbnail', () => {
     await openReview(user);
     await user.click(screen.getByRole('button', { name: 'Publish page' }));
     await screen.findByText('Pages list');
+    expect(requestThumbnailSpy).toHaveBeenCalledWith('s1', { force: true });
+  });
+
+  test('a page that fails to save does not ask for a thumbnail', async () => {
+    h.online = CLOUD_ONLINE;
+    h.remoteSiteId = h.client.addSite('Test').id;
+    h.updateContentFileOnly.mockRejectedValueOnce(new Error('disk'));
+    const user = userEvent.setup();
+    renderFlow();
+    await openReview(user);
+    await user.click(screen.getByRole('button', { name: 'Publish page' }));
+    await screen.findByText(/couldn.t publish/i).catch(() => undefined);
     expect(requestThumbnailSpy).not.toHaveBeenCalled();
   });
 });

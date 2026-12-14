@@ -84,4 +84,33 @@ describe('useSiteThumbnail', () => {
     unmount();
     expect(revoked).toContain('blob:thumb-1');
   });
+
+  it('stays null, without an unhandled rejection, when the read fails', async () => {
+    getThumbnail.mockRejectedValue(new Error('indexeddb broke'));
+    const { result } = renderHook(() => useSiteThumbnail('s1'));
+    await waitFor(() => expect(getThumbnail).toHaveBeenCalled());
+    await act(async () => {});
+    expect(result.current).toBeNull();
+  });
+
+  it('shows the newest thumbnail when an older read finishes last', async () => {
+    let finishFirst: (v: unknown) => void = () => {};
+    getThumbnail
+      .mockReturnValueOnce(new Promise((resolve) => { finishFirst = resolve; }))
+      .mockResolvedValueOnce(stored('newer'));
+    const { result } = renderHook(() => useSiteThumbnail('s1'));
+    await act(async () => listeners.forEach((fn) => fn('s1')));
+    await waitFor(() => expect(result.current).toBe('blob:thumb-1'));
+    await act(async () => finishFirst(stored('older')));
+    expect(result.current).toBe('blob:thumb-1');
+    expect(created).toHaveLength(1);
+  });
+
+  it('drops the old image at once when the site changes', async () => {
+    getThumbnail.mockResolvedValueOnce(stored('a')).mockReturnValueOnce(new Promise(() => {}));
+    const { result, rerender } = renderHook(({ id }) => useSiteThumbnail(id), { initialProps: { id: 's1' } });
+    await waitFor(() => expect(result.current).toBe('blob:thumb-1'));
+    rerender({ id: 's2' });
+    expect(result.current).toBeNull();
+  });
 });

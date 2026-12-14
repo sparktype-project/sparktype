@@ -174,4 +174,29 @@ describe('SiteCard', () => {
     renderCard(localRow({ name }));
     expect(screen.getByRole('button', { name })).toHaveAttribute('title', name);
   });
+
+  test('the name is a level 3 heading', () => {
+    renderCard(localRow());
+    expect(screen.getByRole('heading', { level: 3, name: 'Garden log' })).toBeInTheDocument();
+  });
+
+  test('a status note and the updated time both show', () => {
+    renderCard(cloudRow({ status: { label: 'Going online', tone: 'progress', note: 'This can take a minute' }, updatedText: 'Published 2 hours ago' }));
+    expect(screen.getByText('This can take a minute')).toBeInTheDocument();
+    expect(screen.getByText('Published 2 hours ago')).toBeInTheDocument();
+  });
+
+  test('shows the card focus ring for the keyboard only', () => {
+    renderCard(localRow());
+    const card = screen.getByRole('heading', { level: 3 }).closest('div.relative') as HTMLElement;
+    expect(card.className).toContain('has-[:focus-visible]:ring-2');
+    expect(card.className).not.toContain('focus-within:ring-2');
+  });
+
+  test('small controls are at least 24px tall and the menu is 44px on touch', () => {
+    renderCard(cloudRow({ status: { label: 'Suspended', tone: 'error', note: 'Offline. Read only.' } }));
+    expect(screen.getByRole('button', { name: 'Fix billing' }).className).toContain('min-h-6');
+    expect(screen.getByRole('link', { name: /harbour\.sparktype\.site/ }).className).toContain('min-h-6');
+    expect(screen.getByRole('button', { name: 'Actions for Harbour Cafe' }).className).toContain('pointer-coarse:size-11');
+  });
 });

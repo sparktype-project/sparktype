@@ -250,6 +250,9 @@ function PageFlowBody({ siteId, site, file, collection, onClose }: PageFlowBodyP
       return;
     }
 
+    // The page is saved: its site's thumbnail may have changed whether or not it goes online.
+    requestThumbnail(siteId, { force: true });
+
     let onlineFailed = false;
     let tookOnline = false;
     if (showSiteRow && takeSiteOnlineToo) {
@@ -257,7 +260,6 @@ function PageFlowBody({ siteId, site, file, collection, onClose }: PageFlowBodyP
         if (!remoteSiteId) throw new Error('No remote site id');
         await getServiceClient().setSiteOnline(remoteSiteId, true);
         tookOnline = true;
-        requestThumbnail(siteId, { force: true });
         void useAccountStore.getState().refreshRemoteSites();
       } catch (failure) {
         if (failure instanceof ServiceError && failure.code === 'email_not_verified') {

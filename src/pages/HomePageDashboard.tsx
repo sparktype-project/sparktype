@@ -119,7 +119,12 @@ export default function HomePageDashboard() {
   const cloudCountKnown = signedIn && remoteSites !== null;
   const cloudCount = cloudSiteCount({ status: accountStatus, billing: billingSummary, remoteSites });
   const maxSites = billingSummary?.limits.maxSites ?? 10;
-  const isCloudLoading = signedIn && remoteStatus === 'loading' && remoteSites === null;
+  const checkingAccount = accountStatus === 'unknown';
+  const accountUnreachable = accountStatus === 'unreachable';
+  // Neither of these is "signed out": the page must not ask for a sign-in or claim there are no cloud sites.
+  const canPromptSignIn = !signedIn && !checkingAccount && !accountUnreachable;
+  const isCloudLoading =
+    signedIn && (remoteStatus === 'loading' || remoteStatus === 'idle') && remoteSites === null;
   const hasSites = rows.length > 0 || isCloudLoading;
 
   const openCreateSite = useCallback((initial?: CreateSiteDialogInitial) => {
@@ -447,24 +452,29 @@ export default function HomePageDashboard() {
     </div>
   );
 
+  const gridActions = {
+    onOpen: handleOpen,
+    onOpenRemote: handleOpenRemote,
+    onVisit: handleVisit,
+    onSettings: handleSettings,
+    onDownloadLocalCopy: (row: SiteRow) => void handleDownloadLocalCopy(row),
+    onMoveToCloud: handleMoveToCloud,
+    onExport: handleExport,
+    onDelete: setDeleteTarget,
+    onTakeOnline: handleTakeOnline,
+    onTakeOffline: handleTakeOffline,
+    onFixBilling: () => void fixBilling(),
+  };
+
   const grid = (
     <SiteGrid
       rows={visibleRows}
       loading={isCloudLoading && filter !== 'local'}
       showOrigin={filter === 'all'}
-      onOpen={handleOpen}
-      onOpenRemote={handleOpenRemote}
-      onVisit={handleVisit}
-      onSettings={handleSettings}
-      onDownloadLocalCopy={(row) => void handleDownloadLocalCopy(row)}
-      onMoveToCloud={handleMoveToCloud}
-      onExport={handleExport}
-      onDelete={setDeleteTarget}
-      onTakeOnline={handleTakeOnline}
-      onTakeOffline={handleTakeOffline}
-      onFixBilling={() => void fixBilling()}
+      {...gridActions}
     />
   );
+
 
   // A failed cloud load says nothing about whether there are cloud sites; the alert above is the answer.
   const cloudLoadFailedWithNothing =
@@ -481,7 +491,17 @@ export default function HomePageDashboard() {
         Clear search
       </Button>,
     );
-  } else if (filter === 'cloud' && !signedIn) {
+  } else if (filter === 'cloud' && checkingAccount) {
+    body = <SiteGrid rows={[]} loading showOrigin={false} {...gridActions} />;
+  } else if (filter === 'cloud' && accountUnreachable && visibleRows.length === 0) {
+    body = emptyPanel(
+      'Couldn\u2019t reach Sparktype Cloud',
+      'Check your connection and try again.',
+      <Button type="button" className="rounded-full" onClick={() => void refreshAccount()}>
+        Try again
+      </Button>,
+    );
+  } else if (filter === 'cloud' && !signedIn && visibleRows.length === 0) {
     body = emptyPanel(
       'Sign in to see your cloud sites',
       null,
@@ -564,7 +584,7 @@ export default function HomePageDashboard() {
                   </p>
                   <button
                     type="button"
-                    className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                    className="inline-flex min-h-6 items-center text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
                     onClick={handleBackUpSites}
                   >
                     Back up sites
@@ -573,10 +593,10 @@ export default function HomePageDashboard() {
               ) : null}
             </div>
 
-            {!signedIn && filter !== 'cloud' && hasSites
+            {canPromptSignIn && hasSites && (filter !== 'cloud' || visibleRows.length > 0)
               ? signInRow(counts.cloud > 0 ? 'Sign in to sync your changes.' : 'Sign in to see your cloud sites.')
               : null}
-            {!signedIn && filter === 'all' && !hasSites ? signInRow('Sign in to see your cloud sites.') : null}
+            {canPromptSignIn && filter === 'all' && !hasSites ? signInRow('Sign in to see your cloud sites.') : null}
 
             <BackupReminderBanner sites={validSites} onExport={(siteId) => void exportBackup(siteId)} />
 

@@ -749,6 +749,49 @@ describe('HomePageDashboard', () => {
     expect(screen.getByTestId('signin-dialog')).toBeInTheDocument();
   });
 
+  test('while the account is still being checked, the Cloud filter shows placeholders, not a sign-in prompt', () => {
+    setAccount({ status: 'unknown', email: null, remoteSites: null });
+    setRows([localRow()]);
+    renderPage('/?show=cloud');
+
+    expect(screen.queryByRole('heading', { name: 'Sign in to see your cloud sites' })).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('site-card-skeleton')).toHaveLength(2);
+  });
+
+  test('when Sparktype Cloud cannot be reached, the Cloud filter says so and retries', async () => {
+    const user = userEvent.setup();
+    setAccount({ status: 'unreachable', email: null, remoteSites: null });
+    setRows([localRow()]);
+    renderPage('/?show=cloud');
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Couldn\u2019t reach Sparktype Cloud' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Sign in to see your cloud sites' })).not.toBeInTheDocument();
+    h.accountState.refresh.mockClear();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(h.accountState.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  test('before the first cloud list request, the Cloud filter does not claim there are none', () => {
+    setAccount({ remoteSites: null, remoteStatus: 'idle' });
+    h.rowsState.remoteStatus = 'idle';
+    setRows([localRow()]);
+    renderPage('/?show=cloud');
+
+    expect(screen.queryByRole('heading', { name: 'No cloud sites yet' })).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('site-card-skeleton')).toHaveLength(2);
+  });
+
+  test('signed out, the Cloud filter still lists cloud sites that are on this device', () => {
+    setAccount({ status: 'signed-out', email: null, remoteSites: null });
+    h.rowsState.accountStatus = 'signed-out';
+    setRows([cloudRow(), localRow()]);
+    renderPage('/?show=cloud');
+
+    expect(screen.getByText('Harbour Cafe')).toBeInTheDocument();
+    expect(screen.getByText('Sign in to sync your changes.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Sign in to see your cloud sites' })).not.toBeInTheDocument();
+  });
+
   test('signed in with no cloud sites, the Cloud filter offers to create one', async () => {
     const user = userEvent.setup();
     setRows([localRow()]);

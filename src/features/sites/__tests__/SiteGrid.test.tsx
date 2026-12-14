@@ -31,4 +31,10 @@ describe('SiteGrid', () => {
     render(<SiteGrid rows={[row('a', 'Alpha')]} loading={false} showOrigin {...handlers} />);
     expect(screen.queryAllByTestId('site-card-skeleton')).toHaveLength(0);
   });
+
+  test('is a list with one item per site', () => {
+    render(<SiteGrid rows={[row('a', 'Alpha'), row('b', 'Beta')]} loading={false} showOrigin {...handlers} />);
+    expect(screen.getByRole('list')).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
 });

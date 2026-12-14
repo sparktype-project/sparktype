@@ -15,6 +15,7 @@ import {
   CAPTURE_HEIGHT,
   CAPTURE_WIDTH,
   RASTERISE_TIMEOUT_MS,
+  encodeThumbnail,
   captureHomePage,
   computeContentHash,
   setRasteriser,
@@ -111,6 +112,16 @@ describe('captureHomePage', () => {
     expect(document.querySelector('iframe')).toBeNull();
   });
 
+  it('keeps the hidden frame out of the keyboard and accessibility tree', async () => {
+    let inert: string | null = null;
+    setRasteriser(async (doc) => {
+      inert = (doc.defaultView?.frameElement as HTMLIFrameElement).getAttribute('inert');
+      return new Blob(['x']);
+    });
+    await captureHomePage(site());
+    expect(inert).toBe('');
+  });
+
   it('gives up on a rasteriser that never finishes, and removes the frame', async () => {
     vi.useFakeTimers();
     try {
@@ -127,5 +138,27 @@ describe('captureHomePage', () => {
   it('returns null when the rasteriser gives no image', async () => {
     setRasteriser(async () => null);
     expect(await captureHomePage(site())).toBeNull();
+  });
+});
+
+describe('encodeThumbnail', () => {
+  const canvasThatMakes = (types: Record<string, string>) => ({
+    toBlob: (cb: (b: Blob | null) => void, type: string) => cb(types[type] ? new Blob(['x'], { type: types[type] }) : null),
+  });
+
+  it('uses WebP when the browser makes one', async () => {
+    const blob = await encodeThumbnail(canvasThatMakes({ 'image/webp': 'image/webp' }) as unknown as HTMLCanvasElement);
+    expect(blob?.type).toBe('image/webp');
+  });
+
+  it('falls back to JPEG when the browser answers a WebP request with a PNG', async () => {
+    const blob = await encodeThumbnail(
+      canvasThatMakes({ 'image/webp': 'image/png', 'image/jpeg': 'image/jpeg' }) as unknown as HTMLCanvasElement,
+    );
+    expect(blob?.type).toBe('image/jpeg');
+  });
+
+  it('gives nothing when the canvas cannot encode', async () => {
+    expect(await encodeThumbnail(canvasThatMakes({}) as unknown as HTMLCanvasElement)).toBeNull();
   });
 });

@@ -41,6 +41,7 @@ export interface UseSiteRowsResult {
   billing: BillingBanner;
 }
 
+/** Pages in the site's structure (nested ones too) plus items in its collections. */
 function countPages(nodes: ReadonlyArray<{ children?: unknown[] }> | undefined): number {
   return (nodes ?? []).reduce(
     (total, node) => total + 1 + countPages(node.children as Array<{ children?: unknown[] }> | undefined),
@@ -54,7 +55,7 @@ function localSiteSummaries(sites: ReturnType<typeof useAppStore.getState>['site
     .map((site) => ({
       id: site.manifest.siteId,
       name: site.manifest.title || 'Untitled site',
-      pageCount: countPages(site.manifest.structure),
+      pageCount: countPages(site.manifest.structure) + (site.manifest.collectionItems?.length ?? 0),
     }));
 }
 

@@ -10,17 +10,24 @@ export function useSiteThumbnail(siteId: string | undefined): string | null {
   const [url, setUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!siteId) {
-      setUrl(null);
-      return;
-    }
+    // The previous site's image must not show while this one loads.
+    setUrl(null);
+    if (!siteId) return;
 
     let cancelled = false;
     let current: string | null = null;
+    let latest = 0;
 
     const load = async () => {
-      const stored = await getThumbnail(siteId);
-      if (cancelled) return;
+      const mine = ++latest;
+      let stored;
+      try {
+        stored = await getThumbnail(siteId);
+      } catch {
+        return; // no thumbnail is shown, which is the placeholder
+      }
+      // A newer read has started, or the hook has moved on: this result is out of date.
+      if (cancelled || mine !== latest) return;
       const next = stored ? URL.createObjectURL(stored.blob) : null;
       if (current) URL.revokeObjectURL(current);
       current = next;

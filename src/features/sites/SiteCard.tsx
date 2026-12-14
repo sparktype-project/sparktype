@@ -82,7 +82,7 @@ export function SiteCard({
   const handleOpen = () => (row.kind === 'cloud-remote-only' ? onOpenRemote(row) : onOpen(row));
 
   return (
-    <div className="relative flex flex-col overflow-hidden rounded-lg border bg-background transition-shadow focus-within:ring-2 focus-within:ring-ring hover:shadow-sm">
+    <div className="relative flex flex-col overflow-hidden rounded-lg border bg-background transition-shadow has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring hover:shadow-sm">
       <div className={cn('relative aspect-[4/3] bg-muted', suspended && 'opacity-60')}>
         {thumbnailUrl ? (
           <img src={thumbnailUrl} alt="" className="h-full w-full object-cover object-top" />
@@ -116,14 +116,16 @@ export function SiteCard({
 
       <div className="flex items-start gap-2 border-t py-3 pl-3.5 pr-2">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <button
-            type="button"
-            onClick={handleOpen}
-            title={row.name}
-            className="line-clamp-2 text-left text-[15px] font-semibold outline-none after:absolute after:inset-0 after:content-['']"
-          >
-            {row.name}
-          </button>
+          <h3 className="min-w-0">
+            <button
+              type="button"
+              onClick={handleOpen}
+              title={row.name}
+              className="line-clamp-2 text-left text-[15px] font-semibold outline-none after:absolute after:inset-0 after:content-['']"
+            >
+              {row.name}
+            </button>
+          </h3>
 
           {row.address ? (
             <a
@@ -131,7 +133,7 @@ export function SiteCard({
               target="_blank"
               rel="noopener noreferrer"
               title={row.address.label}
-              className="relative z-10 inline-flex w-fit max-w-full min-w-0 items-center gap-1 truncate text-[13px] text-muted-foreground hover:text-foreground hover:underline"
+              className="relative z-10 inline-flex min-h-6 w-fit max-w-full min-w-0 items-center gap-1 truncate text-[13px] text-muted-foreground hover:text-foreground hover:underline"
             >
               <span className="truncate">{row.address.label}</span>
               <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -144,9 +146,8 @@ export function SiteCard({
             <span className={cn('text-[13px]', row.status.tone === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
               {row.status.note}
             </span>
-          ) : row.updatedText ? (
-            <span className="text-[13px] text-muted-foreground">{row.updatedText}</span>
           ) : null}
+          {row.updatedText ? <span className="text-[13px] text-muted-foreground">{row.updatedText}</span> : null}
 
           {row.sync ? (
             <span
@@ -164,7 +165,7 @@ export function SiteCard({
             <button
               type="button"
               onClick={onFixBilling}
-              className="relative z-10 mt-1 w-fit text-left text-[13px] font-medium text-destructive hover:underline"
+              className="relative z-10 mt-1 min-h-6 w-fit text-left text-[13px] font-medium text-destructive hover:underline"
             >
               Fix billing
             </button>
@@ -177,7 +178,7 @@ export function SiteCard({
               type="button"
               variant="ghost"
               size="icon"
-              className="relative z-10 h-8 w-8 shrink-0 max-md:h-11 max-md:w-11"
+              className="relative z-10 h-8 w-8 shrink-0 max-md:size-11 pointer-coarse:size-11"
               aria-label={`Actions for ${row.name}`}
             >
               <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
