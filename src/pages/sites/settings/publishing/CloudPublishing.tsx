@@ -32,6 +32,7 @@ const STATUS_COPY: Record<SyncStatus, string> = {
   conflict: 'Conflict',
   'signed-out': 'Signed out',
   disconnected: 'Disconnected because the site no longer exists in Sparktype Cloud',
+  blocked: 'Blocked until the updated terms are accepted',
   error: 'Sync failed',
 };
 

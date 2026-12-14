@@ -18,6 +18,7 @@ import {
   Unplug,
 } from 'lucide-react';
 import { Button } from '@/core/components/ui/button';
+import { useAccountStore } from '@/core/services/sync/accountStore';
 import { useServicesSyncStore } from '@/core/services/sync/servicesSyncStore';
 import type { SyncStatus } from '@/core/services/sync/syncState';
 import { ConflictDialog } from './ConflictDialog';
@@ -30,6 +31,7 @@ const LABELS: Record<SyncStatus, string> = {
   conflict: 'Conflict',
   'signed-out': 'Signed out',
   disconnected: 'Disconnected',
+  blocked: 'Accept the terms',
   error: 'Sync failed',
 };
 
@@ -43,6 +45,7 @@ const ICONS: Record<
   conflict: { Icon: AlertTriangle, className: 'text-orange-600 dark:text-orange-400' },
   'signed-out': { Icon: LogOut, className: 'text-muted-foreground' },
   disconnected: { Icon: Unplug, className: 'text-muted-foreground' },
+  blocked: { Icon: AlertTriangle, className: 'text-amber-600 dark:text-amber-400' },
   error: { Icon: AlertCircle, className: 'text-destructive' },
 };
 
@@ -76,6 +79,20 @@ export function ServicesSyncIndicator({ siteId }: ServicesSyncIndicatorProps) {
         size="sm"
         className="h-7 gap-1 px-2 text-xs"
         onClick={() => setIsConflictOpen(true)}
+      >
+        {content}
+      </Button>
+    );
+  } else if (entry.status === 'blocked') {
+    // The sync is waiting for the person: opening the dialog is their own action, so it may
+    // interrupt here, where they asked for it.
+    indicator = (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-7 gap-1 px-2 text-xs"
+        onClick={() => useAccountStore.getState().openTermsDialog()}
       >
         {content}
       </Button>

@@ -205,6 +205,47 @@ describe('useAccountStore', () => {
     expect(useAccountStore.getState().termsVersion).toBe('2026-12-13');
   });
 
+  test('a background refusal marks the terms without asking the dialog to open', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+
+    // The sync engine reports its refusal while the person is working locally. They did not ask
+    // for anything, so the dismissed dialog must stay dismissed.
+    useAccountStore.getState().markTermsRequired({ openDialog: false });
+
+    const state = useAccountStore.getState();
+    expect(state.termsAccepted).toBe(false);
+    expect(state.termsBlockedCount).toBe(0);
+
+    // A person's own cloud action still asks for the dialog.
+    useAccountStore.getState().markTermsRequired();
+    expect(useAccountStore.getState().termsBlockedCount).toBe(1);
+  });
+
+  test('a refresh that started before acceptance cannot un-accept the terms', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+
+    let releaseSummary: (summary: AuthAccount) => void = () => {};
+    client.getAccount.mockReturnValueOnce(
+      new Promise<AuthAccount>((resolve) => {
+        releaseSummary = resolve;
+      }),
+    );
+
+    const refresh = useAccountStore.getState().refresh();
+    // The person accepts while the stale summary is still in flight.
+    useAccountStore.getState().markTermsAccepted('2027-01-01');
+    releaseSummary(accountSummary({ termsAccepted: false, termsVersion: '2026-12-13' }));
+    await refresh;
+
+    const state = useAccountStore.getState();
+    expect(state.termsAccepted).toBe(true);
+    expect(state.termsVersion).toBe('2027-01-01');
+  });
+
   test('a 401 signs out and clears billing and cloud sites', async () => {
     const client = createFakeClient();
     setAccountClientGetter(() => client);

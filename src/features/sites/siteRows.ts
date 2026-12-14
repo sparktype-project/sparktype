@@ -260,6 +260,9 @@ function syncChip(account: AccountSummary, sync: SiteSyncState): SiteRowSync | u
   if (sync.status === 'conflict') {
     return { label: 'Needs your attention', tone: 'warning' };
   }
+  if (sync.status === 'blocked') {
+    return { label: 'Accept the terms to sync', tone: 'warning' };
+  }
   if (sync.status === 'error') {
     return { label: 'Not synced', tone: 'error' };
   }

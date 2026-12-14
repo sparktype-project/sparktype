@@ -8,7 +8,7 @@
  * it so local sites keep working, but it accepts nothing, and the next refused cloud call opens it
  * again.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/core/components/ui/button';
 import {
   Dialog,
@@ -19,7 +19,7 @@ import {
   DialogTitle,
 } from '@/core/components/ui/dialog';
 import { useAccountStore } from '@/core/services/sync/accountStore';
-import { getAuthClient } from '@/core/services/sync/authClient';
+import { AuthError, getAuthClient } from '@/core/services/sync/authClient';
 
 export const TERMS_URL = 'https://sparktype.org/terms';
 export const PRIVACY_URL = 'https://sparktype.org/privacy';
@@ -37,6 +37,8 @@ interface TermsDialogProps {
 export function TermsDialog({ open, termsVersion, onAccepted, onDismiss }: TermsDialogProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const acceptRef = useRef<HTMLButtonElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
 
   // Every fresh opening starts without the previous attempt's error.
   useEffect(() => {
@@ -46,7 +48,7 @@ export function TermsDialog({ open, termsVersion, onAccepted, onDismiss }: Terms
   }, [open]);
 
   const accept = async () => {
-    if (busy) return;
+    if (busy || !termsVersion) return;
     setBusy(true);
     setError(null);
 
@@ -54,7 +56,16 @@ export function TermsDialog({ open, termsVersion, onAccepted, onDismiss }: Terms
       await getAuthClient().acceptTerms(termsVersion);
       onAccepted();
     } catch (failure) {
-      setError(failure instanceof Error && failure.message.trim() ? failure.message : TERMS_ACCEPT_ERROR);
+      // A version that went stale behind this tab is refused with the current one named; ask
+      // the service what it wants now so the next attempt posts the right version.
+      if (failure instanceof AuthError) {
+        setError(failure.message);
+        void useAccountStore.getState().refresh();
+      } else {
+        setError(
+          failure instanceof Error && failure.message.trim() ? failure.message : TERMS_ACCEPT_ERROR,
+        );
+      }
     } finally {
       setBusy(false);
     }
@@ -68,9 +79,20 @@ export function TermsDialog({ open, termsVersion, onAccepted, onDismiss }: Terms
         if (!next && !busy) onDismiss();
       }}
     >
-      <DialogContent showCloseButton={false}>
+      <DialogContent
+        showCloseButton={false}
+        onOpenAutoFocus={(event) => {
+          // Acceptance is the action. Without this the first focusable element is the external
+          // "terms" link, and Enter would leave the editor for a new tab.
+          event.preventDefault();
+          if (acceptRef.current && !acceptRef.current.disabled) acceptRef.current.focus();
+          else titleRef.current?.focus();
+        }}
+      >
         <DialogHeader>
-          <DialogTitle>Accept the updated terms</DialogTitle>
+          <DialogTitle ref={titleRef} tabIndex={-1} className="outline-none">
+            Accept the updated terms
+          </DialogTitle>
           <DialogDescription>
             Read the updated{' '}
             <a
@@ -108,7 +130,12 @@ export function TermsDialog({ open, termsVersion, onAccepted, onDismiss }: Terms
           <Button type="button" variant="outline" disabled={busy} onClick={onDismiss}>
             Not now
           </Button>
-          <Button type="button" disabled={busy} onClick={() => void accept()}>
+          <Button
+            ref={acceptRef}
+            type="button"
+            disabled={busy || !termsVersion}
+            onClick={() => void accept()}
+          >
             Accept and continue
           </Button>
         </DialogFooter>
@@ -137,11 +164,12 @@ export function TermsDialogHost() {
 
   const open = signedIn && termsAccepted === false && dismissedAt !== termsBlockedCount;
 
-  // A refusal can arrive before the account summary named the version; ask again for it.
+  // Ask the service what it wants whenever the dialog opens: the version this tab last saw can
+  // be stale after a legal update, and accepting it would be refused.
   useEffect(() => {
-    if (!open || termsVersion) return;
+    if (!open) return;
     void refresh();
-  }, [open, termsVersion, refresh]);
+  }, [open, refresh]);
 
   if (!open) return null;
 

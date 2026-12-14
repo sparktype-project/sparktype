@@ -46,8 +46,11 @@ export const REAUTH_REQUIRED_MESSAGE = 'Sign in again to change your password';
 export const TERMS_REQUIRED_MESSAGE = 'Accept the terms to create an account';
 export const STAFF_CANNOT_DELETE_MESSAGE = 'Staff accounts cannot be deleted from here';
 export const EXPORT_ACTIVE_MESSAGE = 'An export is already being prepared';
+/** The export screen's own limit copy; the error kind itself stays neutral for other routes. */
 export const EXPORT_RATE_LIMITED_MESSAGE = 'You can request another export in 24 hours';
 export const RESTORE_GONE_MESSAGE = 'This link has expired or was already used';
+/** Any account route the service throttles; it is not one message per feature. */
+export const RATE_LIMITED_MESSAGE = 'Too many attempts. Try again in a minute';
 export const PENDING_DELETION_MESSAGE = 'This account is scheduled for deletion';
 
 const AUTH_ERROR_MESSAGES: Record<AuthErrorKind, string> = {
@@ -62,7 +65,7 @@ const AUTH_ERROR_MESSAGES: Record<AuthErrorKind, string> = {
   account_pending_deletion: PENDING_DELETION_MESSAGE,
   staff_cannot_delete: STAFF_CANNOT_DELETE_MESSAGE,
   active_export: EXPORT_ACTIVE_MESSAGE,
-  rate_limited: EXPORT_RATE_LIMITED_MESSAGE,
+  rate_limited: RATE_LIMITED_MESSAGE,
   restore_gone: RESTORE_GONE_MESSAGE,
   captcha: CAPTCHA_FAILED_MESSAGE,
   unauthorized: 'Sign in again to continue',
@@ -360,6 +363,15 @@ export async function authErrorFromResponse(
     }
     if (context === 'password' && (upper === 'INVALID_PASSWORD' || code === 'invalid_password')) {
       return new AuthError('invalid', status, { message: 'That current password is incorrect' });
+    }
+    // The account routes write their refusals for the person: a stale terms version, a typed
+    // address that does not match. Dropping the message would leave a generic apology they
+    // cannot act on. Sign-in and password contexts keep their own kinds above.
+    if (status === 422 && message !== undefined) {
+      return new AuthError('invalid', status, { message });
+    }
+    if (status === 400 && context === 'generic' && message !== undefined) {
+      return new AuthError('invalid', status, { message });
     }
   }
 

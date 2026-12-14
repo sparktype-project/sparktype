@@ -508,13 +508,44 @@ describe('createAuthClient', () => {
     await expect(limited.client.requestExport()).rejects.toMatchObject({
       kind: 'rate_limited',
       retryAfter: 86400,
-      message: 'You can request another export in 24 hours',
+      // The account endpoints share this kind, so its message stays neutral; the export screen
+      // adds when another export is possible.
+      message: 'Too many attempts. Try again in a minute',
     });
 
     const gone = makeClient(() => jsonResponse({ error: 'restore_gone' }, 410));
     await expect(gone.client.restoreAccount('used')).rejects.toMatchObject({
       kind: 'restore_gone',
       message: 'This link has expired or was already used',
+    });
+  });
+
+  test('keeps the service message for a non-password 422, such as a stale terms version', async () => {
+    const stale = makeClient(() =>
+      jsonResponse(
+        { error: 'invalid', message: 'The current terms version is 2027-01-01.' },
+        422,
+      ),
+    );
+    await expect(stale.client.acceptTerms('2026-12-13')).rejects.toMatchObject({
+      kind: 'invalid',
+      message: 'The current terms version is 2027-01-01.',
+    });
+
+    const mismatch = makeClient(() =>
+      jsonResponse({ error: 'confirm_email_mismatch', message: 'Type the address this account uses' }, 422),
+    );
+    await expect(mismatch.client.deleteAccount('someone@else.test')).rejects.toMatchObject({
+      kind: 'invalid',
+      message: 'Type the address this account uses',
+    });
+
+    // A password answer still uses the password-specific kinds rather than the raw message.
+    const breach = makeClient(() =>
+      jsonResponse({ code: 'PASSWORD_COMPROMISED', message: 'That password has appeared in a data breach.' }, 400),
+    );
+    await expect(breach.client.addPassword({ newPassword: 'pwned' })).rejects.toMatchObject({
+      kind: 'password_breached',
     });
   });
 

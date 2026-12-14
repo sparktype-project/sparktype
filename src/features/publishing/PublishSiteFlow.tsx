@@ -19,6 +19,7 @@ import { listPages } from '@/core/services/builder/pageList';
 import { runPrePublishChecks } from '@/core/services/publishing/checks/runPrePublishChecks';
 import type { PrePublishFinding } from '@/core/services/publishing/checks/prePublishChecks';
 import { ServiceError } from '@/core/services/sync/serviceClient';
+import { reportTermsRefusal } from '@/core/services/sync/termsGate';
 import { useAccountStore } from '@/core/services/sync/accountStore';
 import { getServiceClient } from '@/features/sync/engineInstance';
 import { SignInDialog } from '@/features/sync/SignInDialog';
@@ -198,6 +199,8 @@ function SiteFlowBody({ siteId, site, siteUrl, remoteSiteId, onClose }: SiteFlow
           : {}),
       });
     } catch (failure) {
+      // Going online is the person's own action: a terms refusal may open the dialog.
+      reportTermsRefusal(failure);
       if (failure instanceof ServiceError && failure.code === 'email_not_verified') {
         // Nothing went online, so keep the review and say that plainly beside the verify
         // dialog rather than implying the site is now live.

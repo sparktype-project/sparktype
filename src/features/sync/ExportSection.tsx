@@ -14,6 +14,7 @@ import { Loader2 } from 'lucide-react';
 import { Button } from '@/core/components/ui/button';
 import {
   AuthError,
+  EXPORT_RATE_LIMITED_MESSAGE,
   exportDownloadUrl,
   getAuthClient,
   type AccountExport,
@@ -107,6 +108,10 @@ export function ExportSection({ email }: ExportSectionProps) {
       if (failure instanceof AuthError) {
         if (failure.kind === 'reauth_required') {
           setReauthRequired(true);
+          return;
+        }
+        if (failure.kind === 'rate_limited') {
+          setError(EXPORT_RATE_LIMITED_MESSAGE);
           return;
         }
         if (failure.kind === 'active_export') {

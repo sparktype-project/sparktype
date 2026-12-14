@@ -25,7 +25,7 @@ import { create } from 'zustand';
 import { getServiceClient, setDevToken } from '@/features/sync/engineInstance';
 import { getAuthClient } from './authClient';
 import type { AccountClient, BillingSummary } from './accountTypes';
-import { onTermsNotAccepted } from './termsGate';
+import { onTermsNotAccepted, reportTermsAccepted } from './termsGate';
 import type { RemoteSite } from './serviceClient';
 import { ServiceError } from './serviceClient';
 import { purgeCloudSites } from './cloudCache';
@@ -113,11 +113,17 @@ export interface AccountStore extends AccountData {
   /** Record a 401 seen elsewhere (a sync cycle, another call) without asking the service. */
   markSignedOut(): void;
   /**
-   * Record that a cloud call was refused because the terms are not accepted. Opens the terms
-   * dialog; the refused action stays the caller's to retry after acceptance.
+   * Record that a cloud call was refused because the terms are not accepted. A cloud action the
+   * person started opens the terms dialog (`openDialog` defaults to true); a background sync
+   * refusal only marks the state, so a dismissed dialog is never reopened over their work.
    */
-  markTermsRequired(): void;
-  /** Record that the terms dialog accepted `version`, so the dialog closes. */
+  markTermsRequired(options?: { openDialog?: boolean }): void;
+  /** Ask for the terms dialog where no refusal carries the request, e.g. a blocked sync badge. */
+  openTermsDialog(): void;
+  /**
+   * Record that the terms dialog accepted `version`, so the dialog closes and work the service
+   * refused for the terms can be retried.
+   */
   markTermsAccepted(version: string): void;
 }
 
@@ -173,6 +179,13 @@ let refreshInFlight: Promise<void> | null = null;
  * restore the account after the person signed out.
  */
 let accountEpoch = 0;
+
+/**
+ * Bumped by every acceptance. A refresh that started before the person accepted may still answer
+ * `termsAccepted: false` (the service had not recorded it yet); without this its stale summary
+ * would reopen the dialog they had just closed.
+ */
+let termsEpoch = 0;
 
 type SignedInListener = () => void;
 
@@ -322,6 +335,7 @@ async function refreshFromService(
   set: SetAccount,
   get: () => AccountData,
   isCurrent: () => boolean,
+  termsEpochAtStart: number,
 ): Promise<void> {
   let user: { id: string; email: string };
   try {
@@ -365,8 +379,11 @@ async function refreshFromService(
   const patch: Partial<AccountData> = {};
   if (billing.status === 'fulfilled') patch.billing = billing.value;
   if (summary.status === 'fulfilled') {
-    patch.termsAccepted = summary.value.termsAccepted;
-    patch.termsVersion = summary.value.termsVersion || null;
+    const acceptedMeanwhile = termsEpochAtStart !== termsEpoch;
+    if (!(acceptedMeanwhile && get().termsAccepted === true)) {
+      patch.termsAccepted = summary.value.termsAccepted;
+      patch.termsVersion = summary.value.termsVersion || null;
+    }
     patch.marketingSubscribed = summary.value.marketingSubscribed;
   }
   if (sites.status === 'fulfilled') {
@@ -435,7 +452,16 @@ export const useAccountStore = create<AccountStore>()((set, get) => {
       const startRefresh = (): Promise<void> => {
         const epoch = accountEpoch;
         const isCurrent = () => epoch === accountEpoch;
-        const run: Promise<void> = refreshFromService(getAccountClient(), set, get, isCurrent)
+        // Captured before the first request, so an acceptance while it is in flight is seen even
+        // when the service answered the summary before the person clicked.
+        const termsEpochAtStart = termsEpoch;
+        const run: Promise<void> = refreshFromService(
+          getAccountClient(),
+          set,
+          get,
+          isCurrent,
+          termsEpochAtStart,
+        )
           .then(() => {
             if (isCurrent() && get().status === 'signed-in') notifySignedIn();
           })
@@ -505,26 +531,38 @@ export const useAccountStore = create<AccountStore>()((set, get) => {
       purgeSyncedCloudSitesAfterSessionEnd();
     },
 
-    markTermsRequired() {
+    markTermsRequired(options = {}) {
       // A signed-out store has no account to accept for; a 403 can arrive before the first
       // refresh has finished, so `unknown` still counts as signed in for this purpose.
       if (get().status === 'signed-out') return;
       set((state) => ({
         termsAccepted: false,
-        termsBlockedCount: state.termsBlockedCount + 1,
+        termsBlockedCount:
+          options.openDialog === false
+            ? state.termsBlockedCount
+            : state.termsBlockedCount + 1,
       }));
     },
 
+    openTermsDialog() {
+      get().markTermsRequired();
+    },
+
     markTermsAccepted(version) {
+      termsEpoch += 1;
       set({ termsAccepted: true, termsVersion: version });
+      // Whatever the service refused for the terms can be tried once more now.
+      reportTermsAccepted();
     },
   };
 });
 
-// A cloud call the service refused for the terms opens the dialog wherever the person is
-// working. Registered once: the store is the app's single account surface.
-onTermsNotAccepted(() => {
-  useAccountStore.getState().markTermsRequired();
+// A cloud action the person started, refused for the terms, opens the dialog wherever they are
+// working. A background sync refusal only marks the state: the site's sync status says it is
+// blocked, and no modal interrupts local editing. Registered once: the store is the app's single
+// account surface.
+onTermsNotAccepted((source) => {
+  useAccountStore.getState().markTermsRequired({ openDialog: source === 'user' });
 });
 
 /**

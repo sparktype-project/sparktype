@@ -29,6 +29,7 @@ import { MissingLocalBytesError, pullRevision, pushSnapshot } from './syncOps';
 import type { BuiltTreeInput } from './syncOps';
 import { servicesSyncState, pendingRemoteDeletes } from './syncState';
 import type { ServicesSyncState, SyncStatus } from './syncState';
+import { onTermsAccepted, reportTermsNotAccepted, reportTermsRefusal } from './termsGate';
 import type { SkippedFile } from './treeMapper';
 import { sourceTreeToSite } from './treeMapper';
 import type { MergeConflict, SourceSnapshot, TreeEntry, TreeFiles, TreeIndex } from './types';
@@ -83,6 +84,11 @@ export interface SyncEngine {
    * Sites that are gone (`not_found`) count as deleted; the rest stay queued for a later try.
    */
   retryPendingRemoteDeletes(): Promise<void>;
+  /**
+   * Try the sites the terms refusal blocked once more. Called when the current terms are
+   * accepted; nothing else retries them, so a refused push never becomes a request loop.
+   */
+  retryBlockedSites(): Promise<void>;
   /** Subscribe to local changes, window focus and the online event; returns stop. */
   start(): () => void;
   /** The editor calls this when a site loads: pull and merge if the site is connected. */
@@ -378,6 +384,23 @@ class SyncEngineInstance implements SyncEngine {
       onProgress?(progress: { done: number; total: number }): void;
     } = {},
   ): Promise<void> {
+    try {
+      await this.connectSite(siteId, options);
+    } catch (error) {
+      // Moving a site to the cloud is the person's own action, so a terms refusal may open the
+      // dialog: unlike a background push, they are waiting on this answer.
+      reportTermsRefusal(error);
+      throw error;
+    }
+  }
+
+  private async connectSite(
+    siteId: string,
+    options: {
+      slug?: string;
+      onProgress?(progress: { done: number; total: number }): void;
+    },
+  ): Promise<void> {
     await withSiteSyncLock(siteId, async () => {
       if (await servicesSyncState.get(siteId)) {
         throw new Error('Site is already connected');
@@ -519,6 +542,24 @@ class SyncEngineInstance implements SyncEngine {
     return this.runLockedCycle(siteId);
   }
 
+  async retryBlockedSites(): Promise<void> {
+    try {
+      for (const siteId of await servicesSyncState.listSiteIds()) {
+        const state = await servicesSyncState.get(siteId);
+        if (!state || state.status !== 'blocked') continue;
+
+        // Clear the block so the one retry is allowed to run; a further refusal blocks it again.
+        state.status = 'error';
+        state.lastError = null;
+        await servicesSyncState.save(state);
+        this.publishStatus(siteId, { status: 'syncing', detail: undefined });
+        void this.syncNow(siteId);
+      }
+    } catch {
+      // Reading the site list must never break the acceptance that asked for the retry.
+    }
+  }
+
   retryPendingRemoteDeletes(): Promise<void> {
     if (this.pendingCleanupRun) return this.pendingCleanupRun;
 
@@ -540,6 +581,9 @@ class SyncEngineInstance implements SyncEngine {
     const unsubscribe = onSiteChange((siteId) => {
       void this.onLocalChange(siteId);
     });
+    const stopTerms = onTermsAccepted(() => {
+      void this.retryBlockedSites();
+    });
     const onFocus = () => {
       void this.resume('focus');
     };
@@ -553,6 +597,7 @@ class SyncEngineInstance implements SyncEngine {
 
     const stop = () => {
       unsubscribe();
+      stopTerms();
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('online', onOnline);
       this.clearAllTimers();
@@ -713,6 +758,15 @@ class SyncEngineInstance implements SyncEngine {
     const state = await servicesSyncState.get(siteId);
     if (!state) {
       this.conflictContexts.delete(siteId);
+      return 'stop';
+    }
+
+    // A blocked site waits for acceptance, not for a timer: no request is sent meanwhile.
+    if (state.status === 'blocked') {
+      this.publishStatus(siteId, {
+        status: 'blocked',
+        detail: state.lastError ?? undefined,
+      });
       return 'stop';
     }
 
@@ -1433,6 +1487,9 @@ class SyncEngineInstance implements SyncEngine {
         // have signed in again, so one cycle (which ends signed-out again while the session is
         // still bad) is cheaper than never resuming until the app restarts.
         if (state.status === 'disconnected') continue;
+        // A terms block is not retried by focus, online or app start: the service would refuse
+        // again until the person accepts, and accepting retries it exactly once.
+        if (state.status === 'blocked') continue;
 
         if (reason === 'focus') {
           const lastFocus = this.lastFocusSync.get(siteId) ?? 0;
@@ -1592,6 +1649,19 @@ class SyncEngineInstance implements SyncEngine {
       await servicesSyncState.save(state);
       this.clearBackoff(siteId);
       this.publishStatus(siteId, { status: 'disconnected', detail: undefined });
+      return;
+    }
+
+    if (code === 'terms_not_accepted') {
+      // Not an error: the service will keep refusing this sync until the person accepts the
+      // updated terms. Keep the work pending so it is still counted as unpublished, schedule
+      // nothing, and tell the account store without asking for the dialog.
+      state.status = 'blocked';
+      state.lastError = detail;
+      await servicesSyncState.save(state);
+      this.clearBackoff(siteId);
+      this.publishStatus(siteId, { status: 'blocked', detail });
+      reportTermsNotAccepted('background');
       return;
     }
 

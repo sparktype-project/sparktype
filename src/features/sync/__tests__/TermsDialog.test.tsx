@@ -2,12 +2,17 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
+  AuthError,
   setAuthClient,
   type AuthAccount,
   type AuthClient,
 } from '@/core/services/sync/authClient';
-import { initialAccountState, useAccountStore } from '@/core/services/sync/accountStore';
-import { createServiceClient, ServiceError } from '@/core/services/sync/serviceClient';
+import {
+  initialAccountState,
+  setAccountClientGetter,
+  useAccountStore,
+} from '@/core/services/sync/accountStore';
+import { reportTermsNotAccepted } from '@/core/services/sync/termsGate';
 import { TermsDialog, TermsDialogHost } from '../TermsDialog';
 
 const ACCOUNT: AuthAccount = {
@@ -61,6 +66,19 @@ function needTerms(overrides: Partial<typeof initialAccountState> = {}) {
   });
 }
 
+/** The account store's refresh reads this instead of the network. */
+function useFakeAccountClient(getAccount: () => Promise<AuthAccount>) {
+  setAccountClientGetter(() => ({
+    me: vi.fn(async () => ({ id: 'user-1', email: ACCOUNT.email })),
+    listSites: vi.fn(async () => []),
+    getBilling: vi.fn(async () => {
+      throw new Error('billing is not read by the terms dialog');
+    }),
+    signOut: vi.fn(async () => {}),
+    getAccount: vi.fn(getAccount),
+  }));
+}
+
 describe('TermsDialog', () => {
   let auth: AuthClient;
 
@@ -68,10 +86,20 @@ describe('TermsDialog', () => {
     auth = createAuthClient();
     setAuthClient(auth);
     useAccountStore.setState({ ...initialAccountState });
+    useFakeAccountClient(async () => ACCOUNT);
   });
 
   afterEach(() => {
     setAuthClient(null);
+    setAccountClientGetter(null);
+  });
+
+  test('moves focus to Accept when it opens, not to the external link', () => {
+    render(
+      <TermsDialog open termsVersion="2026-12-13" onAccepted={vi.fn()} onDismiss={vi.fn()} />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Accept and continue' })).toHaveFocus();
   });
 
   test('names the dialog, links the terms and accepts the version', async () => {
@@ -150,11 +178,90 @@ describe('TermsDialogHost', () => {
     auth = createAuthClient();
     setAuthClient(auth);
     useAccountStore.setState({ ...initialAccountState });
+    useFakeAccountClient(async () => ACCOUNT);
   });
 
   afterEach(() => {
     setAuthClient(null);
+    setAccountClientGetter(null);
     vi.unstubAllGlobals();
+  });
+
+  test('refreshes the account summary when it opens, so Accept uses the current version', async () => {
+    needTerms({ termsVersion: null });
+    useFakeAccountClient(async () => ({ ...ACCOUNT, termsVersion: '2027-01-01' }));
+    const user = userEvent.setup();
+    render(<TermsDialogHost />);
+
+    await waitFor(() =>
+      expect(useAccountStore.getState().termsVersion).toBe('2027-01-01'),
+    );
+    await user.click(screen.getByRole('button', { name: 'Accept and continue' }));
+
+    await waitFor(() => expect(auth.acceptTerms).toHaveBeenCalledWith('2027-01-01'));
+  });
+
+  test('keeps Accept disabled until the version to accept is known', async () => {
+    // Let any refresh an earlier test started settle before this test replaces the client.
+    await useAccountStore.getState().refresh();
+    needTerms({ termsVersion: null });
+    // The refresh has not answered yet: the dialog must not offer to accept an unknown version.
+    let release!: (summary: AuthAccount) => void;
+    useFakeAccountClient(
+      () =>
+        new Promise<AuthAccount>((resolve) => {
+          release = resolve;
+        }),
+    );
+    render(<TermsDialogHost />);
+
+    await waitFor(() => expect(typeof release).toBe('function'));
+    expect(screen.getByRole('button', { name: 'Accept and continue' })).toBeDisabled();
+
+    // Let the request finish so it cannot outlive the test and hold the next refresh.
+    await act(async () => {
+      release(ACCOUNT);
+    });
+  });
+
+  test('a stale version shows the service message, refreshes, then accepts the current one', async () => {
+    // Let any refresh an earlier test started settle before this test replaces the client.
+    await useAccountStore.getState().refresh();
+    needTerms({ termsVersion: '2026-12-13', marketingSubscribed: null });
+    const stale = { ...ACCOUNT, termsVersion: '2027-01-01' };
+    const getAccount = vi
+      .fn<() => Promise<AuthAccount>>()
+      .mockResolvedValueOnce({ ...ACCOUNT, termsVersion: '2026-12-13' })
+      .mockResolvedValue(stale);
+    useFakeAccountClient(getAccount);
+    vi.mocked(auth.acceptTerms)
+      .mockRejectedValueOnce(
+        new AuthError('invalid', 422, {
+          message: 'The current terms version is 2027-01-01.',
+        }),
+      )
+      .mockResolvedValue(undefined);
+
+    const user = userEvent.setup();
+    render(<TermsDialogHost />);
+
+    // Wait for the refresh that the open started to land, so the failure's refresh is its own.
+    await waitFor(() => expect(getAccount).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(useAccountStore.getState().marketingSubscribed).toBe(false),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Accept and continue' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The current terms version is 2027-01-01.',
+    );
+    await waitFor(() => expect(useAccountStore.getState().termsVersion).toBe('2027-01-01'));
+
+    await user.click(screen.getByRole('button', { name: 'Accept and continue' }));
+
+    await waitFor(() => expect(auth.acceptTerms).toHaveBeenLastCalledWith('2027-01-01'));
+    expect(useAccountStore.getState().termsAccepted).toBe(true);
   });
 
   test('shows when the account has not accepted the terms', () => {
@@ -193,7 +300,7 @@ describe('TermsDialogHost', () => {
     expect(useAccountStore.getState().termsAccepted).toBe(true);
   });
 
-  test('a 403 terms_not_accepted from a cloud call opens the dialog', async () => {
+  test('a refusal from a cloud action the person started opens the dialog', async () => {
     // Signed in with the terms accepted: only the refusal can open the dialog.
     useAccountStore.setState({
       ...initialAccountState,
@@ -204,27 +311,52 @@ describe('TermsDialogHost', () => {
     render(<TermsDialogHost />);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    const client = createServiceClient({
-      baseUrl: 'https://service.test',
-      fetchImpl: vi.fn(
-        async () =>
-          new Response(JSON.stringify({ error: 'terms_not_accepted' }), {
-            status: 403,
-            headers: { 'content-type': 'application/json' },
-          }),
-      ) as unknown as typeof fetch,
-    });
-
-    await act(async () => {
-      await expect(client.createSite('Harbour cafe')).rejects.toMatchObject({
-        code: 'terms_not_accepted',
-      } satisfies Partial<ServiceError>);
+    act(() => {
+      reportTermsNotAccepted();
     });
 
     expect(
       await screen.findByRole('heading', { name: 'Accept the updated terms' }),
     ).toBeInTheDocument();
     expect(useAccountStore.getState().termsAccepted).toBe(false);
+  });
+
+  test('a background refusal leaves a dismissed dialog closed', async () => {
+    needTerms();
+    const user = userEvent.setup();
+    render(<TermsDialogHost />);
+
+    await user.click(screen.getByRole('button', { name: 'Not now' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Accept the updated terms' })).toBeNull(),
+    );
+
+    // The sync engine retries a local edit's push and is refused: no dialog, no interruption.
+    act(() => {
+      reportTermsNotAccepted('background');
+    });
+
+    await waitFor(() => expect(useAccountStore.getState().termsAccepted).toBe(false));
+    expect(screen.queryByRole('heading', { name: 'Accept the updated terms' })).toBeNull();
+  });
+
+  test('a refusal during a cloud action the person started opens a dismissed dialog again', async () => {
+    needTerms();
+    const user = userEvent.setup();
+    render(<TermsDialogHost />);
+
+    await user.click(screen.getByRole('button', { name: 'Not now' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Accept the updated terms' })).toBeNull(),
+    );
+
+    act(() => {
+      reportTermsNotAccepted();
+    });
+
+    expect(
+      await screen.findByRole('heading', { name: 'Accept the updated terms' }),
+    ).toBeInTheDocument();
   });
 
   test('a dismissed dialog opens again on the next refused cloud call', async () => {

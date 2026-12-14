@@ -30,6 +30,7 @@ import {
 } from '@/core/services/scheduleFormat';
 import { useAccountStore } from '@/core/services/sync/accountStore';
 import { ServiceError } from '@/core/services/sync/serviceClient';
+import { reportTermsRefusal } from '@/core/services/sync/termsGate';
 import { getServiceClient } from '@/features/sync/engineInstance';
 import { useVerifyEmailDialogStore } from '@/features/sync/verifyEmailDialogStore';
 import { useSiteOnlineState } from '@/features/sites/useSiteOnlineState';
@@ -262,6 +263,8 @@ function PageFlowBody({ siteId, site, file, collection, onClose }: PageFlowBodyP
         tookOnline = true;
         void useAccountStore.getState().refreshRemoteSites();
       } catch (failure) {
+        // Going online is the person's own action: a terms refusal may open the dialog.
+        reportTermsRefusal(failure);
         if (failure instanceof ServiceError && failure.code === 'email_not_verified') {
           // The page itself is already saved as published. Finish the normal completion and
           // ask the person to verify instead of stranding the flow on the review. The dialog

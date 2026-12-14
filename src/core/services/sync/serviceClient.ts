@@ -13,7 +13,6 @@
  */
 import { sha256Hex } from './hash';
 import { isSafeNavigationUrl } from './safeUrl';
-import { reportTermsNotAccepted } from './termsGate';
 import type { TreeIndex } from './types';
 
 export type ServiceErrorCode =
@@ -219,9 +218,8 @@ export function createServiceClient(options: {
       if (status === 403) {
         if (code === 'email_not_verified') return new ServiceError('email_not_verified', status);
         if (code === 'terms_not_accepted') {
-          // The account store opens the terms dialog; the caller still gets the refusal and can
-          // retry the action once the terms are accepted.
-          reportTermsNotAccepted();
+          // The refusal itself is all this layer says: only the cloud action the person started
+          // may open the terms dialog, and only that layer knows it was theirs (see termsGate).
           return new ServiceError('terms_not_accepted', status);
         }
         return code === 'account_suspended' || code === 'site_suspended'
