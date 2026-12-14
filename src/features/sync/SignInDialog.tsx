@@ -35,6 +35,7 @@ import {
   WEAK_PASSWORD_MESSAGE,
   getAuthClient,
 } from '@/core/services/sync/authClient';
+import { formatAccountDate } from './accountDates';
 import { buildAccountCallbackUrl, buildSignInErrorCallbackUrl } from './signInReturn';
 import { MAGIC_LINK_COOLDOWN_SECONDS, VERIFICATION_COOLDOWN_SECONDS } from './authTiming';
 import { TurnstileWidget } from './TurnstileWidget';
@@ -65,7 +66,8 @@ type SignInScreen =
   | 'verify-needed'
   | 'link-sent'
   | 'expired'
-  | 'verification-expired';
+  | 'verification-expired'
+  | 'pending-deletion';
 
 export type SignInInitialState = 'expired' | 'expired-forgot' | 'verification-expired';
 
@@ -111,6 +113,8 @@ function screenTitle(screen: SignInScreen): string {
       return 'This link has expired';
     case 'verification-expired':
       return 'This verification link has expired';
+    case 'pending-deletion':
+      return 'Account scheduled for deletion';
     default:
       return 'Sign in';
   }
@@ -132,6 +136,8 @@ function screenDescription(screen: SignInScreen, reason: SignInReason): string {
       return 'Ask for a new sign-in link.';
     case 'verification-expired':
       return 'Ask for a new verification email.';
+    case 'pending-deletion':
+      return 'Restore the account with the link we emailed.';
     default:
       return REASON_CONTEXT[reason];
   }
@@ -191,6 +197,8 @@ export function SignInDialog({
   /** The callback and purpose of the last magic link, so Resend keeps the same destination. */
   const [magicLinkCallback, setMagicLinkCallback] = useState(() => window.location.origin);
   const [magicLinkForgot, setMagicLinkForgot] = useState(false);
+  /** The purge date from a pending-deletion refusal; the screen names the day. */
+  const [purgeAt, setPurgeAt] = useState<string | null>(null);
   const forgotExpired = initialState === 'expired-forgot';
 
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -238,6 +246,7 @@ export function SignInDialog({
     setMarketing(false);
     setMagicLinkCallback(window.location.origin);
     setMagicLinkForgot(false);
+    setPurgeAt(null);
     resetCooldown();
   };
 
@@ -258,6 +267,7 @@ export function SignInDialog({
     setMarketing(false);
     setMagicLinkCallback(window.location.origin);
     setMagicLinkForgot(false);
+    setPurgeAt(null);
     resetCooldown();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialState, initialEmail, mode]);
@@ -401,6 +411,15 @@ export function SignInDialog({
         if (error.kind === 'invalid_credentials') {
           setFormError(INVALID_CREDENTIALS_MESSAGE);
           passwordRef.current?.focus();
+          return;
+        }
+        // Only a correct password reveals the pending state, so this screen is reached only by
+        // the account's owner. The failed sign-in has already re-sent the restore link if one was
+        // due; there is no separate button, because a second request would send nothing new.
+        if (error.kind === 'account_pending_deletion') {
+          setEmail(address);
+          setPurgeAt(error.purgeAt ?? null);
+          setScreen('pending-deletion');
           return;
         }
         setFormError(messageFor(error, GENERIC_FAILED_MESSAGE));
@@ -1096,6 +1115,29 @@ export function SignInDialog({
               </Button>
             </DialogFooter>
           </form>
+        )}
+
+        {screen === 'pending-deletion' && (
+          <div className="space-y-4">
+            <p className="text-sm text-foreground">
+              {purgeAt
+                ? `Your account is scheduled for deletion on ${formatAccountDate(purgeAt)}`
+                : 'Your account is scheduled for deletion'}
+            </p>
+            <p className="text-sm text-muted-foreground">Check your email for a restore link</p>
+            <p className="text-sm text-muted-foreground">
+              We have sent you a new restore link if one was due
+            </p>
+            <DialogFooter>
+              <Button
+                type="button"
+                className="w-full rounded-full"
+                onClick={() => handleOpenChange(false)}
+              >
+                Done
+              </Button>
+            </DialogFooter>
+          </div>
         )}
 
         {screen === 'expired' && (

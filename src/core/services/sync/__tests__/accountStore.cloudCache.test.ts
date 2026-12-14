@@ -249,6 +249,25 @@ describe('cloud cache and account changes', () => {
     await expect(readMetadata('siteManifests', 'pending-site')).resolves.toBeNull();
   });
 
+  test('a deleted account clears every cloud site without a sign-out the service would refuse', async () => {
+    await addSite('quiet-site', { ownerId: 'user-1' });
+    await addSite('pending-site', { pending: true, ownerId: 'user-1' });
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+
+    const result = await useAccountStore.getState().forgetDeletedAccount();
+
+    expect(result).toEqual({ ok: true, purgeFailed: [] });
+    // The sessions are already revoked, so no sign-out request is made.
+    expect(client.signOut).not.toHaveBeenCalled();
+    expect(useAccountStore.getState().status).toBe('signed-out');
+    expect(useAccountStore.getState().email).toBeNull();
+    await expect(servicesSyncState.listSiteIds()).resolves.toEqual([]);
+    await expect(readMetadata('siteManifests', 'quiet-site')).resolves.toBeNull();
+    await expect(readMetadata('siteManifests', 'pending-site')).resolves.toBeNull();
+  });
+
   test('markSignedOut purges synced cloud sites and keeps ones with unsynced changes', async () => {
     await addSite('quiet-site', { ownerId: 'user-1' });
     await addSite('pending-site', { pending: true, ownerId: 'user-1' });

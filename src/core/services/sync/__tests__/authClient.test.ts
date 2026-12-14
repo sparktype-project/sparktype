@@ -6,6 +6,7 @@ import {
   TOO_MANY_ATTEMPTS_MESSAGE,
   WEAK_PASSWORD_MESSAGE,
   createAuthClient,
+  exportDownloadUrl,
 } from '../authClient';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}) {
@@ -383,5 +384,144 @@ describe('createAuthClient', () => {
 
     const { client } = makeClient(() => jsonResponse({}, 500));
     await expectAuthError(client.signIn({ email: 'a@b.test', password: 'x' }), 'server');
+  });
+
+  test('starts an export with an empty JSON body and reads its state', async () => {
+    const { client, fetchImpl } = makeClient(() =>
+      jsonResponse({ id: 'export-1', state: 'requested' }, 202),
+    );
+
+    await expect(client.requestExport()).resolves.toEqual({
+      id: 'export-1',
+      state: 'requested',
+      readyAt: null,
+      expiresAt: null,
+      failureReason: null,
+    });
+
+    const { url, init } = lastCall(fetchImpl);
+    expect(url).toBe('http://service.test/v1/account/export');
+    expect(init.method).toBe('POST');
+    expect(init.credentials).toBe('include');
+    // The service refuses a write without `application/json`, even with nothing to send.
+    expect(new Headers(init.headers).get('Content-Type')).toBe('application/json');
+    expect(JSON.parse(String(init.body))).toEqual({});
+  });
+
+  test('reads the latest export, its failure reason and its absence', async () => {
+    const ready = makeClient(() =>
+      jsonResponse({
+        export: {
+          id: 'export-2',
+          state: 'ready',
+          readyAt: '2026-12-14T00:00:00.000Z',
+          expiresAt: '2026-12-21T00:00:00.000Z',
+          failureReason: null,
+        },
+      }),
+    );
+    await expect(ready.client.getExport()).resolves.toEqual({
+      id: 'export-2',
+      state: 'ready',
+      readyAt: '2026-12-14T00:00:00.000Z',
+      expiresAt: '2026-12-21T00:00:00.000Z',
+      failureReason: null,
+    });
+    expect(lastCall(ready.fetchImpl).url).toBe('http://service.test/v1/account/export');
+
+    const none = makeClient(() => jsonResponse({ export: null }));
+    await expect(none.client.getExport()).resolves.toBeNull();
+
+    const failed = makeClient(() =>
+      jsonResponse({ export: { id: 'export-3', state: 'failed', failureReason: 'too_large' } }),
+    );
+    await expect(failed.client.getExport()).resolves.toMatchObject({
+      state: 'failed',
+      failureReason: 'too_large',
+    });
+
+    const malformed = makeClient(() => jsonResponse({ export: { id: 'export-4', state: 'lost' } }));
+    await expectAuthError(malformed.client.getExport(), 'invalid');
+  });
+
+  test('deletes the account with the typed address and reads the purge date', async () => {
+    const { client, fetchImpl } = makeClient(() =>
+      jsonResponse({ status: 'locked', purgeAt: '2026-12-28T10:00:00.000Z' }),
+    );
+
+    await expect(client.deleteAccount(' alex@example.com ')).resolves.toEqual({
+      status: 'locked',
+      purgeAt: '2026-12-28T10:00:00.000Z',
+    });
+
+    const { url, init } = lastCall(fetchImpl);
+    expect(url).toBe('http://service.test/v1/account/delete');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({ confirmEmail: ' alex@example.com ' });
+  });
+
+  test('posts the restore token to the public route', async () => {
+    const { client, fetchImpl } = makeClient(() => jsonResponse({ status: 'restored' }));
+
+    await expect(client.restoreAccount('token-1')).resolves.toBeUndefined();
+
+    const { url, init } = lastCall(fetchImpl);
+    expect(url).toBe('http://service.test/v1/account/restore');
+    expect(init.method).toBe('POST');
+    expect(init.credentials).toBe('include');
+    expect(JSON.parse(String(init.body))).toEqual({ token: 'token-1' });
+  });
+
+  test('a pending-deletion refusal carries the purge date', async () => {
+    const { client } = makeClient(() =>
+      jsonResponse(
+        {
+          message: 'This account is scheduled for deletion',
+          code: 'ACCOUNT_PENDING_DELETION',
+          purgeAt: '2026-12-28T10:00:00.000Z',
+        },
+        403,
+      ),
+    );
+
+    const error = await client
+      .signIn({ email: 'a@b.test', password: 'right' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(AuthError);
+    expect(error).toMatchObject({
+      kind: 'account_pending_deletion',
+      purgeAt: '2026-12-28T10:00:00.000Z',
+    });
+  });
+
+  test('maps the account deletion, export and restore refusals to their own kinds', async () => {
+    const staff = makeClient(() => jsonResponse({ error: 'staff_cannot_delete' }, 403));
+    await expectAuthError(staff.client.deleteAccount('a@b.test'), 'staff_cannot_delete');
+
+    const active = makeClient(() => jsonResponse({ error: 'active_export' }, 409));
+    await expectAuthError(active.client.requestExport(), 'active_export');
+
+    const limited = makeClient(() =>
+      jsonResponse({ error: 'rate_limited' }, 429, { 'Retry-After': '86400' }),
+    );
+    await expect(limited.client.requestExport()).rejects.toMatchObject({
+      kind: 'rate_limited',
+      retryAfter: 86400,
+      message: 'You can request another export in 24 hours',
+    });
+
+    const gone = makeClient(() => jsonResponse({ error: 'restore_gone' }, 410));
+    await expect(gone.client.restoreAccount('used')).rejects.toMatchObject({
+      kind: 'restore_gone',
+      message: 'This link has expired or was already used',
+    });
+  });
+
+  test('the download link is the service route, so the cookie session is sent', () => {
+    expect(exportDownloadUrl('export-1')).toBe(
+      'https://api.sparktype.org/v1/account/export/export-1/download',
+    );
+    expect(exportDownloadUrl('a/b')).toContain('/export/a%2Fb/download');
   });
 });

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -11,10 +11,18 @@ import {
 import { buildAccountCallbackUrl } from '@/features/sync/signInReturn';
 import AccountPage from '../AccountPage';
 
-const { toastSuccess } = vi.hoisted(() => ({ toastSuccess: vi.fn() }));
+const { toastSuccess, forgetDeletedAccount } = vi.hoisted(() => ({
+  toastSuccess: vi.fn(),
+  forgetDeletedAccount: vi.fn(async () => ({ ok: true, purgeFailed: [] })),
+}));
 
 vi.mock('sonner', () => ({
   toast: { success: toastSuccess, error: vi.fn() },
+}));
+
+vi.mock('@/core/services/sync/accountStore', () => ({
+  findUnsyncedCloudSites: vi.fn(async () => []),
+  useAccountStore: { getState: () => ({ forgetDeletedAccount }) },
 }));
 
 vi.mock('@/features/sync/TurnstileWidget', () => ({
@@ -37,6 +45,10 @@ const auth = {
   getAccount: vi.fn(),
   acceptTerms: vi.fn(),
   setMarketing: vi.fn(),
+  requestExport: vi.fn(),
+  getExport: vi.fn(),
+  deleteAccount: vi.fn(),
+  restoreAccount: vi.fn(),
 };
 
 const BASE_ACCOUNT: AuthAccount = {
@@ -71,8 +83,10 @@ describe('AccountPage', () => {
     for (const fn of Object.values(auth)) fn.mockReset();
     for (const fn of Object.values(auth)) fn.mockResolvedValue(undefined);
     auth.getAccount.mockResolvedValue(BASE_ACCOUNT);
+    auth.getExport.mockResolvedValue(null);
     setAuthClient(auth);
     toastSuccess.mockClear();
+    forgetDeletedAccount.mockClear();
   });
 
   afterEach(() => {
@@ -395,6 +409,37 @@ describe('AccountPage', () => {
       'Sparktype had a problem. Try again.',
     );
     expect(toggle).toHaveAttribute('aria-checked', 'false');
+  });
+
+  test('offers the data export and the delete section under the account details', async () => {
+    await loaded();
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Your data' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'Export my data' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Delete account' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete account' })).toBeInTheDocument();
+  });
+
+  test('deleting the account clears this device and says what happens next', async () => {
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.click(screen.getByRole('button', { name: 'Delete account' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(
+      within(dialog).getByLabelText('Type alex@example.com to confirm'),
+      'alex@example.com',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+
+    await waitFor(() => expect(auth.deleteAccount).toHaveBeenCalledWith('alex@example.com'));
+    await waitFor(() => expect(forgetDeletedAccount).toHaveBeenCalledTimes(1));
+    expect(
+      await screen.findByText('Your account is scheduled for deletion'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Go to sites' })).toBeInTheDocument();
   });
 
   test('a failed load can be retried', async () => {

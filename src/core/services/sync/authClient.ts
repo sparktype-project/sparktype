@@ -3,7 +3,8 @@
  *
  * Two families live behind one interface: Better Auth's `/api/auth/*` routes (sign-up, sign-in,
  * magic link, verification, password change, session revocation, display name) and the service's
- * own `/v1/account` routes (the account summary and adding a password to a magic-link account).
+ * own `/v1/account` routes (the account summary, adding a password to a magic-link account, the
+ * terms and marketing records, the data export, account deletion and the restore link's post).
  *
  * Every request carries cookies. The Turnstile token goes in `x-captcha-response` on the three
  * endpoints the service protects with a captcha: sign-up, password sign-in and the magic-link
@@ -24,6 +25,11 @@ export type AuthErrorKind =
   | 'password_too_short'
   | 'reauth_required'
   | 'password_exists'
+  | 'account_pending_deletion'
+  | 'staff_cannot_delete'
+  | 'active_export'
+  | 'rate_limited'
+  | 'restore_gone'
   | 'captcha'
   | 'unauthorized'
   | 'invalid'
@@ -38,6 +44,11 @@ export const INVALID_CREDENTIALS_MESSAGE = 'Email or password is incorrect';
 export const TOO_MANY_ATTEMPTS_MESSAGE = 'Too many attempts. Try again in a few minutes';
 export const REAUTH_REQUIRED_MESSAGE = 'Sign in again to change your password';
 export const TERMS_REQUIRED_MESSAGE = 'Accept the terms to create an account';
+export const STAFF_CANNOT_DELETE_MESSAGE = 'Staff accounts cannot be deleted from here';
+export const EXPORT_ACTIVE_MESSAGE = 'An export is already being prepared';
+export const EXPORT_RATE_LIMITED_MESSAGE = 'You can request another export in 24 hours';
+export const RESTORE_GONE_MESSAGE = 'This link has expired or was already used';
+export const PENDING_DELETION_MESSAGE = 'This account is scheduled for deletion';
 
 const AUTH_ERROR_MESSAGES: Record<AuthErrorKind, string> = {
   invalid_credentials: INVALID_CREDENTIALS_MESSAGE,
@@ -48,6 +59,11 @@ const AUTH_ERROR_MESSAGES: Record<AuthErrorKind, string> = {
   password_too_short: WEAK_PASSWORD_MESSAGE,
   reauth_required: REAUTH_REQUIRED_MESSAGE,
   password_exists: 'That account already has a password.',
+  account_pending_deletion: PENDING_DELETION_MESSAGE,
+  staff_cannot_delete: STAFF_CANNOT_DELETE_MESSAGE,
+  active_export: EXPORT_ACTIVE_MESSAGE,
+  rate_limited: EXPORT_RATE_LIMITED_MESSAGE,
+  restore_gone: RESTORE_GONE_MESSAGE,
   captcha: CAPTCHA_FAILED_MESSAGE,
   unauthorized: 'Sign in again to continue',
   invalid: "That didn't work. Check the details and try again.",
@@ -60,11 +76,17 @@ export class AuthError extends Error {
   readonly status?: number;
   /** Seconds the service asked the person to wait, for `too_many_attempts`. */
   readonly retryAfter?: number;
+  /**
+   * The purge date from an `ACCOUNT_PENDING_DELETION` refusal, ISO 8601. The only place the
+   * pending state is revealed is a sign-in that proved the password, and this is when the
+   * account is erased if it is not restored.
+   */
+  readonly purgeAt?: string;
 
   constructor(
     kind: AuthErrorKind,
     status?: number,
-    details: { message?: string; retryAfter?: number } = {},
+    details: { message?: string; retryAfter?: number; purgeAt?: string } = {},
   ) {
     const message = details.message?.trim() ? details.message : AUTH_ERROR_MESSAGES[kind];
     super(message);
@@ -72,6 +94,7 @@ export class AuthError extends Error {
     this.kind = kind;
     this.status = status;
     if (details.retryAfter !== undefined) this.retryAfter = details.retryAfter;
+    if (details.purgeAt !== undefined) this.purgeAt = details.purgeAt;
   }
 }
 
@@ -92,6 +115,21 @@ export interface AuthAccount {
   termsVersion: string;
   /** Whether the account wants product news and tips. Never inferred from the terms. */
   marketingSubscribed: boolean;
+}
+
+/** The states an export passes through; the service's own column value. */
+export type AccountExportState = 'requested' | 'ready' | 'failed' | 'expired';
+
+/** The latest export as `GET /v1/account/export` reports it, or as `POST` starts it. */
+export interface AccountExport {
+  id: string;
+  state: AccountExportState;
+  /** When the zip became downloadable; null until the job finishes. */
+  readyAt: string | null;
+  /** When the download link stops working; null until the job finishes. */
+  expiresAt: string | null;
+  /** Why a failed export gave up; `too_large` is the one with no retry. */
+  failureReason: 'too_large' | 'error' | null;
 }
 
 export interface SignUpInput {
@@ -139,6 +177,25 @@ export interface AuthClient {
   acceptTerms(version: string): Promise<void>;
   /** Change the marketing choice. The service stores the row, independent of the terms. */
   setMarketing(subscribed: boolean): Promise<void>;
+  /**
+   * Ask the service to build a zip of the account's data. Needs a session under 15 minutes
+   * old; the job runs in the background and `getExport` reports it.
+   */
+  requestExport(): Promise<AccountExport>;
+  /** The latest export, or null when one was never requested. */
+  getExport(): Promise<AccountExport | null>;
+  /**
+   * Start deleting the account. The address must be typed back, and the session must be recent.
+   * Sites go offline and billing stops at once; the account can be restored for 14 days.
+   */
+  deleteAccount(
+    confirmEmail: string,
+  ): Promise<{ status: 'locked' | 'already_pending'; purgeAt: string | null }>;
+  /**
+   * Redeem the restore link's token. Public: the account is locked, so there is no session to
+   * send. A used, expired or unknown token is `restore_gone`.
+   */
+  restoreAccount(token: string): Promise<void>;
 }
 
 type ErrorContext = 'sign-in' | 'password' | 'generic';
@@ -241,6 +298,25 @@ export async function authErrorFromResponse(
     return new AuthError('captcha', status, { message: CAPTCHA_FAILED_MESSAGE });
   }
 
+  // The pending-deletion refusal comes from the session-create hook: 403 with its own code and
+  // the purge date. It is checked before the generic 403 branches, which would call it a plain
+  // authorization failure and lose the date.
+  if (upper === 'ACCOUNT_PENDING_DELETION' || code === 'account_pending_deletion') {
+    const purgeAt = stringField(body, 'purgeAt');
+    return new AuthError('account_pending_deletion', status, {
+      ...(message === undefined ? {} : { message }),
+      ...(purgeAt === undefined ? {} : { purgeAt }),
+    });
+  }
+
+  // One export a day, one at a time: an in-flight export and the daily limit are different
+  // answers from the generic "too many attempts".
+  if (code === 'rate_limited') {
+    return new AuthError('rate_limited', status, {
+      retryAfter: retryAfterSeconds(response, body),
+    });
+  }
+
   if (status === 429 || code === 'too_many_attempts') {
     return new AuthError('too_many_attempts', status, {
       retryAfter: retryAfterSeconds(response, body),
@@ -257,6 +333,18 @@ export async function authErrorFromResponse(
 
   if (status === 403 && code === 'reauth_required') {
     return new AuthError('reauth_required', status);
+  }
+
+  if (status === 403 && code === 'staff_cannot_delete') {
+    return new AuthError('staff_cannot_delete', status);
+  }
+
+  if (status === 409 && code === 'active_export') {
+    return new AuthError('active_export', status);
+  }
+
+  if (status === 410 && code === 'restore_gone') {
+    return new AuthError('restore_gone', status);
   }
 
   if (status === 409 && code === 'password_exists') {
@@ -289,6 +377,39 @@ export async function authErrorFromResponse(
   if (status === 403) return new AuthError('unauthorized', status);
   if (status >= 500) return new AuthError('server', status);
   return new AuthError('invalid', status);
+}
+
+const EXPORT_STATES = new Set<AccountExportState>(['requested', 'ready', 'failed', 'expired']);
+
+/**
+ * An export as the service reports it. A malformed answer is refused rather than guessed at:
+ * the screen's whole job is to show the right state and the right download link.
+ */
+function accountExportFrom(value: unknown): AccountExport {
+  const record = asRecord(value);
+  const id = stringField(record, 'id');
+  const state = record?.state;
+  if (!id || typeof state !== 'string' || !EXPORT_STATES.has(state as AccountExportState)) {
+    throw new AuthError('invalid');
+  }
+  const failureReason = record?.failureReason;
+  return {
+    id,
+    state: state as AccountExportState,
+    readyAt: stringField(record, 'readyAt') ?? null,
+    expiresAt: stringField(record, 'expiresAt') ?? null,
+    failureReason:
+      failureReason === 'too_large' || failureReason === 'error' ? failureReason : null,
+  };
+}
+
+/**
+ * The download URL for a ready export. It is the service route, not a signed URL, so opening it
+ * sends the cookie session and the service answers with a short-lived redirect. A forwarded
+ * link therefore downloads nothing for anyone but the account that owns the export.
+ */
+export function exportDownloadUrl(exportId: string): string {
+  return `${getServiceBaseUrl()}/v1/account/export/${encodeURIComponent(exportId)}/download`;
 }
 
 export function createAuthClient(options: {
@@ -441,6 +562,37 @@ export function createAuthClient(options: {
 
     async setMarketing(subscribed) {
       await request('/v1/account/marketing', { method: 'PUT', body: { subscribed } });
+    },
+
+    async requestExport() {
+      // An empty JSON body: the service refuses a write without `application/json`, even when
+      // there is nothing to send.
+      const body = await request('/v1/account/export', { method: 'POST', body: {} });
+      const created = accountExportFrom(body);
+      if (created.state !== 'requested') throw new AuthError('invalid');
+      return created;
+    },
+
+    async getExport() {
+      const body = asRecord(await request('/v1/account/export'));
+      const latest = body?.export;
+      if (latest === null || latest === undefined) return null;
+      return accountExportFrom(latest);
+    },
+
+    async deleteAccount(confirmEmail) {
+      const body = await request('/v1/account/delete', {
+        method: 'POST',
+        body: { confirmEmail },
+      });
+      const record = asRecord(body);
+      const status = record?.status;
+      if (status !== 'locked' && status !== 'already_pending') throw new AuthError('invalid');
+      return { status, purgeAt: stringField(record, 'purgeAt') ?? null };
+    },
+
+    async restoreAccount(token) {
+      await request('/v1/account/restore', { method: 'POST', body: { token } });
     },
   };
 }

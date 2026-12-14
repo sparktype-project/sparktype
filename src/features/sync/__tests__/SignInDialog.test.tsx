@@ -10,6 +10,7 @@ import {
   type AuthAccount,
 } from '@/core/services/sync/authClient';
 import { buildAccountCallbackUrl, parseSignInReturn } from '../signInReturn';
+import { formatAccountDate } from '../accountDates';
 import { requestMagicLink, SignInDialog, THROTTLED_NOTICE } from '../SignInDialog';
 
 const { refreshMock, accountState } = vi.hoisted(() => ({
@@ -43,6 +44,10 @@ const auth = {
   getAccount: vi.fn(),
   acceptTerms: vi.fn(),
   setMarketing: vi.fn(),
+  requestExport: vi.fn(),
+  getExport: vi.fn(),
+  deleteAccount: vi.fn(),
+  restoreAccount: vi.fn(),
 };
 
 type DialogProps = ComponentProps<typeof SignInDialog>;
@@ -832,6 +837,44 @@ describe('SignInDialog', () => {
     ).toBeInTheDocument();
     await waitFor(() => expect(auth.getAccount).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('button', { name: /Resend email/ })).not.toBeInTheDocument();
+  });
+
+  test('a pending deletion names the date and points at the emailed restore link', async () => {
+    const purgeAt = '2026-12-27T12:00:00.000Z';
+    auth.signIn.mockRejectedValue(new AuthError('account_pending_deletion', 403, { purgeAt }));
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByRole('button', { name: 'Sign in with a password' }));
+
+    await signInAs('alex@example.com', 'a good password', user);
+
+    expect(
+      await screen.findByText(
+        `Your account is scheduled for deletion on ${formatAccountDate(purgeAt)}`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Check your email for a restore link')).toBeInTheDocument();
+    expect(
+      screen.getByText('We have sent you a new restore link if one was due'),
+    ).toBeInTheDocument();
+    // The failed sign-in already re-sent the link if one was due, so there is no second request.
+    expect(screen.queryByRole('button', { name: /restore link/i })).not.toBeInTheDocument();
+    expect(auth.sendMagicLink).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByText(/scheduled for deletion/)).not.toBeInTheDocument();
+  });
+
+  test('a pending deletion without a date still reads correctly', async () => {
+    auth.signIn.mockRejectedValue(new AuthError('account_pending_deletion', 403));
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByRole('button', { name: 'Sign in with a password' }));
+
+    await signInAs('alex@example.com', 'a good password', user);
+
+    expect(await screen.findByText('Your account is scheduled for deletion')).toBeInTheDocument();
+    expect(screen.getByText('Check your email for a restore link')).toBeInTheDocument();
   });
 });
 

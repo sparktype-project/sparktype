@@ -15,6 +15,10 @@ const auth = {
   getAccount: vi.fn(),
   acceptTerms: vi.fn(),
   setMarketing: vi.fn(),
+  requestExport: vi.fn(),
+  getExport: vi.fn(),
+  deleteAccount: vi.fn(),
+  restoreAccount: vi.fn(),
 };
 
 const ACCOUNT: AuthAccount = {

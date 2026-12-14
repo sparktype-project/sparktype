@@ -15,7 +15,8 @@
  * Ids and timestamps are deterministic so runs do not depend on the clock.
  */
 import { ServiceError } from '../serviceClient';
-import type { AuthAccount } from '../authClient';
+import { AuthError } from '../authClient';
+import type { AccountExport, AuthAccount } from '../authClient';
 import type {
   BillingSummary,
   PrepareMissing,
@@ -44,6 +45,10 @@ export type FakeServiceMethod =
   | 'getAccount'
   | 'acceptTerms'
   | 'setMarketing'
+  | 'requestExport'
+  | 'getExport'
+  | 'deleteAccount'
+  | 'restoreAccount'
   | 'prepare'
   | 'uploadBlob'
   | 'commit'
@@ -103,14 +108,36 @@ export interface FakeServiceClient extends ServiceClient {
   readonly acceptedTermsVersions: string[];
   /** Every value handed to `setMarketing`, in order. */
   readonly marketingChanges: boolean[];
+  /** The latest export the account endpoints report; `requestExport` starts one. */
+  exportState: AccountExport | null;
+  /** The purge date `deleteAccount` answers with. */
+  purgeAt: string;
+  /** Whether the next `restoreAccount` behaves like a used or expired token. */
+  restoreGone: boolean;
+  /** Every address handed to `deleteAccount`, in order. */
+  readonly deleteConfirmations: string[];
+  /** Every token handed to `restoreAccount`, in order. */
+  readonly restoreTokens: string[];
   /** Whether `signOut` has been called. */
   readonly signedOut: boolean;
+  /** Whether the account has been deleted, and its sessions revoked. */
+  readonly deleted: boolean;
   /** The summary `GET /v1/account` answers with. */
   getAccount(): Promise<AuthAccount>;
   /** Records the version as accepted, the way the service does. */
   acceptTerms(version: string): Promise<void>;
   /** Records the choice, the way the service does. */
   setMarketing(subscribed: boolean): Promise<void>;
+  /** Starts an export in the `requested` state and returns it. */
+  requestExport(): Promise<AccountExport>;
+  /** The latest export, or null when none was requested. */
+  getExport(): Promise<AccountExport | null>;
+  /** Deletes the account, revoking its sessions, when the address matches. */
+  deleteAccount(
+    confirmEmail: string,
+  ): Promise<{ status: 'locked' | 'already_pending'; purgeAt: string | null }>;
+  /** Redeems a restore token; `restoreGone` makes it answer like a used link. */
+  restoreAccount(token: string): Promise<void>;
   /** Creates a remote site with no revisions and returns it. */
   addSite(name: string): RemoteSite;
   /** Stores blob bytes as if they had been uploaded. */
@@ -175,6 +202,10 @@ export function createFakeServiceClient(): FakeServiceClient {
     getAccount: 0,
     acceptTerms: 0,
     setMarketing: 0,
+    requestExport: 0,
+    getExport: 0,
+    deleteAccount: 0,
+    restoreAccount: 0,
     prepare: 0,
     uploadBlob: 0,
     commit: 0,
@@ -205,6 +236,13 @@ export function createFakeServiceClient(): FakeServiceClient {
   let lastCheckoutReturnTo: string | null = null;
   let slugCallback: FakeServiceClient['slugCallback'] = null;
   let signedOut = false;
+  let exportState: AccountExport | null = null;
+  let purgeAt = '2026-12-28T00:00:00.000Z';
+  let restoreGone = false;
+  let deleted = false;
+  let exportCounter = 0;
+  const deleteConfirmations: string[] = [];
+  const restoreTokens: string[] = [];
 
   let siteCounter = 0;
   let clock = 0;
@@ -307,6 +345,29 @@ export function createFakeServiceClient(): FakeServiceClient {
     account,
     acceptedTermsVersions,
     marketingChanges,
+    get exportState() {
+      return exportState;
+    },
+    set exportState(next: AccountExport | null) {
+      exportState = next;
+    },
+    get purgeAt() {
+      return purgeAt;
+    },
+    set purgeAt(next: string) {
+      purgeAt = next;
+    },
+    get restoreGone() {
+      return restoreGone;
+    },
+    set restoreGone(next: boolean) {
+      restoreGone = next;
+    },
+    deleteConfirmations,
+    restoreTokens,
+    get deleted() {
+      return deleted;
+    },
     get user() {
       return user;
     },
@@ -426,6 +487,44 @@ export function createFakeServiceClient(): FakeServiceClient {
       return invoke('setMarketing', [subscribed], () => {
         marketingChanges.push(subscribed);
         account.marketingSubscribed = subscribed;
+      });
+    },
+
+    requestExport() {
+      return invoke('requestExport', [], () => {
+        exportCounter += 1;
+        exportState = {
+          id: `fake-export-${exportCounter}`,
+          state: 'requested',
+          readyAt: null,
+          expiresAt: null,
+          failureReason: null,
+        };
+        return { ...exportState };
+      });
+    },
+
+    getExport() {
+      return invoke('getExport', [], () => (exportState === null ? null : { ...exportState }));
+    },
+
+    deleteAccount(confirmEmail) {
+      return invoke('deleteAccount', [confirmEmail], () => {
+        deleteConfirmations.push(confirmEmail);
+        if (confirmEmail.trim().toLowerCase() !== account.email.trim().toLowerCase()) {
+          throw new AuthError('invalid', 422, { message: 'Type the address this account uses' });
+        }
+        deleted = true;
+        // The service revokes every session, so nothing on this device may still act as signed in.
+        signedOut = true;
+        return { status: 'locked' as const, purgeAt };
+      });
+    },
+
+    restoreAccount(token) {
+      return invoke('restoreAccount', [token], () => {
+        restoreTokens.push(token);
+        if (restoreGone) throw new AuthError('restore_gone', 410);
       });
     },
 

@@ -34,6 +34,16 @@ function createAuthClient(overrides: Partial<AuthClient> = {}): AuthClient {
     getAccount: vi.fn(async () => ACCOUNT),
     acceptTerms: vi.fn(async () => {}),
     setMarketing: vi.fn(async () => {}),
+    requestExport: vi.fn(async () => ({
+      id: 'export-1',
+      state: 'requested' as const,
+      readyAt: null,
+      expiresAt: null,
+      failureReason: null,
+    })),
+    getExport: vi.fn(async () => null),
+    deleteAccount: vi.fn(async () => ({ status: 'locked' as const, purgeAt: null })),
+    restoreAccount: vi.fn(async () => {}),
     ...overrides,
   };
 }

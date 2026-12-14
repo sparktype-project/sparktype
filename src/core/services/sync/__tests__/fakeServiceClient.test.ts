@@ -127,3 +127,48 @@ describe('fakeServiceClient billing, slug and sign-out', () => {
     expect(fake.calls.startCheckout).toBe(1);
   });
 });
+
+describe('fakeServiceClient export, deletion and restore', () => {
+  test('requestExport starts an export and getExport follows its state', async () => {
+    const fake = createFakeServiceClient();
+    await expect(fake.getExport()).resolves.toBeNull();
+
+    const started = await fake.requestExport();
+    expect(started).toMatchObject({ state: 'requested', expiresAt: null });
+    await expect(fake.getExport()).resolves.toEqual(started);
+
+    fake.exportState = { ...started, state: 'ready', expiresAt: '2026-12-21T00:00:00.000Z' };
+    await expect(fake.getExport()).resolves.toMatchObject({ state: 'ready' });
+
+    expect(fake.calls.requestExport).toBe(1);
+    expect(fake.calls.getExport).toBe(3);
+  });
+
+  test('deleteAccount needs the account address and revokes its sessions', async () => {
+    const fake = createFakeServiceClient();
+
+    await expect(fake.deleteAccount('someone@else.test')).rejects.toMatchObject({
+      kind: 'invalid',
+    });
+    expect(fake.deleted).toBe(false);
+
+    await expect(fake.deleteAccount(' Person@Example.test ')).resolves.toEqual({
+      status: 'locked',
+      purgeAt: '2026-12-28T00:00:00.000Z',
+    });
+    expect(fake.deleted).toBe(true);
+    expect(fake.signedOut).toBe(true);
+    expect(fake.deleteConfirmations).toEqual(['someone@else.test', ' Person@Example.test ']);
+  });
+
+  test('restoreAccount records the token and can answer like a used link', async () => {
+    const fake = createFakeServiceClient();
+
+    await expect(fake.restoreAccount('token-1')).resolves.toBeUndefined();
+    fake.restoreGone = true;
+    await expect(fake.restoreAccount('token-2')).rejects.toMatchObject({ kind: 'restore_gone' });
+
+    expect(fake.restoreTokens).toEqual(['token-1', 'token-2']);
+    expect(fake.calls.restoreAccount).toBe(2);
+  });
+});

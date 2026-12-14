@@ -103,6 +103,13 @@ export interface AccountStore extends AccountData {
    * does not confirm the sign-out.
    */
   signOut(options?: { discardUnsynced?: boolean }): Promise<SignOutResult>;
+  /**
+   * The account was deleted on the service, which has already revoked every session. Clear
+   * exactly what a confirmed sign-out clears - the account, the development token, the sync
+   * statuses and every cloud site on this device - without a sign-out request the service would
+   * refuse. The caller must have settled unsynced changes first: this purges them.
+   */
+  forgetDeletedAccount(): Promise<SignOutResult>;
   /** Record a 401 seen elsewhere (a sync cycle, another call) without asking the service. */
   markSignedOut(): void;
   /**
@@ -246,7 +253,7 @@ async function reconcileCloudCache(
 }
 
 /** Cloud sites with changes that have not synced, or in conflict. */
-async function findUnsyncedSites(): Promise<UnsyncedSite[]> {
+export async function findUnsyncedCloudSites(): Promise<UnsyncedSite[]> {
   const unsynced: UnsyncedSite[] = [];
   const { statuses } = useServicesSyncStore.getState();
 
@@ -380,67 +387,14 @@ async function refreshFromService(
   }
 }
 
-export const useAccountStore = create<AccountStore>()((set, get) => ({
-  ...initialAccountState,
-
-  refresh(options = {}) {
-    const startRefresh = (): Promise<void> => {
-      const epoch = accountEpoch;
-      const isCurrent = () => epoch === accountEpoch;
-      const run: Promise<void> = refreshFromService(getAccountClient(), set, get, isCurrent)
-        .then(() => {
-          if (isCurrent() && get().status === 'signed-in') notifySignedIn();
-        })
-        .finally(() => {
-          if (refreshInFlight === run) refreshInFlight = null;
-        });
-
-      refreshInFlight = run;
-      return run;
-    };
-
-    if (!refreshInFlight) return startRefresh();
-    if (!options.force) return refreshInFlight;
-
-    // The in-flight request may have started before the new session cookie existed, so wait
-    // for its answer and then ask again. A refresh someone else started meanwhile is fresh.
-    const inFlight = refreshInFlight;
-    const afterInFlight = (): Promise<void> =>
-      refreshInFlight && refreshInFlight !== inFlight ? refreshInFlight : startRefresh();
-    return inFlight.then(afterInFlight, afterInFlight);
-  },
-
-  async refreshRemoteSites() {
-    const client = getAccountClient();
-    set({ remoteStatus: 'loading' });
-
-    try {
-      const remoteSites = await client.listSites();
-      set({ remoteSites, remoteStatus: 'ready', lastCheckedAt: Date.now() });
-    } catch (error) {
-      if (isUnauthorized(error)) {
-        get().markSignedOut();
-        return;
-      }
-      set({ remoteStatus: 'error' });
-    }
-  },
-
-  async signOut(options = {}) {
-    if (!options.discardUnsynced) {
-      const sites = await findUnsyncedSites();
-      if (sites.length > 0) return { ok: false, reason: 'unsynced', sites };
-    }
-
-    try {
-      await getAccountClient().signOut();
-    } catch (error) {
-      // The service never confirmed. Clearing the account here would leave the person looking
-      // signed out while the session cookie still works, so keep the signed-in state and let the
-      // caller say that signing out did not happen.
-      throw error instanceof ServiceError ? error : new ServiceError('offline');
-    }
-
+export const useAccountStore = create<AccountStore>()((set, get) => {
+  /**
+   * Clear the account from this device: the development token, every cloud site and its sync
+   * record, the sync statuses and the account data. A confirmed sign-out and a deleted account
+   * both end here; only the deleted account skips the sign-out request, because the service has
+   * already revoked every session.
+   */
+  const clearLocalAccount = async (): Promise<string[]> => {
     // Anything a refresh started before this point must not write after it.
     invalidateRefreshes();
 
@@ -471,30 +425,101 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
       // Without stored sync state there is nothing to mark.
     }
 
-    return { ok: true, purgeFailed };
-  },
+    return purgeFailed;
+  };
 
-  markSignedOut() {
-    invalidateRefreshes();
-    set(signedOutData());
+  return {
+    ...initialAccountState,
 
-    purgeSyncedCloudSitesAfterSessionEnd();
-  },
+    refresh(options = {}) {
+      const startRefresh = (): Promise<void> => {
+        const epoch = accountEpoch;
+        const isCurrent = () => epoch === accountEpoch;
+        const run: Promise<void> = refreshFromService(getAccountClient(), set, get, isCurrent)
+          .then(() => {
+            if (isCurrent() && get().status === 'signed-in') notifySignedIn();
+          })
+          .finally(() => {
+            if (refreshInFlight === run) refreshInFlight = null;
+          });
 
-  markTermsRequired() {
-    // A signed-out store has no account to accept for; a 403 can arrive before the first
-    // refresh has finished, so `unknown` still counts as signed in for this purpose.
-    if (get().status === 'signed-out') return;
-    set((state) => ({
-      termsAccepted: false,
-      termsBlockedCount: state.termsBlockedCount + 1,
-    }));
-  },
+        refreshInFlight = run;
+        return run;
+      };
 
-  markTermsAccepted(version) {
-    set({ termsAccepted: true, termsVersion: version });
-  },
-}));
+      if (!refreshInFlight) return startRefresh();
+      if (!options.force) return refreshInFlight;
+
+      // The in-flight request may have started before the new session cookie existed, so wait
+      // for its answer and then ask again. A refresh someone else started meanwhile is fresh.
+      const inFlight = refreshInFlight;
+      const afterInFlight = (): Promise<void> =>
+        refreshInFlight && refreshInFlight !== inFlight ? refreshInFlight : startRefresh();
+      return inFlight.then(afterInFlight, afterInFlight);
+    },
+
+    async refreshRemoteSites() {
+      const client = getAccountClient();
+      set({ remoteStatus: 'loading' });
+
+      try {
+        const remoteSites = await client.listSites();
+        set({ remoteSites, remoteStatus: 'ready', lastCheckedAt: Date.now() });
+      } catch (error) {
+        if (isUnauthorized(error)) {
+          get().markSignedOut();
+          return;
+        }
+        set({ remoteStatus: 'error' });
+      }
+    },
+
+    async signOut(options = {}) {
+      if (!options.discardUnsynced) {
+        const sites = await findUnsyncedCloudSites();
+        if (sites.length > 0) return { ok: false, reason: 'unsynced', sites };
+      }
+
+      try {
+        await getAccountClient().signOut();
+      } catch (error) {
+        // The service never confirmed. Clearing the account here would leave the person looking
+        // signed out while the session cookie still works, so keep the signed-in state and let the
+        // caller say that signing out did not happen.
+        throw error instanceof ServiceError ? error : new ServiceError('offline');
+      }
+
+      const purgeFailed = await clearLocalAccount();
+      return { ok: true, purgeFailed };
+    },
+
+    async forgetDeletedAccount() {
+      const purgeFailed = await clearLocalAccount();
+      return { ok: true, purgeFailed };
+    },
+
+    markSignedOut() {
+      invalidateRefreshes();
+      set(signedOutData());
+
+      purgeSyncedCloudSitesAfterSessionEnd();
+    },
+
+    markTermsRequired() {
+      // A signed-out store has no account to accept for; a 403 can arrive before the first
+      // refresh has finished, so `unknown` still counts as signed in for this purpose.
+      if (get().status === 'signed-out') return;
+      set((state) => ({
+        termsAccepted: false,
+        termsBlockedCount: state.termsBlockedCount + 1,
+      }));
+    },
+
+    markTermsAccepted(version) {
+      set({ termsAccepted: true, termsVersion: version });
+    },
+  };
+});
 
 // A cloud call the service refused for the terms opens the dialog wherever the person is
 // working. Registered once: the store is the app's single account surface.
