@@ -51,3 +51,17 @@
     Access-Control-Allow-Origin = "*"
     Access-Control-Allow-Methods = "GET"
     Access-Control-Allow-Headers = "*"
+
+# The deletion email's restore link arrives as `/restore?token=...` before the app moves the token
+# into the hash. A no-referrer policy keeps that token out of the Referer of the page's own asset
+# requests, which are sent before any script can clean the address. The hash form never sends the
+# token to the server at all.
+[[headers]]
+  for = "/restore"
+  [headers.values]
+    Referrer-Policy = "no-referrer"
+
+[[headers]]
+  for = "/restore/*"
+  [headers.values]
+    Referrer-Policy = "no-referrer"

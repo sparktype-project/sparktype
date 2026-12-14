@@ -93,6 +93,52 @@ describe('RestoreAccountPage', () => {
     expect(await screen.findByText('Your account is restored')).toBeInTheDocument();
   });
 
+  test('takes the token out of the address bar and history as soon as it has it', async () => {
+    window.history.replaceState({}, '', '/#/restore?token=secret-token');
+    renderPage('/restore?token=secret-token');
+
+    await waitFor(() => expect(auth.restoreAccount).toHaveBeenCalledWith('secret-token'));
+    expect(await screen.findByText('Your account is restored')).toBeInTheDocument();
+
+    // The token is a credential: it must not stay somewhere a screenshot, history entry or
+    // forwarded address can leak it.
+    expect(window.location.href).not.toContain('secret-token');
+    expect(window.location.hash).toBe('#/restore');
+  });
+
+  test('a remount with the cleaned address does not post the token again', async () => {
+    window.history.replaceState({}, '', '/#/restore?token=secret-token');
+    const first = renderPage('/restore?token=secret-token');
+    await waitFor(() => expect(screen.getByText('Your account is restored')).toBeInTheDocument());
+    first.unmount();
+
+    renderPage('/restore');
+
+    expect(await screen.findByText('This link has no restore token')).toBeInTheDocument();
+    expect(auth.restoreAccount).toHaveBeenCalledTimes(1);
+  });
+
+  test('a throttled restore says when to try again, not to check the connection', async () => {
+    auth.restoreAccount = vi.fn(async () => {
+      throw new AuthError('rate_limited', 429, { retryAfter: 60 });
+    });
+    renderPage();
+
+    expect(
+      await screen.findByText('Too many attempts. Try again in a minute'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("We couldn't restore your account. Check your connection and try again."),
+    ).not.toBeInTheDocument();
+  });
+
+  test('the restored message is announced as a status', async () => {
+    renderPage();
+
+    const restored = await screen.findByText('Your account is restored');
+    expect(restored.closest('[role="status"]')).not.toBeNull();
+  });
+
   test('a used or expired link says so and offers nothing else', async () => {
     auth.restoreAccount = vi.fn(async () => {
       throw new AuthError('restore_gone');

@@ -14,9 +14,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/core/components/ui/button';
-import { AuthError, getAuthClient } from '@/core/services/sync/authClient';
+import {
+  AuthError,
+  RATE_LIMITED_MESSAGE,
+  getAuthClient,
+} from '@/core/services/sync/authClient';
 
-type RestoreState = 'restoring' | 'restored' | 'gone' | 'missing' | 'failed';
+type RestoreState = 'restoring' | 'restored' | 'gone' | 'missing' | 'failed' | 'throttled';
 
 export const RESTORE_FAILED_MESSAGE =
   "We couldn't restore your account. Check your connection and try again.";
@@ -25,6 +29,18 @@ export const RESTORE_FAILED_MESSAGE =
 function preHashToken(): string | null {
   if (typeof window === 'undefined') return null;
   return new URLSearchParams(window.location.search).get('token');
+}
+
+/**
+ * Take the token out of the address bar and the history entry. It is a credential: leaving it in
+ * the URL keeps it in history for the next person at this browser, and a reload would post it
+ * again and be told the link was already used.
+ */
+function clearTokenFromAddress(): void {
+  if (typeof window === 'undefined') return;
+  const clean = `${window.location.origin}/#/restore`;
+  if (window.location.href === clean) return;
+  window.history.replaceState({}, '', clean);
 }
 
 export default function RestoreAccountPage() {
@@ -50,9 +66,15 @@ export default function RestoreAccountPage() {
       if (mountedRef.current) setState('restored');
     } catch (failure) {
       if (!mountedRef.current) return;
-      if (failure instanceof AuthError && failure.kind === 'restore_gone') {
-        setState('gone');
-        return;
+      if (failure instanceof AuthError) {
+        if (failure.kind === 'restore_gone') {
+          setState('gone');
+          return;
+        }
+        if (failure.kind === 'rate_limited') {
+          setState('throttled');
+          return;
+        }
       }
       setState('failed');
     }
@@ -65,6 +87,8 @@ export default function RestoreAccountPage() {
     }
     if (postedRef.current === token) return;
     postedRef.current = token;
+    // The token is in component state now; the address bar has no reason to keep it.
+    clearTokenFromAddress();
     void redeem(token);
     // The token is the only input; `redeem` is recreated each render and must not restart it.
   }, [token]);
@@ -83,10 +107,10 @@ export default function RestoreAccountPage() {
         ) : null}
 
         {state === 'restored' ? (
-          <div className="mt-6 space-y-4">
+          <div role="status" className="mt-6 space-y-4">
             <p className="text-sm text-foreground">Your account is restored</p>
             <p className="text-sm text-muted-foreground">
-              Your sites are back. Sign in to carry on where you left off.
+              Sign in to carry on where you left off.
             </p>
             <Button asChild className="rounded-full">
               <Link to="/account">Sign in</Link>
@@ -114,6 +138,19 @@ export default function RestoreAccountPage() {
             <p className="text-sm text-muted-foreground">
               Open the link in your email again, or contact support.
             </p>
+          </div>
+        ) : null}
+
+        {state === 'throttled' ? (
+          <div className="mt-6 space-y-3">
+            <p role="alert" className="text-sm text-foreground">
+              {RATE_LIMITED_MESSAGE}
+            </p>
+            {token ? (
+              <Button type="button" className="rounded-full" onClick={() => void redeem(token)}>
+                Try again
+              </Button>
+            ) : null}
           </div>
         ) : null}
 
