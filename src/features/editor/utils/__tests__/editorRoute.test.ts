@@ -23,6 +23,32 @@ describe('editorRoute', () => {
     ).toBe(true);
   });
 
+  test('uses the collection display editor for a new-style listing with layoutConfig.collectionId', () => {
+    expect(
+      shouldUseCollectionDisplayEditor(
+        {
+          title: 'Blog',
+          layout: 'list',
+          layoutConfig: { collectionId: 'posts', layout: 'post' },
+        },
+        pageContext,
+      ),
+    ).toBe(true);
+  });
+
+  test('uses the collection display editor for a legacy collection page', () => {
+    expect(
+      shouldUseCollectionDisplayEditor(
+        {
+          title: 'Blog',
+          layout: 'page',
+          collection: 'posts',
+        },
+        pageContext,
+      ),
+    ).toBe(true);
+  });
+
   test('does not use the collection display editor when the toggle is disabled', () => {
     expect(
       shouldUseCollectionDisplayEditor(

@@ -1,6 +1,7 @@
 import type { LocalSiteData, StructureNode } from '@/core/types';
 import { getItemStatus } from '@/features/collections/collectionData';
 import { getPageAddress } from '@/core/services/pageAddress.service';
+import { getPageListing } from '@/core/services/collectionPage.service';
 
 export interface MenuRow {
   path: string;
@@ -48,7 +49,7 @@ export function getMenuRows(site: SiteInput, now: number = Date.now()): MenuRow[
     for (const node of nodes) {
       if (node.type !== 'page') continue;
       const frontmatter = files.get(node.path)?.frontmatter;
-      const isCollection = !!frontmatter?.collection;
+      const isCollection = frontmatter ? getPageListing(frontmatter) !== null : false;
       const isHomepage = node.path === homepagePath;
       const visible = inHeader(node);
       const isPublic = getItemStatus(frontmatter ?? {}, now) === 'published';

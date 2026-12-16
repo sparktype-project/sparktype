@@ -8,6 +8,7 @@ import { cn } from '@/core/libraries/utils';
 import type { FlattenedNode } from '@/core/services/fileTree.service';
 import type { MarkdownFrontmatter } from '@/core/types';
 import { getScheduledLabel } from '@/core/services/scheduleFormat';
+import { getPageListing } from '@/core/services/collectionPage.service';
 
 /**
  * Defines the shape of the visual drop indicator state.
@@ -64,7 +65,7 @@ export default function FileTreeNode({
 
   const isHomepage = item.path === homepagePath;
   const frontmatter = item.frontmatter as MarkdownFrontmatter | undefined;
-  const isCollection = !!(frontmatter?.collection);
+  const isCollection = frontmatter ? getPageListing(frontmatter) !== null : false;
   const hasChildren = item.children && item.children.length > 0;
   const isDraft = frontmatter?.published === false;
   const scheduledLabel = frontmatter ? getScheduledLabel(frontmatter, Date.now()) : null;

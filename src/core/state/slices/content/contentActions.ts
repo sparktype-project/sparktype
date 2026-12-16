@@ -15,6 +15,7 @@ import type { SiteSlice } from '@/core/state/slices/siteSlice';
 import type { ContentSlice, ContentSliceFragment } from '@/core/state/slices/contentSlice';
 import { buildCollectionItemRefs } from './collectionRefs';
 import { isPathWithinCollectionDirectory, type PathMove } from './slugPaths';
+import { getPageListing } from '@/core/services/collectionPage.service';
 
 /**
  * Content CRUD.
@@ -136,7 +137,7 @@ export const createContentActions: ContentSliceFragment<
     let processedContent = rawMarkdownContent;
     const { frontmatter: incomingFrontmatter, content: incomingContent } = parseMarkdownString(rawMarkdownContent);
     const isCollectionItemForFirstFile =
-      !incomingFrontmatter?.collection &&
+      (!incomingFrontmatter || getPageListing(incomingFrontmatter) === null) &&
       getCollections(site.manifest).some(c => isPathWithinCollectionDirectory(filePath, c.contentPath));
     const isFirstFile = site.manifest.structure.length === 0 && !isCollectionItemForFirstFile && !site.contentFiles?.some(f => f.path === filePath);
 
@@ -166,7 +167,7 @@ export const createContentActions: ContentSliceFragment<
         // Must match `buildCollectionItemRefs` exactly: a page that is neither in the
         // structure nor in the item index would disappear from navigation and every listing.
         const collections = getCollections(draft);
-        const isCollectionPage = savedFile?.frontmatter?.collection;
+        const isCollectionPage = savedFile?.frontmatter ? getPageListing(savedFile.frontmatter) !== null : false;
         const isCollectionItem = !isCollectionPage && collections.some(c => isPathWithinCollectionDirectory(savedFile.path, c.contentPath));
 
         // Only add to structure if it's NOT a collection item

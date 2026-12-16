@@ -3,6 +3,7 @@ import { type LocalSiteData, type NavLinkItem, type StructureNode } from '@/core
 import { generatePreviewUrl, generateExportUrl } from '@/core/services/urlUtils.service';
 import { getRelativePath } from '@/core/services/relativePaths.service';
 import { type RenderOptions } from '@/core/services/renderer/render.types';
+import { getPageListing } from '@/core/services/collectionPage.service';
 
 /**
  * Recursively builds a navigation link structure with context-aware paths.
@@ -45,7 +46,7 @@ function buildNavLinks(
       }
 
       const nodeFile = siteData.contentFiles?.find(f => f.path === node.path);
-      const isCollectionPage = !!nodeFile?.frontmatter.collection;
+      const isCollectionPage = nodeFile?.frontmatter ? getPageListing(nodeFile.frontmatter) !== null : false;
 
       const children = (node.children && node.children.length > 0 && !isCollectionPage)
         ? buildNavLinks(siteData, node.children, currentPagePath, options)
