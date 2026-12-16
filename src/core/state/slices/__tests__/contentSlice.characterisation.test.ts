@@ -97,6 +97,7 @@ describe('contentSlice characterisation', () => {
     expect(Object.keys(slice).sort()).toEqual([
       'addOrUpdateContentFile',
       'changePageSlugWithContent',
+      'createCollectionPage',
       'createTag',
       'createTagGroup',
       'deleteContentFileAndState',

@@ -8,6 +8,7 @@ import { createContentActions } from '@/core/state/slices/content/contentActions
 import { createNavigationActions } from '@/core/state/slices/content/navigationActions';
 import { createSlugActions } from '@/core/state/slices/content/slugActions';
 import { createTagActions } from '@/core/state/slices/content/tagActions';
+import { createCollectionPageActions, type CreateCollectionPageResult } from '@/core/state/slices/content/collectionPageActions';
 
 /**
  * The content slice's public store API. This interface is the single source of truth
@@ -15,6 +16,11 @@ import { createTagActions } from '@/core/state/slices/content/tagActions';
  */
 export interface ContentSlice {
   addOrUpdateContentFile: (siteId: string, filePath: string, rawMarkdownContent: string, silent?: boolean) => Promise<boolean>;
+  /** Makes a draft listing page for a collection with the shared address check. */
+  createCollectionPage: (
+    siteId: string,
+    input: { collectionId: string; title?: string; slug?: string },
+  ) => Promise<CreateCollectionPageResult>;
   deleteContentFileAndState: (siteId: string, filePath: string) => Promise<void>;
   /** With `keepOldAddress`, the old address of the page and of every page under it is recorded in `redirect_from`. */
   repositionNode: (siteId: string, activeNodePath: string, newParentPath: string | null, newIndex: number, options?: { keepOldAddress?: boolean }) => Promise<void>;
@@ -48,6 +54,7 @@ export type ContentSliceFragment<T> = StateCreator<SiteSlice & ContentSlice, [],
 
 export const createContentSlice: StateCreator<SiteSlice & ContentSlice, [], [], ContentSlice> = (set, get, api) => ({
   ...createContentActions(set, get, api),
+  ...createCollectionPageActions(set, get, api),
   ...createNavigationActions(set, get, api),
   ...createSlugActions(set, get, api),
   ...createTagActions(set, get, api),
