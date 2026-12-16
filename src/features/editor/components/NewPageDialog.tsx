@@ -1,6 +1,6 @@
 // src/features/editor/components/NewPageDialog.tsx
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom'; // Import the navigate hook
 import { useAppStore } from '@/core/state/useAppStore';
 import { slugify } from '@/core/libraries/utils';
@@ -12,10 +12,15 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/core/components/ui/button";
 import { Input } from "@/core/components/ui/input";
 import { Label } from "@/core/components/ui/label";
-import { Plus } from 'lucide-react';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/core/components/ui/select";
+import { FileText, LayoutList, Plus } from 'lucide-react';
 import { type MarkdownFrontmatter } from '@/core/types';
 import { DEFAULT_PAGE_LAYOUT_PATH } from '@/config/editorConfig';
 import { isSlugTaken } from '@/core/services/collectionPage.service';
+import { getCollections } from '@/core/services/collections.service';
+import CreateCollectionDialog from '@/features/editor/components/CreateCollectionDialog';
+
+type PageKind = 'page' | 'collection';
 
 interface NewPageDialogProps {
   siteId: string;
@@ -30,25 +35,141 @@ export default function NewPageDialog({ siteId, children, onComplete, open, onOp
   const navigate = useNavigate(); // Use the navigate hook for routing
   const [internalOpen, setInternalOpen] = useState(false);
   const isOpen = open ?? internalOpen;
+  const [kind, setKind] = useState<PageKind>('page');
   const [title, setTitle] = useState('');
+  const [collectionId, setCollectionId] = useState('');
+  const [collectionTitle, setCollectionTitle] = useState('');
+  const [address, setAddress] = useState('');
+  const [addressEdited, setAddressEdited] = useState(false);
+  const [createCollectionOpen, setCreateCollectionOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const pageCardRef = useRef<HTMLDivElement>(null);
+  const collectionCardRef = useRef<HTMLDivElement>(null);
 
   const site = useAppStore((state) => state.getSiteById(siteId));
-  const { addOrUpdateContentFile } = useAppStore.getState();
+  const { addOrUpdateContentFile, createCollectionPage } = useAppStore.getState();
+  const collections = useMemo(
+    () => (site?.manifest ? getCollections(site.manifest) : []),
+    [site],
+  );
+
+  useEffect(() => {
+    if (kind !== 'collection' || collections.length === 0) return;
+    if (collectionId && collections.some((collection) => collection.id === collectionId)) return;
+
+    const first = collections[0];
+    setCollectionId(first.id);
+    setCollectionTitle(first.name);
+    if (!addressEdited) setAddress(slugify(first.name));
+  }, [kind, collections, collectionId, addressEdited]);
+
+  const selectKind = (next: PageKind) => {
+    setKind(next);
+    if (next === 'collection' && collections.length > 0 && !collectionId) {
+      const first = collections[0];
+      setCollectionId(first.id);
+      setCollectionTitle(first.name);
+      setAddress(slugify(first.name));
+      setAddressEdited(false);
+    }
+  };
+
+  const handleRadioKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowDown':
+        event.preventDefault();
+        selectKind('collection');
+        collectionCardRef.current?.focus();
+        break;
+      case 'ArrowLeft':
+      case 'ArrowUp':
+        event.preventDefault();
+        selectKind('page');
+        pageCardRef.current?.focus();
+        break;
+      default:
+        break;
+    }
+  };
 
   const handleOpenChange = (next: boolean) => {
     setInternalOpen(next);
     onOpenChange?.(next);
     if (!next) {
-      setTimeout(() => {
-        setTitle('');
-        setIsSubmitting(false);
-      }, 200);
+      setKind('page');
+      setTitle('');
+      setCollectionId('');
+      setCollectionTitle('');
+      setAddress('');
+      setAddressEdited(false);
+      setCreateCollectionOpen(false);
+      setIsSubmitting(false);
     }
   };
 
+  const handleCollectionChange = (nextId: string) => {
+    setCollectionId(nextId);
+    const collection = collections.find((candidate) => candidate.id === nextId);
+    if (collection) {
+      setCollectionTitle(collection.name);
+      setAddress(slugify(collection.name));
+      setAddressEdited(false);
+    }
+  };
+
+  const handleCollectionTitleChange = (value: string) => {
+    setCollectionTitle(value);
+    if (!addressEdited) setAddress(slugify(value));
+  };
+
+  const trimmedAddress = address.trim();
+  const addressTaken =
+    kind === 'collection' &&
+    trimmedAddress !== '' &&
+    isSlugTaken({ contentFiles: site?.contentFiles }, trimmedAddress);
+  const collectionInvalid =
+    kind === 'collection' &&
+    (collections.length === 0 ||
+      !collectionId ||
+      !collectionTitle.trim() ||
+      !trimmedAddress ||
+      addressTaken);
+
   const handleCreatePage = async (e?: React.FormEvent) => {
     e?.preventDefault();
+
+    if (kind === 'collection') {
+      if (collectionInvalid) return;
+      setIsSubmitting(true);
+      try {
+        const result = await createCollectionPage(siteId, {
+          collectionId,
+          title: collectionTitle.trim(),
+          slug: trimmedAddress,
+        });
+        if (!result.ok) {
+          if (result.reason === 'address-taken') {
+            toast.error(`A page at /${trimmedAddress} already exists. Choose another address.`);
+          } else if (result.reason === 'no-such-collection') {
+            toast.error('That collection no longer exists.');
+          } else {
+            toast.error('Failed to create page.');
+          }
+          setIsSubmitting(false);
+          return;
+        }
+        toast.success(`Page "${collectionTitle.trim()}" created!`);
+        handleOpenChange(false);
+        onComplete?.();
+        navigate(`/sites/${siteId}/edit/content/${result.slug}`);
+      } catch (error) {
+        toast.error(`Failed to create page: ${(error as Error).message}`);
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
     if (!title.trim()) {
       toast.error("Page title cannot be empty.");
       return;
@@ -93,36 +214,157 @@ export default function NewPageDialog({ siteId, children, onComplete, open, onOp
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
-      {children && <DialogTrigger asChild>{children}</DialogTrigger>}
-      <DialogContent className="sm:max-w-[425px]">
-        <DialogHeader>
-          <DialogTitle>Create a new page</DialogTitle>
-          <DialogDescription>
-            Give your new page a title. You can add content and change settings later.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleCreatePage}>
-          <div className="grid gap-4 py-4">
-            <div className="space-y-1">
-              <Label htmlFor="title">Page title</Label>
-              <Input
-                id="title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g., About us"
-                autoFocus
-              />
+    <>
+      <Dialog open={isOpen} onOpenChange={handleOpenChange}>
+        {children && <DialogTrigger asChild>{children}</DialogTrigger>}
+        <DialogContent className="sm:max-w-[425px]">
+          <DialogHeader>
+            <DialogTitle>Create a new page</DialogTitle>
+            <DialogDescription>
+              Give your new page a title. You can add content and change settings later.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreatePage}>
+            <div className="grid gap-4 py-4">
+              <div
+                role="radiogroup"
+                aria-label="Page kind"
+                className="grid gap-3 sm:grid-cols-2"
+                onKeyDown={handleRadioKeyDown}
+              >
+                <div
+                  ref={pageCardRef}
+                  role="radio"
+                  aria-label="Page"
+                  aria-checked={kind === 'page'}
+                  tabIndex={kind === 'page' ? 0 : -1}
+                  onClick={() => selectKind('page')}
+                  onKeyDown={(event) => {
+                    if (event.key === ' ' || event.key === 'Enter') {
+                      event.preventDefault();
+                      selectKind('page');
+                    }
+                  }}
+                  className={`cursor-pointer rounded-lg border p-3 transition-colors ${
+                    kind === 'page'
+                      ? 'border-foreground ring-1 ring-foreground'
+                      : 'border-border hover:border-foreground/40'
+                  }`}
+                >
+                  <FileText className="h-4 w-4" aria-hidden="true" />
+                  <p className="mt-2 font-medium">Page</p>
+                  <p className="mt-1 text-sm text-muted-foreground">Text, images and cards.</p>
+                </div>
+                <div
+                  ref={collectionCardRef}
+                  role="radio"
+                  aria-label="Collection page"
+                  aria-checked={kind === 'collection'}
+                  tabIndex={kind === 'collection' ? 0 : -1}
+                  onClick={() => selectKind('collection')}
+                  onKeyDown={(event) => {
+                    if (event.key === ' ' || event.key === 'Enter') {
+                      event.preventDefault();
+                      selectKind('collection');
+                    }
+                  }}
+                  className={`cursor-pointer rounded-lg border p-3 transition-colors ${
+                    kind === 'collection'
+                      ? 'border-foreground ring-1 ring-foreground'
+                      : 'border-border hover:border-foreground/40'
+                  }`}
+                >
+                  <LayoutList className="h-4 w-4" aria-hidden="true" />
+                  <p className="mt-2 font-medium">Collection page</p>
+                  <p className="mt-1 text-sm text-muted-foreground">Lists the items of a collection.</p>
+                </div>
+              </div>
+
+              {kind === 'page' ? (
+                <div className="space-y-1">
+                  <Label htmlFor="title">Page title</Label>
+                  <Input
+                    id="title"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="e.g., About us"
+                    autoFocus
+                  />
+                </div>
+              ) : collections.length === 0 ? (
+                <div className="space-y-3 rounded-md border p-3">
+                  <p className="text-sm text-muted-foreground">You have no collections yet.</p>
+                  <Button type="button" variant="outline" onClick={() => setCreateCollectionOpen(true)}>
+                    New collection
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-1">
+                    <Label htmlFor="collection-select">Collection</Label>
+                    <Select value={collectionId} onValueChange={handleCollectionChange}>
+                      <SelectTrigger id="collection-select" aria-label="Collection" className="w-full">
+                        <SelectValue placeholder="Choose a collection" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {collections.map((collection) => (
+                          <SelectItem key={collection.id} value={collection.id}>
+                            {collection.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="collection-title">Title</Label>
+                    <Input
+                      id="collection-title"
+                      value={collectionTitle}
+                      onChange={(e) => handleCollectionTitleChange(e.target.value)}
+                      placeholder="e.g., Latest news"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="collection-address">Address</Label>
+                    <Input
+                      id="collection-address"
+                      value={address}
+                      onChange={(e) => {
+                        setAddress(e.target.value);
+                        setAddressEdited(true);
+                      }}
+                      placeholder="e.g., news"
+                      aria-invalid={addressTaken || undefined}
+                      aria-describedby={addressTaken ? 'collection-address-error' : undefined}
+                    />
+                    {addressTaken && (
+                      <p id="collection-address-error" role="alert" className="text-sm text-destructive">
+                        A page at /{trimmedAddress} already exists. Choose another address.
+                      </p>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
-          </div>
-          <DialogFooter>
-            <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
-            <Button type="submit" disabled={!title.trim() || isSubmitting}>
-              {isSubmitting ? 'Creating...' : <><Plus className="mr-2 h-4 w-4" /> Create page</>}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+            <DialogFooter>
+              <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
+              <Button
+                type="submit"
+                disabled={isSubmitting || (kind === 'collection' ? collectionInvalid : !title.trim())}
+              >
+                {isSubmitting ? 'Creating...' : <><Plus className="mr-2 h-4 w-4" /> Create page</>}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      {createCollectionOpen && (
+        <CreateCollectionDialog
+          siteId={siteId}
+          open={createCollectionOpen}
+          onOpenChange={setCreateCollectionOpen}
+        />
+      )}
+    </>
   );
 }
