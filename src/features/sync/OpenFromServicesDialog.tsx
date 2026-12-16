@@ -17,9 +17,11 @@ import {
 } from '@/core/components/ui/dialog';
 import { useAppStore } from '@/core/state/useAppStore';
 import { ServiceError } from '@/core/services/sync/serviceClient';
+import { usePublicConfig } from '@/core/services/sync/usePublicConfig';
 import { LocalSiteExistsError } from '@/core/services/sync/syncEngine';
 import type { RemoteSite } from '@/core/services/sync/serviceClient';
 import { getServiceClient, getSyncEngine } from './engineInstance';
+import { CloudComingSoon } from './CloudComingSoon';
 import { SignInDialog } from './SignInDialog';
 
 interface OpenFromServicesDialogProps {
@@ -41,6 +43,7 @@ export function OpenFromServicesDialog({ open, onOpenChange }: OpenFromServicesD
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [isSignInOpen, setIsSignInOpen] = useState(false);
+  const { signUp } = usePublicConfig();
 
   const load = useCallback(async () => {
     setState('loading');
@@ -110,7 +113,11 @@ export function OpenFromServicesDialog({ open, onOpenChange }: OpenFromServicesD
           <p className="text-sm text-muted-foreground">Loading your sites...</p>
         )}
 
-        {state === 'unauthorized' && (
+        {state === 'unauthorized' && signUp === 'invite' && (
+          <CloudComingSoon onHaveInvite={() => setIsSignInOpen(true)} />
+        )}
+
+        {state === 'unauthorized' && signUp !== 'invite' && (
           <div className="space-y-3">
             <p className="text-sm">
               Sign in to see the sites in your Sparktype Services account.
@@ -180,7 +187,7 @@ export function OpenFromServicesDialog({ open, onOpenChange }: OpenFromServicesD
           </Button>
         </DialogFooter>
 
-        <SignInDialog open={isSignInOpen} onOpenChange={setIsSignInOpen} />
+        <SignInDialog open={isSignInOpen} onOpenChange={setIsSignInOpen} openToSignIn />
       </DialogContent>
     </Dialog>
   );

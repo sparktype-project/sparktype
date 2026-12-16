@@ -28,6 +28,7 @@ import {
   DialogTitle,
 } from '@/core/components/ui/dialog';
 import { useAccountStore } from '@/core/services/sync/accountStore';
+import { usePublicConfig } from '@/core/services/sync/usePublicConfig';
 import {
   AuthError,
   INVALID_CREDENTIALS_MESSAGE,
@@ -36,6 +37,11 @@ import {
   getAuthClient,
 } from '@/core/services/sync/authClient';
 import { formatAccountDate } from './accountDates';
+import {
+  CloudComingSoon,
+  INVITE_EMAIL_HELP,
+  NEUTRAL_CHECK_EMAIL,
+} from './CloudComingSoon';
 import { buildAccountCallbackUrl, buildSignInErrorCallbackUrl } from './signInReturn';
 import { MAGIC_LINK_COOLDOWN_SECONDS, VERIFICATION_COOLDOWN_SECONDS } from './authTiming';
 import { TurnstileWidget } from './TurnstileWidget';
@@ -60,6 +66,7 @@ export async function requestMagicLink(
 }
 
 type SignInScreen =
+  | 'coming-soon'
   | 'sign-in'
   | 'create-account'
   | 'check-email'
@@ -100,6 +107,8 @@ const REASON_CONTEXT: Record<SignInReason, string> = {
 
 function screenTitle(screen: SignInScreen): string {
   switch (screen) {
+    case 'coming-soon':
+      return 'Sparktype Cloud is coming soon';
     case 'sign-in':
       return 'Sign in';
     case 'create-account':
@@ -122,6 +131,8 @@ function screenTitle(screen: SignInScreen): string {
 
 function screenDescription(screen: SignInScreen, reason: SignInReason): string {
   switch (screen) {
+    case 'coming-soon':
+      return 'Sign-in is available for people with an invite.';
     case 'sign-in':
       return REASON_CONTEXT[reason];
     case 'create-account':
@@ -151,6 +162,8 @@ interface SignInDialogProps {
   initialState?: SignInInitialState;
   /** `verify-email` starts on the verify screen with "Not now" instead of "Back to sign in". */
   mode?: 'sign-in' | 'verify-email';
+  /** Opened from an "I have an invite" action: go straight to the sign-in form in invite mode. */
+  openToSignIn?: boolean;
   onSent?: (email: string, context?: { forgotPassword?: boolean }) => void;
   onSignedIn?: () => void;
   onClose?: () => void;
@@ -163,14 +176,21 @@ export function SignInDialog({
   initialEmail,
   initialState,
   mode = 'sign-in',
+  openToSignIn = false,
   onSent,
   onSignedIn,
   onClose,
 }: SignInDialogProps) {
+  const { signUp } = usePublicConfig();
+  const inviteMode = signUp === 'invite';
+  const accountStatus = useAccountStore.getState().status;
+  const signedIn = accountStatus === 'signed-in';
+
   const startScreen = (): SignInScreen => {
     if (mode === 'verify-email') return 'verify-needed';
     if (initialState === 'verification-expired') return 'verification-expired';
     if (initialState === 'expired' || initialState === 'expired-forgot') return 'expired';
+    if (inviteMode && !signedIn && !openToSignIn) return 'coming-soon';
     return 'sign-in';
   };
 
@@ -270,7 +290,7 @@ export function SignInDialog({
     setPurgeAt(null);
     resetCooldown();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialState, initialEmail, mode]);
+  }, [open, initialState, initialEmail, mode, inviteMode, signedIn, openToSignIn]);
 
   // A throttle with a Retry-After ends when the countdown does; without one it stays until
   // the person changes the email or password.
@@ -623,6 +643,19 @@ export function SignInDialog({
           <DialogDescription className="sr-only">{description}</DialogDescription>
         </DialogHeader>
 
+        {screen === 'coming-soon' && (
+          <CloudComingSoon
+            showHeading={false}
+            onHaveInvite={() => {
+              resetErrors();
+              setPasswordStep(false);
+              setPassword('');
+              resetCooldown();
+              setScreen('sign-in');
+            }}
+          />
+        )}
+
         {isSignIn && (
           <form
             onSubmit={passwordStep ? submitSignIn : choosePassword}
@@ -648,6 +681,12 @@ export function SignInDialog({
               </p>
             )}
 
+            {inviteMode && (
+              <p id="sign-in-invite-help" className="text-sm text-muted-foreground">
+                {INVITE_EMAIL_HELP}
+              </p>
+            )}
+
             <div className="space-y-2">
               <Label htmlFor="sign-in-email">Email</Label>
               <Input
@@ -657,7 +696,11 @@ export function SignInDialog({
                 autoComplete="email"
                 value={email}
                 aria-invalid={emailError ? true : undefined}
-                aria-describedby={emailError ? 'sign-in-email-error' : undefined}
+                aria-describedby={
+                  [inviteMode ? 'sign-in-invite-help' : null, emailError ? 'sign-in-email-error' : null]
+                    .filter(Boolean)
+                    .join(' ') || undefined
+                }
                 onChange={(event) => {
                   setEmail(event.target.value);
                   setEmailError(null);
@@ -762,20 +805,22 @@ export function SignInDialog({
               </>
             )}
 
-            <p className="text-center text-sm text-muted-foreground">
-              New to Sparktype?{' '}
-              <button
-                type="button"
-                className="min-h-6 font-medium text-foreground underline underline-offset-4"
-                onClick={() => {
-                  resetErrors();
-                  setPassword('');
-                  setScreen('create-account');
-                }}
-              >
-                Create an account
-              </button>
-            </p>
+            {!inviteMode && (
+              <p className="text-center text-sm text-muted-foreground">
+                New to Sparktype?{' '}
+                <button
+                  type="button"
+                  className="min-h-6 font-medium text-foreground underline underline-offset-4"
+                  onClick={() => {
+                    resetErrors();
+                    setPassword('');
+                    setScreen('create-account');
+                  }}
+                >
+                  Create an account
+                </button>
+              </p>
+            )}
 
             <TurnstileWidget
               onToken={setCaptchaToken}
@@ -787,7 +832,7 @@ export function SignInDialog({
           </form>
         )}
 
-        {isCreateAccount && (
+        {isCreateAccount && !inviteMode && (
           <form onSubmit={submitCreateAccount} className="space-y-4" noValidate>
             {formError && (
               <p
@@ -938,7 +983,9 @@ export function SignInDialog({
         {screen === 'check-email' && (
           <div className="space-y-4">
             <p className="text-sm text-foreground">
-              We sent a link to {email}. Open it to verify your account.
+              {inviteMode
+                ? NEUTRAL_CHECK_EMAIL
+                : `We sent a link to ${email}. Open it to verify your account.`}
             </p>
             {resent && (
               <p role="status" className="text-sm text-muted-foreground">
@@ -1022,7 +1069,11 @@ export function SignInDialog({
           <div className="space-y-4">
             <p className="flex items-start gap-2 rounded-md bg-muted px-3 py-2 text-sm text-foreground">
               <Mail className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>We sent a sign-in link to {email}. It works for 5 minutes.</span>
+              <span>
+                {inviteMode
+                  ? NEUTRAL_CHECK_EMAIL
+                  : `We sent a sign-in link to ${email}. It works for 5 minutes.`}
+              </span>
             </p>
             {formError && (
               <p role="alert" className="text-sm text-destructive">

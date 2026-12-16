@@ -13,15 +13,21 @@ import { buildAccountCallbackUrl, parseSignInReturn } from '../signInReturn';
 import { formatAccountDate } from '../accountDates';
 import { requestMagicLink, SignInDialog, THROTTLED_NOTICE } from '../SignInDialog';
 
-const { refreshMock, accountState } = vi.hoisted(() => ({
+const { refreshMock, accountState, publicConfig } = vi.hoisted(() => ({
   refreshMock: vi.fn().mockResolvedValue(undefined),
   accountState: { status: 'signed-in' as string },
+  publicConfig: { signUp: 'open' as 'open' | 'invite' },
 }));
 
 vi.mock('@/core/services/sync/accountStore', () => ({
-  useAccountStore: {
-    getState: () => ({ refresh: refreshMock, status: accountState.status }),
-  },
+  useAccountStore: Object.assign(
+    (selector: (state: { status: string }) => unknown) => selector({ status: accountState.status }),
+    { getState: () => ({ refresh: refreshMock, status: accountState.status }) },
+  ),
+}));
+
+vi.mock('@/core/services/sync/usePublicConfig', () => ({
+  usePublicConfig: () => ({ signUp: publicConfig.signUp }),
 }));
 
 vi.mock('../TurnstileWidget', () => ({
@@ -84,6 +90,7 @@ describe('SignInDialog', () => {
     setAuthClient(auth);
     refreshMock.mockClear();
     accountState.status = 'signed-in';
+    publicConfig.signUp = 'open';
   });
 
   afterEach(() => {
@@ -879,6 +886,59 @@ describe('SignInDialog', () => {
     expect(
       screen.getByText('Check your email for the link to restore it'),
     ).toBeInTheDocument();
+  });
+  test('invite mode signed out shows coming soon, then opens sign-in without a create-account option', async () => {
+    publicConfig.signUp = 'invite';
+    accountState.status = 'signed-out';
+    const user = userEvent.setup();
+    renderDialog();
+
+    expect(
+      screen.getByRole('heading', { name: 'Sparktype Cloud is coming soon' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Cloud hosting and sync are invite only/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'I have an invite' }));
+
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByText('Use the email address your invite was sent to')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Email me a sign-in link' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in with a password' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+
+  test('invite mode keeps the check-your-email copy neutral after a magic link', async () => {
+    publicConfig.signUp = 'invite';
+    accountState.status = 'signed-out';
+    auth.sendMagicLink.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.click(screen.getByRole('button', { name: 'I have an invite' }));
+    await user.type(screen.getByLabelText('Email'), 'person@example.com');
+    await primeCaptcha(user);
+    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
+
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeInTheDocument();
+    expect(
+      screen.getByText("If this address can sign in, we've sent you a link"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/We sent a sign-in link/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/verify your account/)).not.toBeInTheDocument();
+  });
+
+  test('invite mode leaves signed-in people on the normal sign-in screen', () => {
+    publicConfig.signUp = 'invite';
+    accountState.status = 'signed-in';
+    renderDialog();
+
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Sparktype Cloud is coming soon' }),
+    ).not.toBeInTheDocument();
   });
 });
 

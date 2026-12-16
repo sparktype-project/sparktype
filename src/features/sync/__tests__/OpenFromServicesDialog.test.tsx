@@ -6,6 +6,19 @@ import { ServiceError } from '@/core/services/sync/serviceClient';
 import { LocalSiteExistsError } from '@/core/services/sync/syncEngine';
 import { OpenFromServicesDialog } from '../OpenFromServicesDialog';
 
+const publicConfig = vi.hoisted(() => ({ signUp: 'open' as 'open' | 'invite' }));
+vi.mock('@/core/services/sync/usePublicConfig', () => ({
+  usePublicConfig: () => ({ signUp: publicConfig.signUp }),
+}));
+
+vi.mock('../TurnstileWidget', () => ({
+  TurnstileWidget: ({ onToken }: { onToken: (token: string | null) => void }) => (
+    <button type="button" onClick={() => onToken('captcha-token')}>
+      Turnstile test token
+    </button>
+  ),
+}));
+
 const { listSitesMock, openRemoteMock, initializeSitesMock, loadSiteMock } = vi.hoisted(() => ({
   listSitesMock: vi.fn(),
   openRemoteMock: vi.fn(),
@@ -55,6 +68,7 @@ function renderDialog() {
 
 describe('OpenFromServicesDialog', () => {
   beforeEach(() => {
+    publicConfig.signUp = 'open';
     listSitesMock.mockReset();
     openRemoteMock.mockReset();
     initializeSitesMock.mockReset();
@@ -90,6 +104,26 @@ describe('OpenFromServicesDialog', () => {
       await screen.findByText(/Sign in to see the sites in your Sparktype Services account/),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+  });
+
+  test('invite mode signed out shows coming soon and I have an invite opens sign-in', async () => {
+    publicConfig.signUp = 'invite';
+    listSitesMock.mockRejectedValue(new ServiceError('unauthorized'));
+    const user = userEvent.setup();
+
+    renderDialog();
+
+    expect(
+      await screen.findByRole('heading', { name: 'Sparktype Cloud is coming soon' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Cloud hosting and sync are invite only/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'I have an invite' }));
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByText('Use the email address your invite was sent to')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
   });
 
   test('says the site is already on this device when openRemote refuses', async () => {

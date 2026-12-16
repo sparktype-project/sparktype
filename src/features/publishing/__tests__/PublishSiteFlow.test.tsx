@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { LocalSiteData, ParsedMarkdownFile } from '@/core/types';
 import { createFakeServiceClient, type FakeServiceClient } from '@/core/services/sync/__tests__/fakeServiceClient';
 import { ServiceError } from '@/core/services/sync/serviceClient';
+import { initialAccountState, useAccountStore } from '@/core/services/sync/accountStore';
 import type { PrePublishFinding } from '@/core/services/publishing/checks/prePublishChecks';
 import type { SiteOnlineState } from '@/features/sites/useSiteOnlineState';
 import {
@@ -25,6 +26,7 @@ const h = vi.hoisted(() => ({
   setAsHomepage: vi.fn<(siteId: string, path: string) => Promise<void>>(),
   toastSuccess: vi.fn(),
   fixBilling: vi.fn(async () => undefined),
+  signUp: 'open' as 'open' | 'invite',
 }));
 
 vi.mock('@/core/state/useAppStore', () => {
@@ -72,6 +74,18 @@ vi.mock('sonner', () => ({
 }));
 
 vi.mock('@/core/services/thumbnails/thumbnailQueue', () => ({ requestThumbnail: (...a: unknown[]) => requestThumbnailSpy(...a), cancelThumbnail: vi.fn() }));
+
+vi.mock('@/core/services/sync/usePublicConfig', () => ({
+  usePublicConfig: () => ({ signUp: h.signUp }),
+}));
+
+vi.mock('@/features/sync/TurnstileWidget', () => ({
+  TurnstileWidget: ({ onToken }: { onToken: (token: string | null) => void }) => (
+    <button type="button" onClick={() => onToken('captcha-token')}>
+      Turnstile test token
+    </button>
+  ),
+}));
 const requestThumbnailSpy = vi.fn();
 
 import PublishSiteFlow from '../PublishSiteFlow';
@@ -194,6 +208,8 @@ beforeEach(() => {
   h.setAsHomepage.mockResolvedValue(undefined);
   h.toastSuccess.mockReset();
   h.fixBilling.mockReset();
+  h.signUp = 'open';
+  useAccountStore.setState({ ...initialAccountState });
   vi.spyOn(window, 'open').mockImplementation(() => null);
 });
 
@@ -227,6 +243,50 @@ describe('PublishSiteFlow redirects', () => {
 
     await user.click(screen.getByRole('button', { name: 'Back to pages' }));
     expect(await screen.findByText('Pages list')).toBeInTheDocument();
+  });
+});
+
+describe('PublishSiteFlow invite mode', () => {
+  test('signed out on the cloud path shows coming soon and I have an invite opens sign-in', async () => {
+    h.signUp = 'invite';
+    useAccountStore.setState({ ...initialAccountState, status: 'signed-out' });
+    const user = userEvent.setup();
+    renderFlow();
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Sparktype Cloud is coming soon' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Cloud hosting and sync are invite only/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Continue to review' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'I have an invite' }));
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByText('Use the email address your invite was sent to')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
+  });
+
+  test('signed in on the cloud path keeps the publish flow unchanged', async () => {
+    h.signUp = 'invite';
+    useAccountStore.setState({
+      ...initialAccountState,
+      status: 'signed-in',
+      email: 'alex@example.com',
+    });
+    renderFlow();
+
+    expect(await screen.findByRole('button', { name: 'Continue to review' })).toBeInTheDocument();
+    expect(screen.queryByText(/Sparktype Cloud is coming soon/i)).not.toBeInTheDocument();
+  });
+
+  test('a local site is untouched in invite mode', async () => {
+    h.signUp = 'invite';
+    useAccountStore.setState({ ...initialAccountState, status: 'signed-out' });
+    h.online = { kind: 'local', online: false, suspended: false, siteUrl: null, goingOnline: false };
+    renderFlow();
+
+    expect(await screen.findByText('Pages list')).toBeInTheDocument();
+    expect(screen.queryByText(/Sparktype Cloud is coming soon/i)).not.toBeInTheDocument();
   });
 });
 
