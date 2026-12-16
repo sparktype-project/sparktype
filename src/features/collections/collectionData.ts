@@ -1,5 +1,6 @@
 import type { Manifest, MarkdownFrontmatter, ParsedMarkdownFile, LocalSiteData } from '@/core/types';
 import { getCollectionContent, getCollections } from '@/core/services/collections.service';
+import { getListingPages } from '@/core/services/collectionPage.service';
 import { getScheduledLabel } from '@/core/services/scheduleFormat';
 import { getTagsByIds, getTag } from '@/core/services/tags.service';
 
@@ -14,6 +15,8 @@ export interface CollectionSummary {
   itemCount: number;
   /** The date of the newest item, when any item has one. */
   latestDate: string | null;
+  /** The pages that list this collection, in tree order. */
+  pages: Array<{ path: string; slug: string; title: string }>;
 }
 
 /** Where an item stands: held back as a draft, waiting for its schedule, or live. */
@@ -74,6 +77,7 @@ export function summariseCollections(site: Pick<LocalSiteData, 'manifest' | 'con
       address: `/${collection.contentPath.replace(/^content\//, '').replace(/\/$/, '')}`,
       itemCount: items.length,
       latestDate: latest?.raw ?? null,
+      pages: getListingPages(site, collection.id),
     };
   });
 }
