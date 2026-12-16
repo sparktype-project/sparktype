@@ -293,7 +293,7 @@ function EditContentPageInternal() {
     const file = site?.contentFiles?.find((f) => f.path === filePath);
     if (!file) return;
 
-    replaceFrontmatter({ displayCollection: false, ...file.frontmatter });
+    replaceFrontmatter({ ...file.frontmatter });
     resetSlugChange();
     editorRef.current?.initializeWithContent(normalizeEditorContentForLoad(file.content || ''));
     setWordCount(countWords(file.content || ''));
@@ -415,6 +415,10 @@ function EditContentPageInternal() {
   const layoutFiles = useMemo(() => site?.layoutFiles, [site?.layoutFiles]);
   const themeFiles = useMemo(() => site?.themeFiles, [site?.themeFiles]);
   const isCollectionDisplayPage = shouldUseCollectionDisplayEditor(frontmatter, collectionContext);
+  const missingCollection =
+    isCollectionDisplayPage &&
+    Boolean(frontmatter?.layoutConfig?.collectionId) &&
+    !siteCollections.some((collection) => collection.id === frontmatter?.layoutConfig?.collectionId);
 
   // Initialize editor with content when data is ready
   useEffect(() => {
@@ -655,7 +659,15 @@ function EditContentPageInternal() {
                           Choose which collection this page renders and how its items are sorted, paginated, and displayed.
                         </CardDescription>
                       </CardHeader>
-                      <CardContent>
+                      <CardContent className="space-y-4">
+                        {missingCollection && (
+                          <p
+                            role="status"
+                            className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+                          >
+                            This collection no longer exists
+                          </p>
+                        )}
                         <CollectionConfigForm
                           siteId={siteId}
                           layoutConfig={frontmatter.layoutConfig}

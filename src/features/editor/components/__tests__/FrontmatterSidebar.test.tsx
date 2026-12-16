@@ -10,7 +10,14 @@ vi.mock('@/core/state/useAppStore', () => ({
   ),
 }));
 vi.mock('@/core/services/config/configHelpers.service', () => ({ getAvailableLayouts: async () => [] }));
-vi.mock('@/features/editor/components/forms/LayoutSelector', () => ({ default: () => <div>Layout selector</div> }));
+vi.mock('@/features/editor/components/forms/LayoutSelector', () => ({
+  default: ({ filterByType }: { filterByType?: string }) => (
+    <div>
+      <span>Layout selector</span>
+      <span data-testid="layout-filter">{filterByType}</span>
+    </div>
+  ),
+}));
 vi.mock('@/features/editor/components/forms/PageMetaDataForm', () => ({
   default: ({ hiddenFields }: { hiddenFields?: string[] }) => <div>Details form hiding {(hiddenFields ?? []).join(',')}</div>,
 }));
@@ -38,6 +45,29 @@ function renderSidebar(overrides: Record<string, unknown> = {}) {
 }
 
 describe('FrontmatterSidebar', () => {
+  test.each([
+    ['an ordinary page', { title: 'About', layout: 'page' }],
+    ['a listing', { title: 'News', layout: 'list', layoutConfig: { collectionId: 'news', layout: 'post' } }],
+    ['a half-set-up listing', { title: 'News', layout: 'page', displayCollection: true }],
+    ['a legacy collection page', { title: 'News', layout: 'page', collection: 'news' }],
+  ])('has no Display collection switch for %s', async (_name, frontmatter) => {
+    renderSidebar({ frontmatter });
+    await screen.findByText('Layout selector');
+    expect(screen.queryByText('Display collection')).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Display collection' })).not.toBeInTheDocument();
+  });
+
+  test.each([
+    ['ordinary page', { title: 'About', layout: 'page' }, 'page'],
+    ['new-style listing', { title: 'News', layout: 'list', layoutConfig: { collectionId: 'news', layout: 'post' } }, 'list'],
+    ['legacy collection page', { title: 'News', layout: 'page', collection: 'posts' }, 'list'],
+    ['half-set-up listing', { title: 'News', layout: 'page', displayCollection: true }, 'list'],
+  ])('%s offers %s layouts only', async (_name, frontmatter, expectedType) => {
+    renderSidebar({ frontmatter });
+    await screen.findByText('Layout selector');
+    expect(screen.getByTestId('layout-filter')).toHaveTextContent(expectedType);
+  });
+
   test('a page shows layout, an editable address, parent, menu settings and details without a second menu title', async () => {
     renderSidebar();
     expect(await screen.findByText('Layout selector')).toBeInTheDocument();

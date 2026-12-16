@@ -508,6 +508,59 @@ describe('EditContentPage', () => {
     expect(screen.queryByTestId('tiptap-editor')).not.toBeInTheDocument();
   });
 
+  test('a half-set-up page opens the display editor and keeps its collection picker', async () => {
+    mockUseFileContent.mockReturnValue({
+      status: 'ready',
+      frontmatter: {
+        title: 'Posts',
+        layout: 'page',
+        displayCollection: true,
+      },
+      slug: 'posts',
+      setSlug: vi.fn(),
+      handleFrontmatterChange: fileContent.handleFrontmatterChange,
+      replaceFrontmatter: fileContent.replaceFrontmatter,
+      onContentModified: fileContent.onContentModified,
+      applyPendingSlugChange: vi.fn(),
+      resetSlugChange: vi.fn(),
+      hasPendingSlugChange: false,
+    });
+
+    renderPage();
+
+    expect(await screen.findByTestId('collection-config-form')).toHaveTextContent('none');
+    expect(screen.queryByTestId('tiptap-editor')).not.toBeInTheDocument();
+    expect(screen.queryByText('This collection no longer exists')).not.toBeInTheDocument();
+  });
+
+  test('a listing whose collection was deleted explains and still offers the picker', async () => {
+    currentSite.manifest.collections = [
+      { id: 'news', name: 'News', contentPath: 'content/news', defaultItemLayout: 'post' },
+    ];
+    mockUseFileContent.mockReturnValue({
+      status: 'ready',
+      frontmatter: {
+        title: 'Posts',
+        layout: 'list',
+        layoutConfig: { collectionId: 'gone', layout: 'post' },
+      },
+      slug: 'posts',
+      setSlug: vi.fn(),
+      handleFrontmatterChange: fileContent.handleFrontmatterChange,
+      replaceFrontmatter: fileContent.replaceFrontmatter,
+      onContentModified: fileContent.onContentModified,
+      applyPendingSlugChange: vi.fn(),
+      resetSlugChange: vi.fn(),
+      hasPendingSlugChange: false,
+    });
+
+    renderPage();
+
+    expect(await screen.findByText('This collection no longer exists')).toBeInTheDocument();
+    expect(screen.getByTestId('collection-config-form')).toHaveTextContent('gone');
+    expect(screen.queryByTestId('tiptap-editor')).not.toBeInTheDocument();
+  });
+
   test('keeps the body editor when the toggle is disabled', async () => {
     mockUseFileContent.mockReturnValue({
       status: 'ready',

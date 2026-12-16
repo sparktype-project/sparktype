@@ -68,6 +68,7 @@ describe('useFileContent new files', () => {
     );
 
     expect(result.current.frontmatter).toMatchObject({ published: false });
+    expect(result.current.frontmatter).not.toHaveProperty('displayCollection');
   });
 
   test('a new collection item starts as a draft', () => {
@@ -86,6 +87,41 @@ describe('useFileContent new files', () => {
     );
 
     expect(result.current.frontmatter).toMatchObject({ published: false, layout: 'post' });
+    expect(result.current.frontmatter).not.toHaveProperty('displayCollection');
+  });
+});
+
+describe('useFileContent existing files', () => {
+  beforeEach(() => {
+    mockUseAppStore.mockImplementation((selector: unknown) => {
+      const state = {
+        getSiteById: () => site,
+        isSlugChangeInProgress: () => false,
+      };
+
+      return typeof selector === 'function'
+        ? (selector as (value: typeof state) => unknown)(state)
+        : state;
+    });
+
+    mockUseEditor.mockReturnValue({
+      setHasUnsavedChanges: vi.fn(),
+      setHasUnsavedChangesSinceManualSave: vi.fn(),
+    } as unknown as ReturnType<typeof useEditor>);
+  });
+
+  test('opening a page does not add displayCollection to its frontmatter', () => {
+    const { result } = renderHook(
+      () => useFileContent('site-1', 'content/posts.md', false, COLLECTION_CONTEXT),
+      { wrapper },
+    );
+
+    expect(result.current.frontmatter).toEqual({
+      title: 'Posts',
+      layout: 'page',
+      description: 'Old description',
+    });
+    expect(result.current.frontmatter).not.toHaveProperty('displayCollection');
   });
 });
 
