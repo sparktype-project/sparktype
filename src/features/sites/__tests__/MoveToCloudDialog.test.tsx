@@ -17,6 +17,11 @@ vi.mock('@/features/sync/TurnstileWidget', () => ({
   ),
 }));
 
+const publicConfig = vi.hoisted(() => ({ signUp: 'open' as 'open' | 'invite' }));
+vi.mock('@/core/services/sync/usePublicConfig', () => ({
+  usePublicConfig: () => ({ signUp: publicConfig.signUp }),
+}));
+
 const {
   checkSlugMock,
   startCheckoutMock,
@@ -153,6 +158,7 @@ describe('MoveToCloudDialog', () => {
     connectMock.mockResolvedValue(undefined);
 
     signedIn();
+    publicConfig.signUp = 'open';
     localStorage.clear();
   });
 
@@ -803,5 +809,51 @@ describe('MoveToCloudDialog', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test('invite mode signed out shows coming soon and I have an invite opens sign-in', async () => {
+    publicConfig.signUp = 'invite';
+    useAccountStore.setState({
+      ...initialAccountState,
+      status: 'signed-out',
+      billing: null,
+      remoteSites: null,
+    });
+    const user = userEvent.setup();
+    renderDialog();
+
+    expect(
+      screen.getByRole('heading', { name: 'Sparktype Cloud is coming soon' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Cloud hosting and sync are invite only/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Address')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Move to Sparktype Cloud' }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'I have an invite' }));
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByText('Use the email address your invite was sent to')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
+    expect(storedIntent()).toMatchObject({
+      type: 'move-to-cloud',
+      localSiteId: 'local-1',
+      slug: 'harbour-cafe',
+    });
+  });
+
+  test('invite mode leaves signed-in people on the move flow', async () => {
+    publicConfig.signUp = 'invite';
+    renderDialog();
+
+    expect(
+      screen.getByRole('heading', { name: 'Move Harbour café to Sparktype Cloud' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Sparktype Cloud is coming soon')).not.toBeInTheDocument();
+    expect(await screen.findByText(/is available/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Move to Sparktype Cloud' }),
+    ).toBeInTheDocument();
   });
 });

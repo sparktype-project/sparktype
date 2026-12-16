@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { BillingSummary } from '@/core/services/sync/serviceClient';
+import { ServiceError, type BillingSummary } from '@/core/services/sync/serviceClient';
+import { onTermsNotAccepted } from '@/core/services/sync/termsGate';
 import { useAccountStore } from '@/core/services/sync/accountStore';
 import { defaultBillingSummary } from '@/core/services/sync/__tests__/fakeServiceClient';
 import { beginCheckout, useCheckoutResume } from '../useCheckoutResume';
@@ -303,6 +304,25 @@ describe('useCheckoutResume', () => {
 });
 
 describe('beginCheckout', () => {
+  test('a terms refusal is a cloud action the person started: it opens the terms dialog', async () => {
+    const heard = vi.fn();
+    const stop = onTermsNotAccepted(heard);
+    const startCheckout = vi
+      .fn()
+      .mockRejectedValue(new ServiceError('terms_not_accepted', 403));
+
+    await expect(
+      beginCheckout({
+        returnTo: 'https://app.example.test',
+        navigate: vi.fn(),
+        client: { startCheckout },
+      }),
+    ).rejects.toMatchObject({ code: 'terms_not_accepted' });
+
+    expect(heard).toHaveBeenCalledWith('user');
+    stop();
+  });
+
   test('uses the checkout return URL for this origin and sends the browser there', async () => {
     const startCheckout = vi.fn().mockResolvedValue({ url: 'https://checkout.test/session' });
     const navigate = vi.fn();

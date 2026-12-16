@@ -73,6 +73,16 @@ function createFakeClient() {
     listSites: vi.fn(async (): Promise<RemoteSite[]> => [remoteSite('remote-a')]),
     getBilling: vi.fn(async (): Promise<BillingSummary> => billing()),
     signOut: vi.fn(async (): Promise<void> => {}),
+    getAccount: vi.fn(async () => ({
+      email: 'person@example.test',
+      name: 'Person',
+      emailVerified: true,
+      hasPassword: true,
+      recentSignIn: true,
+      termsAccepted: true,
+      termsVersion: '2026-12-13',
+      marketingSubscribed: false,
+    })),
   };
 }
 
@@ -236,6 +246,25 @@ describe('cloud cache and account changes', () => {
     const result = await useAccountStore.getState().signOut({ discardUnsynced: true });
 
     expect(result).toEqual({ ok: true, purgeFailed: [] });
+    await expect(readMetadata('siteManifests', 'pending-site')).resolves.toBeNull();
+  });
+
+  test('a deleted account clears every cloud site without a sign-out the service would refuse', async () => {
+    await addSite('quiet-site', { ownerId: 'user-1' });
+    await addSite('pending-site', { pending: true, ownerId: 'user-1' });
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+
+    const result = await useAccountStore.getState().forgetDeletedAccount();
+
+    expect(result).toEqual({ ok: true, purgeFailed: [] });
+    // The sessions are already revoked, so no sign-out request is made.
+    expect(client.signOut).not.toHaveBeenCalled();
+    expect(useAccountStore.getState().status).toBe('signed-out');
+    expect(useAccountStore.getState().email).toBeNull();
+    await expect(servicesSyncState.listSiteIds()).resolves.toEqual([]);
+    await expect(readMetadata('siteManifests', 'quiet-site')).resolves.toBeNull();
     await expect(readMetadata('siteManifests', 'pending-site')).resolves.toBeNull();
   });
 

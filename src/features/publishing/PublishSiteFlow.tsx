@@ -19,8 +19,11 @@ import { listPages } from '@/core/services/builder/pageList';
 import { runPrePublishChecks } from '@/core/services/publishing/checks/runPrePublishChecks';
 import type { PrePublishFinding } from '@/core/services/publishing/checks/prePublishChecks';
 import { ServiceError } from '@/core/services/sync/serviceClient';
+import { reportTermsRefusal } from '@/core/services/sync/termsGate';
 import { useAccountStore } from '@/core/services/sync/accountStore';
+import { usePublicConfig } from '@/core/services/sync/usePublicConfig';
 import { getServiceClient } from '@/features/sync/engineInstance';
+import { CloudComingSoon } from '@/features/sync/CloudComingSoon';
 import { SignInDialog } from '@/features/sync/SignInDialog';
 import { useSiteOnlineState } from '@/features/sites/useSiteOnlineState';
 import { useFixBilling } from '@/features/sites/BillingBanner';
@@ -198,6 +201,8 @@ function SiteFlowBody({ siteId, site, siteUrl, remoteSiteId, onClose }: SiteFlow
           : {}),
       });
     } catch (failure) {
+      // Going online is the person's own action: a terms refusal may open the dialog.
+      reportTermsRefusal(failure);
       if (failure instanceof ServiceError && failure.code === 'email_not_verified') {
         // Nothing went online, so keep the review and say that plainly beside the verify
         // dialog rather than implying the site is now live.
@@ -404,6 +409,21 @@ function SiteFlowBody({ siteId, site, siteUrl, remoteSiteId, onClose }: SiteFlow
   );
 }
 
+function ComingSoonFlow({ onClose }: { onClose: () => void }) {
+  const [isSignInOpen, setIsSignInOpen] = useState(false);
+
+  return (
+    <>
+      <FlowShell name={FLOW_NAME} title="Sparktype Cloud is coming soon" onClose={onClose}>
+        <div className="mt-8">
+          <CloudComingSoon showHeading={false} onHaveInvite={() => setIsSignInOpen(true)} />
+        </div>
+      </FlowShell>
+      <SignInDialog open={isSignInOpen} onOpenChange={setIsSignInOpen} openToSignIn />
+    </>
+  );
+}
+
 export default function PublishSiteFlow() {
   const { siteId = '' } = useParams<{ siteId: string }>();
   const navigate = useNavigate();
@@ -411,6 +431,9 @@ export default function PublishSiteFlow() {
   const online = useSiteOnlineState(siteId);
   const { loading: remoteLoading, remoteSiteId, remote } = useRemoteSite(siteId);
   const [loaded, setLoaded] = useState(false);
+  const accountStatus = useAccountStore((state) => state.status);
+  const { signUp } = usePublicConfig();
+  const inviteSignedOut = signUp === 'invite' && accountStatus !== 'signed-in';
 
   const pagesPath = `/sites/${siteId}/pages`;
   const close = useCallback(() => navigate(pagesPath), [navigate, pagesPath]);
@@ -440,6 +463,10 @@ export default function PublishSiteFlow() {
 
   if (!looksCloud) {
     return <Navigate to={pagesPath} replace />;
+  }
+
+  if (inviteSignedOut) {
+    return <ComingSoonFlow onClose={close} />;
   }
 
   if (online.suspended) {

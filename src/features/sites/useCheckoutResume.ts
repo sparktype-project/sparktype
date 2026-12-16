@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BillingSummary, ServiceClient } from '@/core/services/sync/serviceClient';
 import { useAccountStore } from '@/core/services/sync/accountStore';
+import { reportTermsRefusal } from '@/core/services/sync/termsGate';
 import { getServiceClient } from '@/features/sync/engineInstance';
 import { buildCheckoutReturnUrl } from './checkoutReturn';
 
@@ -146,8 +147,14 @@ export async function beginCheckout(options: {
   navigate(url: string): void;
   client?: CheckoutStartClient;
 }): Promise<void> {
-  const { url } = await (options.client ?? getServiceClient()).startCheckout({
-    returnTo: buildCheckoutReturnUrl(options.returnTo),
-  });
-  options.navigate(url);
+  try {
+    const { url } = await (options.client ?? getServiceClient()).startCheckout({
+      returnTo: buildCheckoutReturnUrl(options.returnTo),
+    });
+    options.navigate(url);
+  } catch (error) {
+    // Checkout is the person's own action, so a terms refusal may open the dialog.
+    reportTermsRefusal(error);
+    throw error;
+  }
 }

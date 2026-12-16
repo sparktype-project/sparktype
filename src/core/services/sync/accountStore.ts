@@ -23,7 +23,9 @@
  */
 import { create } from 'zustand';
 import { getServiceClient, setDevToken } from '@/features/sync/engineInstance';
+import { getAuthClient } from './authClient';
 import type { AccountClient, BillingSummary } from './accountTypes';
+import { onTermsNotAccepted, reportTermsAccepted } from './termsGate';
 import type { RemoteSite } from './serviceClient';
 import { ServiceError } from './serviceClient';
 import { purgeCloudSites } from './cloudCache';
@@ -50,6 +52,20 @@ export interface AccountData extends AccountSnapshot {
   remoteStatus: RemoteStatus;
   /** When the account was last checked with the service, in milliseconds; null before the first check. */
   lastCheckedAt: number | null;
+  /**
+   * Whether the current terms version is accepted; `null` until the account summary is read.
+   * `false` opens the terms dialog and the service refuses cloud writes until it is accepted.
+   */
+  termsAccepted: boolean | null;
+  /** The version the service asks for, recorded when the dialog accepts it. */
+  termsVersion: string | null;
+  /** The marketing choice, shown by the account page toggle. Never inferred from the terms. */
+  marketingSubscribed: boolean | null;
+  /**
+   * Bumped by every cloud call the service refused for the terms. The dialog reopens on a new
+   * value even after the person dismissed it, so a refusal never passes without an explanation.
+   */
+  termsBlockedCount: number;
 }
 
 /** A cloud site whose changes have not reached the service. */
@@ -87,8 +103,28 @@ export interface AccountStore extends AccountData {
    * does not confirm the sign-out.
    */
   signOut(options?: { discardUnsynced?: boolean }): Promise<SignOutResult>;
+  /**
+   * The account was deleted on the service, which has already revoked every session. Clear
+   * exactly what a confirmed sign-out clears - the account, the development token, the sync
+   * statuses and every cloud site on this device - without a sign-out request the service would
+   * refuse. The caller must have settled unsynced changes first: this purges them.
+   */
+  forgetDeletedAccount(): Promise<{ ok: true; purgeFailed: string[] }>;
   /** Record a 401 seen elsewhere (a sync cycle, another call) without asking the service. */
   markSignedOut(): void;
+  /**
+   * Record that a cloud call was refused because the terms are not accepted. A cloud action the
+   * person started opens the terms dialog (`openDialog` defaults to true); a background sync
+   * refusal only marks the state, so a dismissed dialog is never reopened over their work.
+   */
+  markTermsRequired(options?: { openDialog?: boolean }): void;
+  /** Ask for the terms dialog where no refusal carries the request, e.g. a blocked sync badge. */
+  openTermsDialog(): void;
+  /**
+   * Record that the terms dialog accepted `version`, so the dialog closes and work the service
+   * refused for the terms can be retried.
+   */
+  markTermsAccepted(version: string): void;
 }
 
 export const ACCOUNT_REFRESH_MIN_INTERVAL_MS = 15_000;
@@ -101,6 +137,10 @@ export const initialAccountState: AccountData = {
   remoteSites: null,
   remoteStatus: 'idle',
   lastCheckedAt: null,
+  termsAccepted: null,
+  termsVersion: null,
+  marketingSubscribed: null,
+  termsBlockedCount: 0,
 };
 
 /**
@@ -108,7 +148,15 @@ export const initialAccountState: AccountData = {
  * E1 adds `getBilling` and `signOut` to the real client.
  */
 function realAccountClient(): AccountClient {
-  return getServiceClient() as unknown as AccountClient;
+  const service = getServiceClient();
+  return {
+    me: () => service.me(),
+    listSites: () => service.listSites(),
+    getBilling: () => service.getBilling(),
+    signOut: () => service.signOut(),
+    // The account summary (and the terms fields) live on the auth client, not the cloud API.
+    getAccount: () => getAuthClient().getAccount(),
+  };
 }
 
 let clientGetter: AccountClientGetter = realAccountClient;
@@ -131,6 +179,13 @@ let refreshInFlight: Promise<void> | null = null;
  * restore the account after the person signed out.
  */
 let accountEpoch = 0;
+
+/**
+ * Bumped by every acceptance. A refresh that started before the person accepted may still answer
+ * `termsAccepted: false` (the service had not recorded it yet); without this its stale summary
+ * would reopen the dialog they had just closed.
+ */
+let termsEpoch = 0;
 
 type SignedInListener = () => void;
 
@@ -211,7 +266,7 @@ async function reconcileCloudCache(
 }
 
 /** Cloud sites with changes that have not synced, or in conflict. */
-async function findUnsyncedSites(): Promise<UnsyncedSite[]> {
+export async function findUnsyncedCloudSites(): Promise<UnsyncedSite[]> {
   const unsynced: UnsyncedSite[] = [];
   const { statuses } = useServicesSyncStore.getState();
 
@@ -260,6 +315,10 @@ function signedOutData(): Partial<AccountData> {
     remoteSites: null,
     remoteStatus: 'idle',
     lastCheckedAt: Date.now(),
+    termsAccepted: null,
+    termsVersion: null,
+    marketingSubscribed: null,
+    termsBlockedCount: 0,
   };
 }
 
@@ -276,6 +335,7 @@ async function refreshFromService(
   set: SetAccount,
   get: () => AccountData,
   isCurrent: () => boolean,
+  termsEpochAtStart: number,
 ): Promise<void> {
   let user: { id: string; email: string };
   try {
@@ -306,7 +366,11 @@ async function refreshFromService(
   // Only show the loading state on a first load; a focus refresh must not blank an existing list.
   if (get().remoteSites === null) set({ remoteStatus: 'loading' });
 
-  const [billing, sites] = await Promise.allSettled([client.getBilling(), client.listSites()]);
+  const [billing, sites, summary] = await Promise.allSettled([
+    client.getBilling(),
+    client.listSites(),
+    client.getAccount(),
+  ]);
 
   if (!isCurrent()) return;
 
@@ -314,6 +378,14 @@ async function refreshFromService(
   // site list keeps the rows already on screen while marking the load as failed.
   const patch: Partial<AccountData> = {};
   if (billing.status === 'fulfilled') patch.billing = billing.value;
+  if (summary.status === 'fulfilled') {
+    const acceptedMeanwhile = termsEpochAtStart !== termsEpoch;
+    if (!(acceptedMeanwhile && get().termsAccepted === true)) {
+      patch.termsAccepted = summary.value.termsAccepted;
+      patch.termsVersion = summary.value.termsVersion || null;
+    }
+    patch.marketingSubscribed = summary.value.marketingSubscribed;
+  }
   if (sites.status === 'fulfilled') {
     patch.remoteSites = sites.value;
     patch.remoteStatus = 'ready';
@@ -332,67 +404,14 @@ async function refreshFromService(
   }
 }
 
-export const useAccountStore = create<AccountStore>()((set, get) => ({
-  ...initialAccountState,
-
-  refresh(options = {}) {
-    const startRefresh = (): Promise<void> => {
-      const epoch = accountEpoch;
-      const isCurrent = () => epoch === accountEpoch;
-      const run: Promise<void> = refreshFromService(getAccountClient(), set, get, isCurrent)
-        .then(() => {
-          if (isCurrent() && get().status === 'signed-in') notifySignedIn();
-        })
-        .finally(() => {
-          if (refreshInFlight === run) refreshInFlight = null;
-        });
-
-      refreshInFlight = run;
-      return run;
-    };
-
-    if (!refreshInFlight) return startRefresh();
-    if (!options.force) return refreshInFlight;
-
-    // The in-flight request may have started before the new session cookie existed, so wait
-    // for its answer and then ask again. A refresh someone else started meanwhile is fresh.
-    const inFlight = refreshInFlight;
-    const afterInFlight = (): Promise<void> =>
-      refreshInFlight && refreshInFlight !== inFlight ? refreshInFlight : startRefresh();
-    return inFlight.then(afterInFlight, afterInFlight);
-  },
-
-  async refreshRemoteSites() {
-    const client = getAccountClient();
-    set({ remoteStatus: 'loading' });
-
-    try {
-      const remoteSites = await client.listSites();
-      set({ remoteSites, remoteStatus: 'ready', lastCheckedAt: Date.now() });
-    } catch (error) {
-      if (isUnauthorized(error)) {
-        get().markSignedOut();
-        return;
-      }
-      set({ remoteStatus: 'error' });
-    }
-  },
-
-  async signOut(options = {}) {
-    if (!options.discardUnsynced) {
-      const sites = await findUnsyncedSites();
-      if (sites.length > 0) return { ok: false, reason: 'unsynced', sites };
-    }
-
-    try {
-      await getAccountClient().signOut();
-    } catch (error) {
-      // The service never confirmed. Clearing the account here would leave the person looking
-      // signed out while the session cookie still works, so keep the signed-in state and let the
-      // caller say that signing out did not happen.
-      throw error instanceof ServiceError ? error : new ServiceError('offline');
-    }
-
+export const useAccountStore = create<AccountStore>()((set, get) => {
+  /**
+   * Clear the account from this device: the development token, every cloud site and its sync
+   * record, the sync statuses and the account data. A confirmed sign-out and a deleted account
+   * both end here; only the deleted account skips the sign-out request, because the service has
+   * already revoked every session.
+   */
+  const clearLocalAccount = async (): Promise<string[]> => {
     // Anything a refresh started before this point must not write after it.
     invalidateRefreshes();
 
@@ -402,12 +421,22 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
       // `setDevToken` clears the in-memory token before it writes; storage can be unavailable.
     }
 
-    let purgeFailed: string[] = [];
-    try {
-      const purged = await runCloudCacheTask(() => purgeCloudSites());
-      purgeFailed = purged.failed.map((failure) => failure.siteId);
-    } catch {
-      // Without stored sync state there is nothing to purge.
+    const purgeOnce = async (): Promise<string[]> => {
+      try {
+        const purged = await runCloudCacheTask(() => purgeCloudSites());
+        return purged.failed.map((failure) => failure.siteId);
+      } catch {
+        // Without stored sync state there is nothing to purge.
+        return [];
+      }
+    };
+
+    let purgeFailed = await purgeOnce();
+    if (purgeFailed.length > 0) {
+      // A failed site keeps its sync record, so one more pass usually clears a transient storage
+      // failure. The caller still hears about anything left: the account is gone from the service,
+      // and a leftover copy on this device is what a different account could see.
+      purgeFailed = await purgeOnce();
     }
 
     set(signedOutData());
@@ -423,16 +452,128 @@ export const useAccountStore = create<AccountStore>()((set, get) => ({
       // Without stored sync state there is nothing to mark.
     }
 
-    return { ok: true, purgeFailed };
-  },
+    return purgeFailed;
+  };
 
-  markSignedOut() {
-    invalidateRefreshes();
-    set(signedOutData());
+  return {
+    ...initialAccountState,
 
-    purgeSyncedCloudSitesAfterSessionEnd();
-  },
-}));
+    refresh(options = {}) {
+      const startRefresh = (): Promise<void> => {
+        const epoch = accountEpoch;
+        const isCurrent = () => epoch === accountEpoch;
+        // Captured before the first request, so an acceptance while it is in flight is seen even
+        // when the service answered the summary before the person clicked.
+        const termsEpochAtStart = termsEpoch;
+        const run: Promise<void> = refreshFromService(
+          getAccountClient(),
+          set,
+          get,
+          isCurrent,
+          termsEpochAtStart,
+        )
+          .then(() => {
+            if (isCurrent() && get().status === 'signed-in') notifySignedIn();
+          })
+          .finally(() => {
+            if (refreshInFlight === run) refreshInFlight = null;
+          });
+
+        refreshInFlight = run;
+        return run;
+      };
+
+      if (!refreshInFlight) return startRefresh();
+      if (!options.force) return refreshInFlight;
+
+      // The in-flight request may have started before the new session cookie existed, so wait
+      // for its answer and then ask again. A refresh someone else started meanwhile is fresh.
+      const inFlight = refreshInFlight;
+      const afterInFlight = (): Promise<void> =>
+        refreshInFlight && refreshInFlight !== inFlight ? refreshInFlight : startRefresh();
+      return inFlight.then(afterInFlight, afterInFlight);
+    },
+
+    async refreshRemoteSites() {
+      const client = getAccountClient();
+      set({ remoteStatus: 'loading' });
+
+      try {
+        const remoteSites = await client.listSites();
+        set({ remoteSites, remoteStatus: 'ready', lastCheckedAt: Date.now() });
+      } catch (error) {
+        if (isUnauthorized(error)) {
+          get().markSignedOut();
+          return;
+        }
+        set({ remoteStatus: 'error' });
+      }
+    },
+
+    async signOut(options = {}) {
+      if (!options.discardUnsynced) {
+        const sites = await findUnsyncedCloudSites();
+        if (sites.length > 0) return { ok: false, reason: 'unsynced', sites };
+      }
+
+      try {
+        await getAccountClient().signOut();
+      } catch (error) {
+        // The service never confirmed. Clearing the account here would leave the person looking
+        // signed out while the session cookie still works, so keep the signed-in state and let the
+        // caller say that signing out did not happen.
+        throw error instanceof ServiceError ? error : new ServiceError('offline');
+      }
+
+      const purgeFailed = await clearLocalAccount();
+      return { ok: true, purgeFailed };
+    },
+
+    async forgetDeletedAccount() {
+      const purgeFailed = await clearLocalAccount();
+      return { ok: true, purgeFailed };
+    },
+
+    markSignedOut() {
+      invalidateRefreshes();
+      set(signedOutData());
+
+      purgeSyncedCloudSitesAfterSessionEnd();
+    },
+
+    markTermsRequired(options = {}) {
+      // A signed-out store has no account to accept for; a 403 can arrive before the first
+      // refresh has finished, so `unknown` still counts as signed in for this purpose.
+      if (get().status === 'signed-out') return;
+      set((state) => ({
+        termsAccepted: false,
+        termsBlockedCount:
+          options.openDialog === false
+            ? state.termsBlockedCount
+            : state.termsBlockedCount + 1,
+      }));
+    },
+
+    openTermsDialog() {
+      get().markTermsRequired();
+    },
+
+    markTermsAccepted(version) {
+      termsEpoch += 1;
+      set({ termsAccepted: true, termsVersion: version });
+      // Whatever the service refused for the terms can be tried once more now.
+      reportTermsAccepted();
+    },
+  };
+});
+
+// A cloud action the person started, refused for the terms, opens the dialog wherever they are
+// working. A background sync refusal only marks the state: the site's sync status says it is
+// blocked, and no modal interrupts local editing. Registered once: the store is the app's single
+// account surface.
+onTermsNotAccepted((source) => {
+  useAccountStore.getState().markTermsRequired({ openDialog: source === 'user' });
+});
 
 /**
  * Start the account refresh loop: once now, then on window focus and when the browser comes back

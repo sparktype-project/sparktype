@@ -6,6 +6,7 @@ import {
   type PrepareMissing,
   type RemoteSite,
 } from '../serviceClient';
+import { onTermsNotAccepted } from '../termsGate';
 
 const BASE = 'https://api.sparktype.org';
 const encoder = new TextEncoder();
@@ -527,6 +528,22 @@ describe('service error mappings', () => {
     const error = await errorFor(403, { error: 'not_your_site' });
 
     expect(error).toMatchObject({ code: 'forbidden', status: 403 });
+  });
+
+  test('403 terms_not_accepted becomes its own code without opening the dialog', async () => {
+    const heard = vi.fn();
+    const unsubscribe = onTermsNotAccepted(heard);
+
+    try {
+      const error = await errorFor(403, { error: 'terms_not_accepted' });
+
+      expect(error).toMatchObject({ code: 'terms_not_accepted', status: 403 });
+      // This layer cannot tell a person's cloud action from a background push, so it reports
+      // nothing: the sync engine marks the site blocked, and the user-facing actions report.
+      expect(heard).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+    }
   });
 
   test('409 slug_taken becomes slug_taken and carries the suggestion', async () => {

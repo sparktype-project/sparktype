@@ -13,6 +13,11 @@ vi.mock('@/features/sync/TurnstileWidget', () => ({
   ),
 }));
 
+const publicConfig = vi.hoisted(() => ({ signUp: 'open' as 'open' | 'invite' }));
+vi.mock('@/core/services/sync/usePublicConfig', () => ({
+  usePublicConfig: () => ({ signUp: publicConfig.signUp }),
+}));
+
 const { openRemoteMock } = vi.hoisted(() => ({ openRemoteMock: vi.fn() }));
 
 vi.mock('@/features/sync/engineInstance', () => ({
@@ -68,6 +73,7 @@ function renderDialog(onOpenChange = vi.fn(), onOpened = vi.fn()) {
 describe('OpenCloudSiteDialog', () => {
   beforeEach(() => {
     openRemoteMock.mockReset();
+    publicConfig.signUp = 'open';
     localStorage.clear();
   });
 
@@ -188,6 +194,25 @@ describe('OpenCloudSiteDialog', () => {
     );
 
     expect(openRemoteMock).not.toHaveBeenCalled();
+  });
+
+  test('invite mode signed out shows coming soon and I have an invite opens sign-in', async () => {
+    publicConfig.signUp = 'invite';
+    openRemoteMock.mockRejectedValue(new ServiceError('unauthorized'));
+    renderDialog();
+
+    expect(
+      await screen.findByRole('heading', { name: 'Sparktype Cloud is coming soon' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Cloud hosting and sync are invite only/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'I have an invite' }));
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByText('Use the email address your invite was sent to')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
   });
 
   test('remembers the email a link was sent to', async () => {

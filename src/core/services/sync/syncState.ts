@@ -21,6 +21,8 @@ export type SyncStatus =
   | 'conflict'
   | 'signed-out'
   | 'disconnected'
+  /** The service refused the push until the updated terms are accepted; no automatic retry. */
+  | 'blocked'
   | 'error';
 
 export interface ServicesSyncState {

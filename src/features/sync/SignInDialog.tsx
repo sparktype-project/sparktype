@@ -16,6 +16,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Mail } from 'lucide-react';
 import { Button } from '@/core/components/ui/button';
+import { Checkbox } from '@/core/components/ui/checkbox';
 import { Input } from '@/core/components/ui/input';
 import { Label } from '@/core/components/ui/label';
 import {
@@ -27,12 +28,20 @@ import {
   DialogTitle,
 } from '@/core/components/ui/dialog';
 import { useAccountStore } from '@/core/services/sync/accountStore';
+import { usePublicConfig } from '@/core/services/sync/usePublicConfig';
 import {
   AuthError,
   INVALID_CREDENTIALS_MESSAGE,
+  TERMS_REQUIRED_MESSAGE,
   WEAK_PASSWORD_MESSAGE,
   getAuthClient,
 } from '@/core/services/sync/authClient';
+import { formatAccountDate } from './accountDates';
+import {
+  CloudComingSoon,
+  INVITE_EMAIL_HELP,
+  NEUTRAL_CHECK_EMAIL,
+} from './CloudComingSoon';
 import { buildAccountCallbackUrl, buildSignInErrorCallbackUrl } from './signInReturn';
 import { MAGIC_LINK_COOLDOWN_SECONDS, VERIFICATION_COOLDOWN_SECONDS } from './authTiming';
 import { TurnstileWidget } from './TurnstileWidget';
@@ -57,13 +66,15 @@ export async function requestMagicLink(
 }
 
 type SignInScreen =
+  | 'coming-soon'
   | 'sign-in'
   | 'create-account'
   | 'check-email'
   | 'verify-needed'
   | 'link-sent'
   | 'expired'
-  | 'verification-expired';
+  | 'verification-expired'
+  | 'pending-deletion';
 
 export type SignInInitialState = 'expired' | 'expired-forgot' | 'verification-expired';
 
@@ -80,6 +91,8 @@ const VERIFICATION_EXPIRED_BODY =
   'Verification links only work for a short time, and once. We can send you a new one.';
 const FOOTNOTE = 'Protected by Cloudflare Turnstile';
 const RESEND_SENT = 'Email sent';
+const TERMS_URL = 'https://sparktype.org/terms';
+const PRIVACY_URL = 'https://sparktype.org/privacy';
 /** The sign-in screen keeps the recovery suggestion; other 429 notices stay neutral. */
 export const THROTTLED_NOTICE =
   'Too many attempts. Try again in a few minutes, or email yourself a sign-in link.';
@@ -94,6 +107,8 @@ const REASON_CONTEXT: Record<SignInReason, string> = {
 
 function screenTitle(screen: SignInScreen): string {
   switch (screen) {
+    case 'coming-soon':
+      return 'Sparktype Cloud is coming soon';
     case 'sign-in':
       return 'Sign in';
     case 'create-account':
@@ -107,6 +122,8 @@ function screenTitle(screen: SignInScreen): string {
       return 'This link has expired';
     case 'verification-expired':
       return 'This verification link has expired';
+    case 'pending-deletion':
+      return 'Account scheduled for deletion';
     default:
       return 'Sign in';
   }
@@ -114,6 +131,8 @@ function screenTitle(screen: SignInScreen): string {
 
 function screenDescription(screen: SignInScreen, reason: SignInReason): string {
   switch (screen) {
+    case 'coming-soon':
+      return 'Sign-in is available for people with an invite.';
     case 'sign-in':
       return REASON_CONTEXT[reason];
     case 'create-account':
@@ -128,6 +147,8 @@ function screenDescription(screen: SignInScreen, reason: SignInReason): string {
       return 'Ask for a new sign-in link.';
     case 'verification-expired':
       return 'Ask for a new verification email.';
+    case 'pending-deletion':
+      return 'Restore the account with the link we emailed.';
     default:
       return REASON_CONTEXT[reason];
   }
@@ -141,6 +162,8 @@ interface SignInDialogProps {
   initialState?: SignInInitialState;
   /** `verify-email` starts on the verify screen with "Not now" instead of "Back to sign in". */
   mode?: 'sign-in' | 'verify-email';
+  /** Opened from an "I have an invite" action: go straight to the sign-in form in invite mode. */
+  openToSignIn?: boolean;
   onSent?: (email: string, context?: { forgotPassword?: boolean }) => void;
   onSignedIn?: () => void;
   onClose?: () => void;
@@ -153,14 +176,21 @@ export function SignInDialog({
   initialEmail,
   initialState,
   mode = 'sign-in',
+  openToSignIn = false,
   onSent,
   onSignedIn,
   onClose,
 }: SignInDialogProps) {
+  const { signUp } = usePublicConfig();
+  const inviteMode = signUp === 'invite';
+  const accountStatus = useAccountStore.getState().status;
+  const signedIn = accountStatus === 'signed-in';
+
   const startScreen = (): SignInScreen => {
     if (mode === 'verify-email') return 'verify-needed';
     if (initialState === 'verification-expired') return 'verification-expired';
     if (initialState === 'expired' || initialState === 'expired-forgot') return 'expired';
+    if (inviteMode && !signedIn && !openToSignIn) return 'coming-soon';
     return 'sign-in';
   };
 
@@ -180,9 +210,15 @@ export function SignInDialog({
   const [emailLoading, setEmailLoading] = useState(false);
   /** The sign-in screen starts with the email alone; choosing a password reveals that field. */
   const [passwordStep, setPasswordStep] = useState(false);
+  /** The required sign-up checkbox; the submit button waits for it. */
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  /** The optional marketing checkbox: always unticked until the person chooses. */
+  const [marketing, setMarketing] = useState(false);
   /** The callback and purpose of the last magic link, so Resend keeps the same destination. */
   const [magicLinkCallback, setMagicLinkCallback] = useState(() => window.location.origin);
   const [magicLinkForgot, setMagicLinkForgot] = useState(false);
+  /** The purge date from a pending-deletion refusal; the screen names the day. */
+  const [purgeAt, setPurgeAt] = useState<string | null>(null);
   const forgotExpired = initialState === 'expired-forgot';
 
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -226,8 +262,11 @@ export function SignInDialog({
     setCaptchaFailed(false);
     setEmailLoading(false);
     setPasswordStep(false);
+    setAcceptedTerms(false);
+    setMarketing(false);
     setMagicLinkCallback(window.location.origin);
     setMagicLinkForgot(false);
+    setPurgeAt(null);
     resetCooldown();
   };
 
@@ -244,11 +283,14 @@ export function SignInDialog({
     setCaptchaFailed(false);
     setEmailLoading(false);
     setPasswordStep(false);
+    setAcceptedTerms(false);
+    setMarketing(false);
     setMagicLinkCallback(window.location.origin);
     setMagicLinkForgot(false);
+    setPurgeAt(null);
     resetCooldown();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialState, initialEmail, mode]);
+  }, [open, initialState, initialEmail, mode, inviteMode, signedIn, openToSignIn]);
 
   // A throttle with a Retry-After ends when the countdown does; without one it stays until
   // the person changes the email or password.
@@ -391,6 +433,15 @@ export function SignInDialog({
           passwordRef.current?.focus();
           return;
         }
+        // Only a correct password reveals the pending state, so this screen is reached only by
+        // the account's owner. The failed sign-in has already re-sent the restore link if one was
+        // due; there is no separate button, because a second request would send nothing new.
+        if (error.kind === 'account_pending_deletion') {
+          setEmail(address);
+          setPurgeAt(error.purgeAt ?? null);
+          setScreen('pending-deletion');
+          return;
+        }
         setFormError(messageFor(error, GENERIC_FAILED_MESSAGE));
         return;
       }
@@ -406,6 +457,12 @@ export function SignInDialog({
     if (busy) return;
 
     resetErrors();
+
+    if (!acceptedTerms) {
+      setFormError(TERMS_REQUIRED_MESSAGE);
+      return;
+    }
+
     const address = validatedEmail();
     if (!address) return;
 
@@ -424,6 +481,8 @@ export function SignInDialog({
         name: address.split('@')[0] || address,
         callbackURL: window.location.origin,
         captchaToken,
+        acceptTerms: true,
+        marketing,
       });
       setEmail(address);
       setScreen('check-email');
@@ -434,6 +493,10 @@ export function SignInDialog({
         if (error.kind === 'password_breached' || error.kind === 'password_too_short') {
           setPasswordError(error.message);
           passwordRef.current?.focus();
+          return;
+        }
+        if (error.kind === 'terms_required') {
+          setFormError(TERMS_REQUIRED_MESSAGE);
           return;
         }
         if (error.kind === 'offline' || error.kind === 'server') {
@@ -580,6 +643,19 @@ export function SignInDialog({
           <DialogDescription className="sr-only">{description}</DialogDescription>
         </DialogHeader>
 
+        {screen === 'coming-soon' && (
+          <CloudComingSoon
+            showHeading={false}
+            onHaveInvite={() => {
+              resetErrors();
+              setPasswordStep(false);
+              setPassword('');
+              resetCooldown();
+              setScreen('sign-in');
+            }}
+          />
+        )}
+
         {isSignIn && (
           <form
             onSubmit={passwordStep ? submitSignIn : choosePassword}
@@ -605,6 +681,12 @@ export function SignInDialog({
               </p>
             )}
 
+            {inviteMode && (
+              <p id="sign-in-invite-help" className="text-sm text-muted-foreground">
+                {INVITE_EMAIL_HELP}
+              </p>
+            )}
+
             <div className="space-y-2">
               <Label htmlFor="sign-in-email">Email</Label>
               <Input
@@ -614,7 +696,11 @@ export function SignInDialog({
                 autoComplete="email"
                 value={email}
                 aria-invalid={emailError ? true : undefined}
-                aria-describedby={emailError ? 'sign-in-email-error' : undefined}
+                aria-describedby={
+                  [inviteMode ? 'sign-in-invite-help' : null, emailError ? 'sign-in-email-error' : null]
+                    .filter(Boolean)
+                    .join(' ') || undefined
+                }
                 onChange={(event) => {
                   setEmail(event.target.value);
                   setEmailError(null);
@@ -719,20 +805,22 @@ export function SignInDialog({
               </>
             )}
 
-            <p className="text-center text-sm text-muted-foreground">
-              New to Sparktype?{' '}
-              <button
-                type="button"
-                className="min-h-6 font-medium text-foreground underline underline-offset-4"
-                onClick={() => {
-                  resetErrors();
-                  setPassword('');
-                  setScreen('create-account');
-                }}
-              >
-                Create an account
-              </button>
-            </p>
+            {!inviteMode && (
+              <p className="text-center text-sm text-muted-foreground">
+                New to Sparktype?{' '}
+                <button
+                  type="button"
+                  className="min-h-6 font-medium text-foreground underline underline-offset-4"
+                  onClick={() => {
+                    resetErrors();
+                    setPassword('');
+                    setScreen('create-account');
+                  }}
+                >
+                  Create an account
+                </button>
+              </p>
+            )}
 
             <TurnstileWidget
               onToken={setCaptchaToken}
@@ -744,7 +832,7 @@ export function SignInDialog({
           </form>
         )}
 
-        {isCreateAccount && (
+        {isCreateAccount && !inviteMode && (
           <form onSubmit={submitCreateAccount} className="space-y-4" noValidate>
             {formError && (
               <p
@@ -806,10 +894,67 @@ export function SignInDialog({
               )}
             </div>
 
+            <div className="space-y-3">
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id="create-account-terms"
+                  checked={acceptedTerms}
+                  onCheckedChange={(checked) => {
+                    setAcceptedTerms(checked === true);
+                    setFormError(null);
+                  }}
+                  aria-label="I agree to the terms and privacy policy"
+                  aria-describedby="create-account-terms-description"
+                  className="mt-0.5"
+                />
+                {/* The links sit outside the label: inside it, a click on "terms" would toggle
+                    the checkbox as well as open the page. */}
+                <p
+                  id="create-account-terms-description"
+                  className="text-xs leading-relaxed text-muted-foreground"
+                >
+                  I agree to the{' '}
+                  <a
+                    href={TERMS_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-foreground underline underline-offset-4"
+                  >
+                    terms
+                  </a>{' '}
+                  and{' '}
+                  <a
+                    href={PRIVACY_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-foreground underline underline-offset-4"
+                  >
+                    privacy policy
+                  </a>
+                </p>
+              </div>
+
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id="create-account-marketing"
+                  checked={marketing}
+                  onCheckedChange={(checked) => setMarketing(checked === true)}
+                  aria-label="Email me product news and tips"
+                  className="mt-0.5"
+                />
+                <label
+                  htmlFor="create-account-marketing"
+                  className="text-xs leading-relaxed text-muted-foreground"
+                >
+                  Email me product news and tips
+                </label>
+              </div>
+            </div>
+
             <Button
               type="submit"
               className="w-full rounded-full"
-              disabled={busy !== null || !captchaReady}
+              disabled={busy !== null || !captchaReady || !acceptedTerms}
             >
               Create account
             </Button>
@@ -838,7 +983,9 @@ export function SignInDialog({
         {screen === 'check-email' && (
           <div className="space-y-4">
             <p className="text-sm text-foreground">
-              We sent a link to {email}. Open it to verify your account.
+              {inviteMode
+                ? NEUTRAL_CHECK_EMAIL
+                : `We sent a link to ${email}. Open it to verify your account.`}
             </p>
             {resent && (
               <p role="status" className="text-sm text-muted-foreground">
@@ -922,7 +1069,11 @@ export function SignInDialog({
           <div className="space-y-4">
             <p className="flex items-start gap-2 rounded-md bg-muted px-3 py-2 text-sm text-foreground">
               <Mail className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>We sent a sign-in link to {email}. It works for 5 minutes.</span>
+              <span>
+                {inviteMode
+                  ? NEUTRAL_CHECK_EMAIL
+                  : `We sent a sign-in link to ${email}. It works for 5 minutes.`}
+              </span>
             </p>
             {formError && (
               <p role="alert" className="text-sm text-destructive">
@@ -1018,6 +1169,31 @@ export function SignInDialog({
               </Button>
             </DialogFooter>
           </form>
+        )}
+
+        {screen === 'pending-deletion' && (
+          <div className="space-y-4">
+            <p className="text-base font-medium text-foreground">
+              {purgeAt
+                ? `Your account is scheduled for deletion on ${formatAccountDate(purgeAt)}`
+                : 'Your account is scheduled for deletion'}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              Check your email for the link to restore it
+            </p>
+            <p className="text-sm text-muted-foreground">
+              We have sent you a new restore link if one was due
+            </p>
+            <DialogFooter>
+              <Button
+                type="button"
+                className="w-full rounded-full"
+                onClick={() => handleOpenChange(false)}
+              >
+                Done
+              </Button>
+            </DialogFooter>
+          </div>
         )}
 
         {screen === 'expired' && (

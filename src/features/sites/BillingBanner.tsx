@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import { Button } from '@/core/components/ui/button';
 import type { BillingBanner as BillingBannerState } from '@/core/services/sync/accountStore';
 import { ServiceError } from '@/core/services/sync/serviceClient';
+import { reportTermsRefusal } from '@/core/services/sync/termsGate';
 import { getServiceClient } from '@/features/sync/engineInstance';
 import { buildCheckoutReturnUrl } from './checkoutReturn';
 
@@ -59,6 +60,8 @@ export function useFixBilling(navigate: (url: string) => void = defaultNavigate)
       navigate(url);
       return;
     } catch (error) {
+      // The terms dialog explains this one; a billing toast on top of it would contradict it.
+      if (reportTermsRefusal(error)) return;
       if (!(error instanceof ServiceError) || error.code !== 'not_found') {
         toast.error(FIX_BILLING_FAILED);
         return;
@@ -70,8 +73,8 @@ export function useFixBilling(navigate: (url: string) => void = defaultNavigate)
         returnTo: buildCheckoutReturnUrl(window.location.origin),
       });
       navigate(url);
-    } catch {
-      toast.error(FIX_BILLING_FAILED);
+    } catch (error) {
+      if (!reportTermsRefusal(error)) toast.error(FIX_BILLING_FAILED);
     }
   }, [navigate]);
 }

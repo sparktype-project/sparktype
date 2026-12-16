@@ -1,10 +1,11 @@
 /**
- * The account page: display name, email verification, password, and other devices.
+ * The account page: display name, email verification, password, marketing, the data export, and
+ * deleting the account.
  *
  * It sits outside the site shell and behind `AuthGuard`. The page asks `GET /v1/account` for the
  * details the account menu does not need, and every section saves on its own so a failure in one
- * never hides the others. A password change that the service refuses for an old session offers
- * an emailed sign-in link instead of a dead end.
+ * never hides the others. A write that the service refuses for an old session offers an emailed
+ * sign-in link instead of a dead end, and a deletion leaves the page saying what comes next.
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -19,15 +20,19 @@ import {
   WEAK_PASSWORD_MESSAGE,
   getAuthClient,
 } from '@/core/services/sync/authClient';
-import {
-  buildAccountCallbackUrl,
-  buildSignInErrorCallbackUrl,
-  FORGOT_PASSWORD_PARAM,
-  hasForgotPasswordMarker,
-} from '@/features/sync/signInReturn';
+import { useAccountStore } from '@/core/services/sync/accountStore';
+import { FORGOT_PASSWORD_PARAM, hasForgotPasswordMarker } from '@/features/sync/signInReturn';
 import { SignInDialog } from '@/features/sync/SignInDialog';
+import { ReauthPrompt } from '@/features/sync/ReauthPrompt';
+import { ExportSection } from '@/features/sync/ExportSection';
+import {
+  DeleteAccountDialog,
+  type DeleteAccountResult,
+} from '@/features/sync/DeleteAccountDialog';
+import { DELETE_PURGE_WARNING, deleteSectionCopy } from '@/features/sync/accountCopy';
+import { formatAccountDate } from '@/features/sync/accountDates';
+import { MarketingToggle } from '@/features/sync/MarketingToggle';
 import { VERIFICATION_COOLDOWN_SECONDS } from '@/features/sync/authTiming';
-import { TurnstileWidget } from '@/features/sync/TurnstileWidget';
 import { useCooldown } from '@/features/sync/useCooldown';
 import { useAccount } from '@/features/account/useAccount';
 import { removeUrlMarkers } from '@/features/sites/useSignInResume';
@@ -37,7 +42,6 @@ const LOAD_ERROR = "We couldn't load your account. Check your connection and try
 const PASSWORD_SAVE_ERROR = "We couldn't save your password. Check your connection and try again.";
 const NAME_SAVE_ERROR = "We couldn't save your name. Check your connection and try again.";
 const DEVICES_ERROR = "We couldn't sign out your other devices. Check your connection and try again.";
-const MAGIC_LINK_SENT = 'We sent a sign-in link. It works for 5 minutes.';
 const LINK_ERROR = "We couldn't send the link. Check your connection and try again.";
 
 function initialsFor(email: string | null): string {
@@ -74,16 +78,15 @@ export default function AccountPage() {
   const [reauthRequired, setReauthRequired] = useState(false);
   /** Whether the reauth notice came from the forgot-password path. */
   const [reauthFromForgot, setReauthFromForgot] = useState(false);
-  const [linkBusy, setLinkBusy] = useState(false);
-  const [linkStatus, setLinkStatus] = useState<string | null>(null);
-  const [linkError, setLinkError] = useState<string | null>(null);
-  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const [captchaFailed, setCaptchaFailed] = useState(false);
-  const [captchaResetKey, setCaptchaResetKey] = useState(0);
-  const {
-    remaining: verificationRemaining,
-    start: startVerificationCooldown,
-  } = useCooldown(VERIFICATION_COOLDOWN_SECONDS);
+  const { remaining: verificationRemaining, start: startVerificationCooldown } = useCooldown(
+    VERIFICATION_COOLDOWN_SECONDS,
+  );
+
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  /** What the service answered when it accepted the deletion; null until then. */
+  const [deletion, setDeletion] = useState<DeleteAccountResult | null>(null);
+  /** Cloud sites this device could not remove after the deletion. */
+  const [deletePurgeFailed, setDeletePurgeFailed] = useState<string[]>([]);
 
   const [devicesBusy, setDevicesBusy] = useState(false);
   const [devicesError, setDevicesError] = useState<string | null>(null);
@@ -157,8 +160,6 @@ export default function AccountPage() {
     setPasswordError(null);
     setReauthRequired(false);
     setReauthFromForgot(false);
-    setLinkStatus(null);
-    setLinkError(null);
   };
 
   const openPasswordForm = () => {
@@ -199,8 +200,6 @@ export default function AccountPage() {
     setPasswordError(null);
     setReauthRequired(false);
     setReauthFromForgot(false);
-    setLinkStatus(null);
-    setLinkError(null);
   }, [account]);
 
   const savePassword = async (event: FormEvent<HTMLFormElement>) => {
@@ -254,33 +253,6 @@ export default function AccountPage() {
     }
   };
 
-  const emailSignInLink = async () => {
-    if (!account || linkBusy) return;
-
-    setLinkBusy(true);
-    setLinkError(null);
-    setLinkStatus(null);
-
-    try {
-      const callbackURL = buildAccountCallbackUrl(window.location.origin, {
-        forgot: reauthFromForgot,
-      });
-      await getAuthClient().sendMagicLink({
-        email: account.email,
-        callbackURL,
-        errorCallbackURL: buildSignInErrorCallbackUrl(callbackURL),
-        captchaToken,
-      });
-      setLinkStatus(MAGIC_LINK_SENT);
-    } catch (failure) {
-      setLinkError(messageFor(failure, LINK_ERROR));
-    } finally {
-      setLinkBusy(false);
-      setCaptchaToken(null);
-      setCaptchaResetKey((key) => key + 1);
-    }
-  };
-
   const signOutOtherDevices = async () => {
     if (devicesBusy) return;
 
@@ -316,6 +288,52 @@ export default function AccountPage() {
       </div>
     </header>
   );
+
+  const finishDeletion = async (result: DeleteAccountResult) => {
+    const outcome = await useAccountStore.getState().forgetDeletedAccount();
+    setDeleteOpen(false);
+    setDeletion(result);
+    setDeletePurgeFailed(outcome.purgeFailed);
+    if (outcome.purgeFailed.length > 0) toast.warning(DELETE_PURGE_WARNING);
+  };
+
+  if (deletion) {
+    return (
+      <>
+        <title>Account | Sparktype</title>
+        {header}
+        <main className="mx-auto w-full max-w-[640px] px-4 py-10">
+          <h1
+            ref={headingRef}
+            tabIndex={-1}
+            className="font-serif text-4xl text-foreground outline-none"
+          >
+            Account
+          </h1>
+          <div className="mt-6 space-y-4">
+            <p role="status" className="text-sm text-foreground">
+              {deletion.purgeAt
+                ? `Your account is scheduled for deletion on ${formatAccountDate(deletion.purgeAt)}`
+                : 'Your account is scheduled for deletion'}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {deletion.status === 'locked'
+                ? `Sites are offline and billing has stopped. We sent a restore link to ${account?.email ?? 'your email'}.`
+                : 'Sites are offline and billing has stopped. Check your email for the restore link we sent earlier.'}
+            </p>
+            {deletePurgeFailed.length > 0 ? (
+              <p role="alert" className="text-sm text-destructive">
+                {DELETE_PURGE_WARNING}
+              </p>
+            ) : null}
+            <Button asChild className="rounded-full">
+              <Link to="/">Go to sites</Link>
+            </Button>
+          </div>
+        </main>
+      </>
+    );
+  }
 
   if (status === 'unauthorized') {
     return (
@@ -459,44 +477,27 @@ export default function AccountPage() {
               )}
             </section>
 
+            <section aria-labelledby="account-marketing-heading" className="space-y-3">
+              <h2 id="account-marketing-heading" className="text-base font-semibold">
+                Marketing
+              </h2>
+              <MarketingToggle
+                subscribed={account.marketingSubscribed}
+                onChange={(subscribed) => setAccount({ ...account, marketingSubscribed: subscribed })}
+              />
+            </section>
+
             <section aria-labelledby="account-password-heading" className="space-y-3">
               <h2 id="account-password-heading" className="text-base font-semibold">
                 Password
               </h2>
 
               {reauthRequired ? (
-                <div className="space-y-3">
-                  <p
-                    role="alert"
-                    className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
-                  >
-                    {REAUTH_REQUIRED_MESSAGE}
-                  </p>
-                  <Button
-                    type="button"
-                    className="rounded-full"
-                    disabled={linkBusy || (!captchaToken && !captchaFailed)}
-                    onClick={() => void emailSignInLink()}
-                  >
-                    Email me a sign-in link
-                  </Button>
-                  <TurnstileWidget
-                    onToken={setCaptchaToken}
-                    onFailure={() => setCaptchaFailed(true)}
-                    onReady={() => setCaptchaFailed(false)}
-                    resetKey={captchaResetKey}
-                  />
-                  {linkStatus && (
-                    <p role="status" className="text-sm text-muted-foreground">
-                      {linkStatus}
-                    </p>
-                  )}
-                  {linkError && (
-                    <p role="alert" className="text-sm text-destructive">
-                      {linkError}
-                    </p>
-                  )}
-                </div>
+                <ReauthPrompt
+                  message={REAUTH_REQUIRED_MESSAGE}
+                  email={account.email}
+                  forgot={reauthFromForgot}
+                />
               ) : passwordForm === 'idle' ? (
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-3">
@@ -607,9 +608,39 @@ export default function AccountPage() {
                 </p>
               )}
             </section>
+
+            <ExportSection email={account.email} />
+
+            <section aria-labelledby="account-delete-heading" className="space-y-3">
+              <h2 id="account-delete-heading" className="text-base font-semibold">
+                Delete account
+              </h2>
+              <p className="text-sm text-muted-foreground">{deleteSectionCopy()}</p>
+              <Button
+                type="button"
+                variant="destructive"
+                className="rounded-full"
+                onClick={() => setDeleteOpen(true)}
+              >
+                Delete account
+              </Button>
+            </section>
           </div>
         ) : null}
       </main>
+
+      {account ? (
+        <DeleteAccountDialog
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+          email={account.email}
+          onDeleted={(result) => {
+            // The service revoked every session, so a sign-out request would be refused. Clear
+            // what a confirmed sign-out clears: the account and its cloud sites on this device.
+            void finishDeletion(result);
+          }}
+        />
+      ) : null}
     </>
   );
 }

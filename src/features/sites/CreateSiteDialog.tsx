@@ -29,7 +29,9 @@ import {
 import { useAppStore } from '@/core/state/useAppStore';
 import { canCreateCloudSite, useAccountStore } from '@/core/services/sync/accountStore';
 import { ServiceError } from '@/core/services/sync/serviceClient';
+import { usePublicConfig } from '@/core/services/sync/usePublicConfig';
 import { getSyncEngine } from '@/features/sync/engineInstance';
+import { CloudComingSoon } from '@/features/sync/CloudComingSoon';
 import {
   clearIntent,
   markIntentAwaiting,
@@ -92,6 +94,7 @@ export function CreateSiteDialog({
   const accountEmail = useAccountStore((state) => state.email);
   const billing = useAccountStore((state) => state.billing);
   const remoteSites = useAccountStore((state) => state.remoteSites);
+  const { signUp } = usePublicConfig();
 
   const [step, setStep] = useState<Step>(1);
   const [kind, setKind] = useState<SiteKind>('local');
@@ -154,6 +157,7 @@ export function CreateSiteDialog({
   const refusal = canCreateCloudSite(account);
   const refusalReason = refusal.ok ? undefined : refusal.reason;
   const signedOut = accountStatus !== 'signed-in';
+  const inviteOnly = signUp === 'invite' && signedOut;
   const limit = billing?.limits?.maxSites ?? 10;
   const limitReached = forcedLimit || refusalReason === 'site-limit';
   const lapsed = forcedSuspended || refusalReason === 'suspended';
@@ -207,6 +211,13 @@ export function CreateSiteDialog({
     },
     [],
   );
+
+  const openInviteSignIn = () => {
+    if (step === 2 && kind === 'cloud' && name.trim() && slug) {
+      rememberIntent({ type: 'create-cloud', name: name.trim(), slug });
+    }
+    setIsSignInOpen(true);
+  };
 
   const handleBack = () => {
     if (creating || phase === 'confirming') return;
@@ -377,7 +388,8 @@ export function CreateSiteDialog({
   });
 
   const checkedAvailability = useSlugAvailability(slug, {
-    enabled: open && step === 2 && kind === 'cloud' && !signedOut && phase !== 'confirming',
+    enabled:
+      open && step === 2 && kind === 'cloud' && !signedOut && !inviteOnly && phase !== 'confirming',
   });
   const availability = availabilityOverride ?? checkedAvailability;
 
@@ -413,6 +425,11 @@ export function CreateSiteDialog({
       return;
     }
 
+    if (inviteOnly) {
+      setIsSignInOpen(true);
+      return;
+    }
+
     if (signedOut) {
       rememberIntent({ type: 'create-cloud', name: name.trim(), slug });
       setIsSignInOpen(true);
@@ -443,7 +460,9 @@ export function CreateSiteDialog({
       ? 'Create a site'
       : kind === 'local'
         ? 'Name your site'
-        : 'Set up your cloud site';
+        : inviteOnly
+          ? 'Sparktype Cloud is coming soon'
+          : 'Set up your cloud site';
 
   const primaryLabel = needsPayment ? 'Continue to payment' : 'Create site';
 
@@ -539,7 +558,19 @@ export function CreateSiteDialog({
               <Cloud className="h-5 w-5" aria-hidden="true" />
               <p className="mt-3 font-medium">On Sparktype Cloud</p>
 
-              {limitReached && (
+              {inviteOnly ? (
+                <div
+                  onClick={(event) => event.stopPropagation()}
+                  onKeyDown={(event) => event.stopPropagation()}
+                >
+                  <CloudComingSoon
+                    className="mt-3"
+                    onHaveInvite={openInviteSignIn}
+                  />
+                </div>
+              ) : null}
+
+              {!inviteOnly && limitReached && (
                 <>
                   <p className="mt-1 text-sm font-medium text-amber-600 dark:text-amber-400">
                     All {limit} cloud sites used
@@ -562,7 +593,7 @@ export function CreateSiteDialog({
                 </>
               )}
 
-              {!limitReached && lapsed && (
+              {!inviteOnly && !limitReached && lapsed && (
                 <>
                   <p className="mt-1 text-sm font-medium text-amber-600 dark:text-amber-400">
                     Payment needed
@@ -584,7 +615,7 @@ export function CreateSiteDialog({
                 </>
               )}
 
-              {!limitReached && !lapsed && (
+              {!inviteOnly && !limitReached && !lapsed && (
                 <>
                   <p className="mt-1 text-sm font-medium">{CLOUD_PRICE_LABEL}</p>
                   <p className="mt-2 text-sm text-muted-foreground">
@@ -615,7 +646,15 @@ export function CreateSiteDialog({
           </div>
         )}
 
-        {step === 2 && kind === 'cloud' && (
+        {step === 2 && kind === 'cloud' && inviteOnly && (
+          <CloudComingSoon
+            showHeading={false}
+            className="pt-2"
+            onHaveInvite={openInviteSignIn}
+          />
+        )}
+
+        {step === 2 && kind === 'cloud' && !inviteOnly && (
           <div className="space-y-4 pt-2">
             <div className="space-y-2">
               <label htmlFor="create-cloud-name" className="text-sm font-medium">
@@ -735,7 +774,7 @@ export function CreateSiteDialog({
                   </Button>
                 )}
 
-                {step === 2 && kind === 'cloud' && (
+                {step === 2 && kind === 'cloud' && !inviteOnly && (
                   <Button
                     type="button"
                     disabled={cloudPrimaryDisabled}
@@ -762,6 +801,7 @@ export function CreateSiteDialog({
           open={isSignInOpen}
           onOpenChange={handleSignInOpenChange}
           reason="create-cloud"
+          openToSignIn
           onSent={handleSignInSent}
         />
 

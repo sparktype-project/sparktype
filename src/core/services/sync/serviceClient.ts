@@ -31,7 +31,8 @@ export type ServiceErrorCode =
   | 'slug_taken'
   | 'slug_invalid'
   | 'not_ready'
-  | 'email_not_verified';
+  | 'email_not_verified'
+  | 'terms_not_accepted';
 
 const ERROR_MESSAGES: Record<ServiceErrorCode, string> = {
   stale: 'The site changed on another device. Syncing again should fix it.',
@@ -50,6 +51,7 @@ const ERROR_MESSAGES: Record<ServiceErrorCode, string> = {
   slug_invalid: 'That address cannot be used.',
   not_ready: 'The site is not ready to go online yet. Try again in a minute.',
   email_not_verified: 'Verify your email to continue.',
+  terms_not_accepted: 'Accept the terms to use Sparktype Cloud.',
 };
 
 export class ServiceError extends Error {
@@ -215,6 +217,11 @@ export function createServiceClient(options: {
       }
       if (status === 403) {
         if (code === 'email_not_verified') return new ServiceError('email_not_verified', status);
+        if (code === 'terms_not_accepted') {
+          // The refusal itself is all this layer says: only the cloud action the person started
+          // may open the terms dialog, and only that layer knows it was theirs (see termsGate).
+          return new ServiceError('terms_not_accepted', status);
+        }
         return code === 'account_suspended' || code === 'site_suspended'
           ? new ServiceError('suspended', status, { message })
           : new ServiceError('forbidden', status);

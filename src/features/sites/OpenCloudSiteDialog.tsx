@@ -17,8 +17,10 @@ import {
   DialogTitle,
 } from '@/core/components/ui/dialog';
 import { ServiceError } from '@/core/services/sync/serviceClient';
+import { usePublicConfig } from '@/core/services/sync/usePublicConfig';
 import { LocalSiteExistsError } from '@/core/services/sync/syncEngine';
 import { getSyncEngine } from '@/features/sync/engineInstance';
+import { CloudComingSoon } from '@/features/sync/CloudComingSoon';
 import { SignInDialog } from '@/features/sync/SignInDialog';
 import { rememberLastSignInEmail } from './useSignInResume';
 
@@ -51,6 +53,7 @@ export function OpenCloudSiteDialog({
   const [progress, setProgress] = useState<Progress>({ done: 0, total: 0 });
   const [isSignInOpen, setIsSignInOpen] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  const { signUp } = usePublicConfig();
 
   // Every download owns one attempt number. Closing or retrying bumps it, so a promise that
   // settles later can see it no longer owns the dialog and does nothing.
@@ -126,8 +129,10 @@ export function OpenCloudSiteDialog({
     onOpenChangeRef.current(false);
   };
 
-  const title =
-    state === 'unauthorized'
+  const inviteOnly = signUp === 'invite' && state === 'unauthorized';
+  const title = inviteOnly
+    ? 'Sparktype Cloud is coming soon'
+    : state === 'unauthorized'
       ? 'Sign in to open this site'
       : state === 'error'
         ? `Couldn't download ${remoteSite.name}`
@@ -141,7 +146,7 @@ export function OpenCloudSiteDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          {state === 'unauthorized' ? (
+          {state === 'unauthorized' && !inviteOnly ? (
             <DialogDescription>
               This site is in your Sparktype Cloud account. Sign in to download it to this device.
             </DialogDescription>
@@ -173,7 +178,14 @@ export function OpenCloudSiteDialog({
           </div>
         )}
 
-        {state === 'unauthorized' && (
+        {state === 'unauthorized' && inviteOnly && (
+          <CloudComingSoon
+            showHeading={false}
+            onHaveInvite={() => setIsSignInOpen(true)}
+          />
+        )}
+
+        {state === 'unauthorized' && !inviteOnly && (
           <div className="space-y-3">
             <Button type="button" onClick={() => setIsSignInOpen(true)}>
               Sign in
@@ -214,6 +226,7 @@ export function OpenCloudSiteDialog({
           open={isSignInOpen}
           onOpenChange={setIsSignInOpen}
           reason="default"
+          openToSignIn
           onSent={rememberLastSignInEmail}
         />
       </DialogContent>

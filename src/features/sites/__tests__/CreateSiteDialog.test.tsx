@@ -20,6 +20,11 @@ vi.mock('@/features/sync/TurnstileWidget', () => ({
   ),
 }));
 
+const publicConfig = vi.hoisted(() => ({ signUp: 'open' as 'open' | 'invite' }));
+vi.mock('@/core/services/sync/usePublicConfig', () => ({
+  usePublicConfig: () => ({ signUp: publicConfig.signUp }),
+}));
+
 const {
   checkSlugMock,
   startCheckoutMock,
@@ -180,6 +185,7 @@ describe('CreateSiteDialog', () => {
       billing: billing(),
       remoteSites: [],
     });
+    publicConfig.signUp = 'open';
     localStorage.clear();
   });
 
@@ -867,5 +873,64 @@ describe('CreateSiteDialog', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test('invite mode signed out shows coming soon on the cloud option and opens sign-in', async () => {
+    publicConfig.signUp = 'invite';
+    useAccountStore.setState({
+      ...initialAccountState,
+      status: 'signed-out',
+      billing: null,
+      remoteSites: null,
+    });
+    const user = userEvent.setup();
+    renderDialog();
+
+    expect(
+      screen.getByRole('heading', { name: 'Sparktype Cloud is coming soon' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Cloud hosting and sync are invite only/)).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /On this device/ })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'I have an invite' }));
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByText('Use the email address your invite was sent to')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
+  });
+
+  test('invite mode signed out shows coming soon instead of the cloud site form', async () => {
+    publicConfig.signUp = 'invite';
+    useAccountStore.setState({
+      ...initialAccountState,
+      status: 'signed-out',
+      billing: null,
+      remoteSites: null,
+    });
+    const user = userEvent.setup();
+    renderDialog({ initial: cloudInitial });
+
+    expect(
+      screen.getByRole('heading', { name: 'Sparktype Cloud is coming soon' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Cloud hosting and sync are invite only/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Site name')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Address')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create site' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'I have an invite' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
+  });
+
+  test('invite mode leaves signed-in people on the cloud form', async () => {
+    publicConfig.signUp = 'invite';
+    renderDialog({ initial: cloudInitial });
+
+    expect(await screen.findByText(/is available/)).toBeInTheDocument();
+    expect(screen.queryByText(/Sparktype Cloud is coming soon/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create site' })).toBeInTheDocument();
   });
 });

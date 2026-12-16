@@ -25,7 +25,9 @@ import {
 } from '@/core/components/ui/dialog';
 import { canCreateCloudSite, useAccountStore } from '@/core/services/sync/accountStore';
 import { ServiceError } from '@/core/services/sync/serviceClient';
+import { usePublicConfig } from '@/core/services/sync/usePublicConfig';
 import { getSyncEngine } from '@/features/sync/engineInstance';
+import { CloudComingSoon } from '@/features/sync/CloudComingSoon';
 import {
   clearIntent,
   markIntentAwaiting,
@@ -92,6 +94,7 @@ export function MoveToCloudDialog({
   const accountEmail = useAccountStore((state) => state.email);
   const billing = useAccountStore((state) => state.billing);
   const remoteSites = useAccountStore((state) => state.remoteSites);
+  const { signUp } = usePublicConfig();
 
   const [view, setView] = useState<MoveView>('choose');
   const [slug, setSlug] = useState('');
@@ -142,13 +145,14 @@ export function MoveToCloudDialog({
   const refusal = canCreateCloudSite(account);
   const refusalReason = refusal.ok ? undefined : refusal.reason;
   const signedOut = accountStatus !== 'signed-in';
+  const inviteOnly = signUp === 'invite' && signedOut;
   const limit = billing?.limits?.maxSites ?? 10;
   const limitReached = forcedLimit || refusalReason === 'site-limit';
   const lapsed = forcedSuspended || refusalReason === 'suspended';
   const needsPayment = forcedPayment || (billing?.enforced === true && billing.state === 'none');
 
   const checkedAvailability = useSlugAvailability(slug, {
-    enabled: open && view === 'choose' && !signedOut && !limitReached && !lapsed,
+    enabled: open && view === 'choose' && !signedOut && !inviteOnly && !limitReached && !lapsed,
   });
   const availability = availabilityOverride ?? checkedAvailability;
 
@@ -340,6 +344,12 @@ export function MoveToCloudDialog({
     setInlineError(null);
   };
 
+  const openInviteSignIn = () => {
+    if (!siteId) return;
+    rememberIntent({ type: 'move-to-cloud', localSiteId: siteId, slug });
+    setIsSignInOpen(true);
+  };
+
   if (!site) return null;
 
   const availableForMove = availability.state === 'available' || availability.state === 'error';
@@ -381,7 +391,7 @@ export function MoveToCloudDialog({
             )}
             {title}
           </DialogTitle>
-          {view === 'choose' && !limitReached && !lapsed && (
+          {view === 'choose' && !inviteOnly && !limitReached && !lapsed && (
             <DialogDescription>
               It stays on this device and starts syncing.
             </DialogDescription>
@@ -405,7 +415,11 @@ export function MoveToCloudDialog({
           </p>
         )}
 
-        {view === 'choose' && !limitReached && !lapsed && (
+        {view === 'choose' && inviteOnly && (
+          <CloudComingSoon onHaveInvite={openInviteSignIn} />
+        )}
+
+        {view === 'choose' && !inviteOnly && !limitReached && !lapsed && (
           <div className="space-y-4 pt-2">
             <AddressField
               value={slug}
@@ -519,7 +533,13 @@ export function MoveToCloudDialog({
             </>
           )}
 
-          {view === 'choose' && !limitReached && !lapsed && (
+          {view === 'choose' && inviteOnly && (
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
+              Cancel
+            </Button>
+          )}
+
+          {view === 'choose' && !inviteOnly && !limitReached && !lapsed && (
             <>
               <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
                 Cancel
@@ -581,6 +601,7 @@ export function MoveToCloudDialog({
           open={isSignInOpen}
           onOpenChange={handleSignInOpenChange}
           reason="move-to-cloud"
+          openToSignIn
           onSent={handleSignInSent}
         />
 

@@ -48,6 +48,7 @@ import * as localFileSystem from '@/core/services/localFileSystem.service';
 import { createFakeServiceClient, type FakeServiceClient } from './fakeServiceClient';
 import { createSyncEngine, LocalSiteExistsError, withSiteSyncLock, type EditorHooks, type SyncEngine } from '../syncEngine';
 import { notifySiteOpened, registerSyncEngine } from '../engineRegistry';
+import { reportTermsAccepted } from '../termsGate';
 
 vi.mock('@/core/services/storage/siteStorage.service', async (importOriginal) => {
   const { stubBlobBackend } = await import('@/test/support/blobStorageStub');
@@ -1015,6 +1016,56 @@ describe('sync engine', () => {
     await flushUntil(() => storedStatus('offline-site') === 'synced', 'recovery online');
 
     expect((await storedState('offline-site'))?.status).toBe('synced');
+  });
+
+  test('a terms refusal blocks the site quietly and retries once after acceptance', async () => {
+    const { fake, engine, remoteSiteId } = await connectEngine(
+      'terms-blocked',
+      lineSite('terms-blocked'),
+    );
+    const stop = engine.start();
+    await flush(100);
+
+    try {
+      fake.failures.prepare = () => {
+        throw new ServiceError('terms_not_accepted', 403);
+      };
+
+      await editLocalContent('terms-blocked', 'content/home.md', 'unsent\nbeta\ngamma');
+      // The change event persists `pending` asynchronously; the cycle must see it.
+      await flushUntil(
+        async () => (await storedState('terms-blocked'))?.pending === true,
+        'pending flag',
+      );
+      await engine.syncNow('terms-blocked');
+      await flushUntil(() => storedStatus('terms-blocked') === 'blocked', 'blocked status');
+
+      // Quiet: the work is still unpublished, and the status says why without being an error.
+      expect(await storedState('terms-blocked')).toMatchObject({
+        status: 'blocked',
+        pending: true,
+      });
+      expect(useServicesSyncStore.getState().statuses['terms-blocked']?.detail).toBe(
+        'Accept the terms to use Sparktype Cloud.',
+      );
+
+      // No retry loop: a focus event and the whole backoff ladder ask nothing of the service.
+      const beforeFocus = fake.calls.prepare;
+      window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(600_000);
+      await flush(20);
+      expect(fake.calls.prepare).toBe(beforeFocus);
+      expect(fake.revisionCount(remoteSiteId)).toBe(1);
+
+      // Accepting the terms retries the blocked site once, and the work lands.
+      delete fake.failures.prepare;
+      reportTermsAccepted();
+      await flushUntil(() => storedStatus('terms-blocked') === 'synced', 'sync after acceptance');
+      expect(fake.revisionCount(remoteSiteId)).toBe(2);
+      expect((await storedState('terms-blocked'))?.pending).toBe(false);
+    } finally {
+      stop();
+    }
   });
 
   test('a 401 sets signed-out and keeps pending', async () => {

@@ -15,6 +15,7 @@ import { getSyncEngine } from './features/sync/engineInstance';
 import { startAccountSync } from './core/services/sync/accountStore';
 import { PAGE_PUBLISH_ROUTE, SITE_PUBLISH_ROUTE } from './features/publishing/routes';
 import { VerifyEmailDialogHost } from './features/sync/VerifyEmailDialogHost';
+import { TermsDialogHost } from './features/sync/TermsDialog';
 import { SitesLayout } from './features/sites/SitesLayout';
 // --- Code-Splitting Page Imports using React.lazy ---
 // This is a best practice to keep the initial bundle size small.
@@ -23,6 +24,7 @@ import { SitesLayout } from './features/sites/SitesLayout';
 // Marketing and Site Management Pages
 const HomePageDashboard = lazy(() => import('./pages/HomePageDashboard')); // app/sites/page.tsx
 const AccountPage = lazy(() => import('./pages/AccountPage'));             // account
+const RestoreAccountPage = lazy(() => import('./pages/RestoreAccountPage')); // the deletion email's link
 
 // Site-Specific Layouts and Pages
 const SiteLayout = lazy(() => import('./pages/sites/SiteLayout'));             // app/sites/[siteId]/layout.tsx
@@ -159,6 +161,8 @@ export default function App() {
             <Route path="/" element={<HomePageDashboard />} />
           </Route>
           <Route path="/account" element={<AuthGuard><AccountPage /></AuthGuard>} />
+          {/* Public: a pending deletion refuses every session, and the token is the credential. */}
+          <Route path="/restore" element={<RestoreAccountPage />} />
           <Route path="/sites/:siteId" element={<SiteLayout />}>
 
           <Route index element={<RedirectToPages />} />
@@ -200,6 +204,7 @@ export default function App() {
             <Toaster richColors position="top-center" />
             <BackupReminderToast />
             <VerifyEmailDialogHost />
+            <TermsDialogHost />
     </>
   );
 }

@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { ServiceError } from '@/core/services/sync/serviceClient';
+import { onTermsNotAccepted } from '@/core/services/sync/termsGate';
 import { BillingBanner, FIX_BILLING_FAILED, useFixBilling } from '../BillingBanner';
 
 const { openPortalMock, startCheckoutMock, toastErrorMock } = vi.hoisted(() => ({
@@ -140,5 +141,29 @@ describe('useFixBilling', () => {
 
     expect(toastErrorMock).toHaveBeenCalledWith(FIX_BILLING_FAILED);
     expect(navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('useFixBilling', () => {
+  beforeEach(() => {
+    openPortalMock.mockReset();
+    startCheckoutMock.mockReset();
+    toastErrorMock.mockReset();
+  });
+
+  test('a terms refusal opens the terms dialog instead of a billing error', async () => {
+    openPortalMock.mockRejectedValueOnce(new ServiceError('terms_not_accepted', 403));
+    const heard = vi.fn();
+    const stop = onTermsNotAccepted(heard);
+    const user = userEvent.setup();
+    render(<Probe navigate={vi.fn()} />);
+
+    await user.click(screen.getByRole('button', { name: 'Fix billing' }));
+
+    await waitFor(() => expect(heard).toHaveBeenCalledWith('user'));
+    expect(toastErrorMock).not.toHaveBeenCalled();
+    // The portal refusal is not an invitation to start a checkout.
+    expect(startCheckoutMock).not.toHaveBeenCalled();
+    stop();
   });
 });

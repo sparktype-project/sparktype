@@ -10,17 +10,24 @@ import {
   type AuthAccount,
 } from '@/core/services/sync/authClient';
 import { buildAccountCallbackUrl, parseSignInReturn } from '../signInReturn';
+import { formatAccountDate } from '../accountDates';
 import { requestMagicLink, SignInDialog, THROTTLED_NOTICE } from '../SignInDialog';
 
-const { refreshMock, accountState } = vi.hoisted(() => ({
+const { refreshMock, accountState, publicConfig } = vi.hoisted(() => ({
   refreshMock: vi.fn().mockResolvedValue(undefined),
   accountState: { status: 'signed-in' as string },
+  publicConfig: { signUp: 'open' as 'open' | 'invite' },
 }));
 
 vi.mock('@/core/services/sync/accountStore', () => ({
-  useAccountStore: {
-    getState: () => ({ refresh: refreshMock, status: accountState.status }),
-  },
+  useAccountStore: Object.assign(
+    (selector: (state: { status: string }) => unknown) => selector({ status: accountState.status }),
+    { getState: () => ({ refresh: refreshMock, status: accountState.status }) },
+  ),
+}));
+
+vi.mock('@/core/services/sync/usePublicConfig', () => ({
+  usePublicConfig: () => ({ signUp: publicConfig.signUp }),
 }));
 
 vi.mock('../TurnstileWidget', () => ({
@@ -41,6 +48,12 @@ const auth = {
   revokeOtherSessions: vi.fn(),
   updateName: vi.fn(),
   getAccount: vi.fn(),
+  acceptTerms: vi.fn(),
+  setMarketing: vi.fn(),
+  requestExport: vi.fn(),
+  getExport: vi.fn(),
+  deleteAccount: vi.fn(),
+  restoreAccount: vi.fn(),
 };
 
 type DialogProps = ComponentProps<typeof SignInDialog>;
@@ -52,6 +65,11 @@ function renderDialog(props: Partial<DialogProps> = {}) {
 /** The mocked widget hands a token over when its button is clicked. */
 async function primeCaptcha(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Turnstile test token' }));
+}
+
+/** Tick the required sign-up terms box. */
+async function tickTerms(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('checkbox', { name: 'I agree to the terms and privacy policy' }));
 }
 
 async function signInAs(
@@ -72,6 +90,7 @@ describe('SignInDialog', () => {
     setAuthClient(auth);
     refreshMock.mockClear();
     accountState.status = 'signed-in';
+    publicConfig.signUp = 'open';
   });
 
   afterEach(() => {
@@ -213,6 +232,7 @@ describe('SignInDialog', () => {
 
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await user.type(screen.getByLabelText('Password'), 'short');
+    await tickTerms(user);
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
     expect(await screen.findByText('Use at least 10 characters')).toBeInTheDocument();
@@ -229,12 +249,102 @@ describe('SignInDialog', () => {
         name: 'alex',
         callbackURL: window.location.origin,
         captchaToken: 'captcha-token',
+        acceptTerms: true,
+        marketing: false,
       }),
     );
     expect(
       await screen.findByText('We sent a link to alex@example.com. Open it to verify your account.'),
     ).toBeInTheDocument();
     expect(onSent).toHaveBeenCalledWith('alex@example.com');
+  });
+
+  test('the create-account button waits for the required terms box', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.click(screen.getByRole('button', { name: 'Create an account' }));
+    await primeCaptcha(user);
+    await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+    await user.type(screen.getByLabelText('Password'), 'longenough');
+
+    const submit = screen.getByRole('button', { name: 'Create account' });
+    expect(submit).toBeDisabled();
+
+    const terms = screen.getByRole('checkbox', {
+      name: 'I agree to the terms and privacy policy',
+    });
+    expect(screen.getByRole('link', { name: 'terms' })).toHaveAttribute(
+      'href',
+      'https://sparktype.org/terms',
+    );
+    expect(screen.getByRole('link', { name: 'privacy policy' })).toHaveAttribute(
+      'href',
+      'https://sparktype.org/privacy',
+    );
+    for (const link of screen.getAllByRole('link', { name: /terms|privacy policy/ })) {
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+
+    await user.click(terms);
+    expect(submit).not.toBeDisabled();
+  });
+
+  test('the marketing box starts unticked and is sent as false unless chosen', async () => {
+    auth.signUp.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.click(screen.getByRole('button', { name: 'Create an account' }));
+    const marketing = screen.getByRole('checkbox', { name: 'Email me product news and tips' });
+    expect(marketing).toHaveAttribute('aria-checked', 'false');
+
+    await primeCaptcha(user);
+    await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+    await user.type(screen.getByLabelText('Password'), 'longenough');
+    await tickTerms(user);
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    await waitFor(() => expect(auth.signUp).toHaveBeenCalledTimes(1));
+    expect(auth.signUp.mock.calls[0][0]).toMatchObject({ marketing: false });
+  });
+
+  test('a ticked marketing box is sent as true', async () => {
+    auth.signUp.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.click(screen.getByRole('button', { name: 'Create an account' }));
+    await primeCaptcha(user);
+    await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+    await user.type(screen.getByLabelText('Password'), 'longenough');
+    await tickTerms(user);
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Email me product news and tips' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    await waitFor(() =>
+      expect(auth.signUp).toHaveBeenCalledWith(
+        expect.objectContaining({ acceptTerms: true, marketing: true }),
+      ),
+    );
+  });
+
+  test('a TERMS_REQUIRED refusal says to accept the terms', async () => {
+    auth.signUp.mockRejectedValue(new AuthError('terms_required'));
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.click(screen.getByRole('button', { name: 'Create an account' }));
+    await primeCaptcha(user);
+    await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+    await user.type(screen.getByLabelText('Password'), 'longenough');
+    await tickTerms(user);
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByText('Accept the terms to create an account')).toBeInTheDocument();
   });
 
   test('shows the breach message verbatim under the password field', async () => {
@@ -246,6 +356,7 @@ describe('SignInDialog', () => {
     await primeCaptcha(user);
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await user.type(screen.getByLabelText('Password'), 'longenough');
+    await tickTerms(user);
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
     expect(await screen.findByText(BREACHED_PASSWORD_MESSAGE)).toBeInTheDocument();
@@ -263,6 +374,7 @@ describe('SignInDialog', () => {
     await primeCaptcha(user);
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await user.type(screen.getByLabelText('Password'), 'longenough');
+    await tickTerms(user);
     await user.click(screen.getByRole('button', { name: 'Create account' }));
     await screen.findByText(/Open it to verify your account/);
 
@@ -539,6 +651,7 @@ describe('SignInDialog', () => {
     await primeCaptcha(user);
     await user.type(screen.getByLabelText('Email'), 'alex@example.com');
     await user.type(screen.getByLabelText('Password'), 'longenough');
+    await tickTerms(user);
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
     expect(await screen.findByText(CAPTCHA_FAILED_MESSAGE)).toBeInTheDocument();
@@ -678,6 +791,9 @@ describe('SignInDialog', () => {
       emailVerified: false,
       hasPassword: true,
       recentSignIn: false,
+      termsAccepted: true,
+      termsVersion: '2026-12-13',
+      marketingSubscribed: false,
     };
     auth.getAccount.mockResolvedValue(account);
     renderDialog({ mode: 'verify-email' });
@@ -712,6 +828,9 @@ describe('SignInDialog', () => {
         name: 'Someone',
         emailVerified: false,
         hasPassword: true,
+        termsAccepted: true,
+        termsVersion: '2026-12-13',
+        marketingSubscribed: false,
       });
     });
   });
@@ -725,6 +844,101 @@ describe('SignInDialog', () => {
     ).toBeInTheDocument();
     await waitFor(() => expect(auth.getAccount).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('button', { name: /Resend email/ })).not.toBeInTheDocument();
+  });
+
+  test('a pending deletion names the date and points at the emailed restore link', async () => {
+    const purgeAt = '2026-12-27T12:00:00.000Z';
+    auth.signIn.mockRejectedValue(new AuthError('account_pending_deletion', 403, { purgeAt }));
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByRole('button', { name: 'Sign in with a password' }));
+
+    await signInAs('alex@example.com', 'a good password', user);
+
+    expect(
+      await screen.findByText(
+        `Your account is scheduled for deletion on ${formatAccountDate(purgeAt)}`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Check your email for the link to restore it'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('We have sent you a new restore link if one was due'),
+    ).toBeInTheDocument();
+    // The failed sign-in already re-sent the link if one was due, so there is no second request.
+    expect(screen.queryByRole('button', { name: /restore link/i })).not.toBeInTheDocument();
+    expect(auth.sendMagicLink).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByText(/scheduled for deletion/)).not.toBeInTheDocument();
+  });
+
+  test('a pending deletion without a date still reads correctly', async () => {
+    auth.signIn.mockRejectedValue(new AuthError('account_pending_deletion', 403));
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByRole('button', { name: 'Sign in with a password' }));
+
+    await signInAs('alex@example.com', 'a good password', user);
+
+    expect(await screen.findByText('Your account is scheduled for deletion')).toBeInTheDocument();
+    expect(
+      screen.getByText('Check your email for the link to restore it'),
+    ).toBeInTheDocument();
+  });
+  test('invite mode signed out shows coming soon, then opens sign-in without a create-account option', async () => {
+    publicConfig.signUp = 'invite';
+    accountState.status = 'signed-out';
+    const user = userEvent.setup();
+    renderDialog();
+
+    expect(
+      screen.getByRole('heading', { name: 'Sparktype Cloud is coming soon' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Cloud hosting and sync are invite only/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'I have an invite' }));
+
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByText('Use the email address your invite was sent to')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Email me a sign-in link' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in with a password' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create an account' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+
+  test('invite mode keeps the check-your-email copy neutral after a magic link', async () => {
+    publicConfig.signUp = 'invite';
+    accountState.status = 'signed-out';
+    auth.sendMagicLink.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.click(screen.getByRole('button', { name: 'I have an invite' }));
+    await user.type(screen.getByLabelText('Email'), 'person@example.com');
+    await primeCaptcha(user);
+    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
+
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeInTheDocument();
+    expect(
+      screen.getByText("If this address can sign in, we've sent you a link"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/We sent a sign-in link/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/verify your account/)).not.toBeInTheDocument();
+  });
+
+  test('invite mode leaves signed-in people on the normal sign-in screen', () => {
+    publicConfig.signUp = 'invite';
+    accountState.status = 'signed-in';
+    renderDialog();
+
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Sparktype Cloud is coming soon' }),
+    ).not.toBeInTheDocument();
   });
 });
 

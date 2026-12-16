@@ -6,6 +6,7 @@ import {
   TOO_MANY_ATTEMPTS_MESSAGE,
   WEAK_PASSWORD_MESSAGE,
   createAuthClient,
+  exportDownloadUrl,
 } from '../authClient';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}) {
@@ -68,6 +69,8 @@ describe('createAuthClient', () => {
       name: 'alex',
       callbackURL: 'https://app.test',
       captchaToken: 'turnstile-2',
+      acceptTerms: true,
+      marketing: false,
     });
 
     const { url, init, headers } = lastCall(fetchImpl);
@@ -78,6 +81,8 @@ describe('createAuthClient', () => {
       password: 'longenough',
       name: 'alex',
       callbackURL: 'https://app.test',
+      acceptTerms: true,
+      marketing: false,
     });
   });
 
@@ -160,6 +165,9 @@ describe('createAuthClient', () => {
         emailVerified: true,
         hasPassword: false,
         recentSignIn: true,
+        termsAccepted: true,
+        termsVersion: '2026-12-13',
+        marketingSubscribed: true,
       }),
     );
 
@@ -169,6 +177,9 @@ describe('createAuthClient', () => {
       emailVerified: true,
       hasPassword: false,
       recentSignIn: true,
+      termsAccepted: true,
+      termsVersion: '2026-12-13',
+      marketingSubscribed: true,
     });
 
     const { url, init } = lastCall(fetchImpl);
@@ -177,7 +188,7 @@ describe('createAuthClient', () => {
     expect(init.credentials).toBe('include');
   });
 
-  test('leaves recentSignIn undefined when the service omits it', async () => {
+  test('leaves recentSignIn undefined when the service omits it, and fails closed on terms', async () => {
     const { client } = makeClient(() =>
       jsonResponse({
         email: 'a@b.test',
@@ -193,12 +204,53 @@ describe('createAuthClient', () => {
       emailVerified: true,
       hasPassword: true,
       recentSignIn: undefined,
+      termsAccepted: false,
+      termsVersion: '',
+      marketingSubscribed: false,
     });
   });
 
   test('rejects a malformed account answer', async () => {
     const { client } = makeClient(() => jsonResponse({ name: 'Alex' }));
     await expectAuthError(client.getAccount(), 'invalid');
+  });
+
+  test('records terms acceptance and the marketing choice', async () => {
+    const { client, fetchImpl } = makeClient();
+
+    await client.acceptTerms('2026-12-13');
+    let { url, init } = lastCall(fetchImpl);
+    expect(url).toBe('http://service.test/v1/account/terms');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({ version: '2026-12-13' });
+
+    await client.setMarketing(true);
+    ({ url, init } = lastCall(fetchImpl));
+    expect(url).toBe('http://service.test/v1/account/marketing');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(String(init.body))).toEqual({ subscribed: true });
+  });
+
+  test('a TERMS_REQUIRED refusal is its own kind with the sign-up wording', async () => {
+    const { client } = makeClient(() =>
+      jsonResponse({ code: 'TERMS_REQUIRED', message: 'Accept the terms to create an account' }, 400),
+    );
+
+    const error = await client
+      .signUp({
+        email: 'a@b.test',
+        password: 'longenough',
+        name: 'alex',
+        acceptTerms: false,
+        marketing: false,
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(AuthError);
+    expect(error).toMatchObject({
+      kind: 'terms_required',
+      message: 'Accept the terms to create an account',
+    });
   });
 
   test('maps wrong credentials to one message', async () => {
@@ -246,7 +298,7 @@ describe('createAuthClient', () => {
       jsonResponse({ code: 'VERIFICATION_FAILED', message: 'Captcha verification failed' }, 403),
     );
     await expect(
-      rejected.client.signUp({ email: 'a@b.test', password: 'longenough', name: 'alex' }),
+      rejected.client.signUp({ email: 'a@b.test', password: 'longenough', name: 'alex', acceptTerms: true, marketing: false }),
     ).rejects.toMatchObject({
       kind: 'captcha',
       message: CAPTCHA_FAILED_MESSAGE,
@@ -273,7 +325,7 @@ describe('createAuthClient', () => {
       jsonResponse({ code: 'UNKNOWN_ERROR', message: 'Captcha verification failed' }, 400),
     );
     await expectAuthError(
-      unknown.client.signUp({ email: 'a@b.test', password: 'longenough', name: 'alex' }),
+      unknown.client.signUp({ email: 'a@b.test', password: 'longenough', name: 'alex', acceptTerms: true, marketing: false }),
       'captcha',
     );
   });
@@ -299,7 +351,7 @@ describe('createAuthClient', () => {
       ),
     );
 
-    await expect(client.signUp({ email: 'a@b.test', password: 'pwned', name: 'alex' })).rejects
+    await expect(client.signUp({ email: 'a@b.test', password: 'pwned', name: 'alex', acceptTerms: true, marketing: false })).rejects
       .toMatchObject({
         kind: 'password_breached',
         message: BREACHED_PASSWORD_MESSAGE,
@@ -332,5 +384,175 @@ describe('createAuthClient', () => {
 
     const { client } = makeClient(() => jsonResponse({}, 500));
     await expectAuthError(client.signIn({ email: 'a@b.test', password: 'x' }), 'server');
+  });
+
+  test('starts an export with an empty JSON body and reads its state', async () => {
+    const { client, fetchImpl } = makeClient(() =>
+      jsonResponse({ id: 'export-1', state: 'requested' }, 202),
+    );
+
+    await expect(client.requestExport()).resolves.toEqual({
+      id: 'export-1',
+      state: 'requested',
+      readyAt: null,
+      expiresAt: null,
+      failureReason: null,
+    });
+
+    const { url, init } = lastCall(fetchImpl);
+    expect(url).toBe('http://service.test/v1/account/export');
+    expect(init.method).toBe('POST');
+    expect(init.credentials).toBe('include');
+    // The service refuses a write without `application/json`, even with nothing to send.
+    expect(new Headers(init.headers).get('Content-Type')).toBe('application/json');
+    expect(JSON.parse(String(init.body))).toEqual({});
+  });
+
+  test('reads the latest export, its failure reason and its absence', async () => {
+    const ready = makeClient(() =>
+      jsonResponse({
+        export: {
+          id: 'export-2',
+          state: 'ready',
+          readyAt: '2026-12-14T00:00:00.000Z',
+          expiresAt: '2026-12-21T00:00:00.000Z',
+          failureReason: null,
+        },
+      }),
+    );
+    await expect(ready.client.getExport()).resolves.toEqual({
+      id: 'export-2',
+      state: 'ready',
+      readyAt: '2026-12-14T00:00:00.000Z',
+      expiresAt: '2026-12-21T00:00:00.000Z',
+      failureReason: null,
+    });
+    expect(lastCall(ready.fetchImpl).url).toBe('http://service.test/v1/account/export');
+
+    const none = makeClient(() => jsonResponse({ export: null }));
+    await expect(none.client.getExport()).resolves.toBeNull();
+
+    const failed = makeClient(() =>
+      jsonResponse({ export: { id: 'export-3', state: 'failed', failureReason: 'too_large' } }),
+    );
+    await expect(failed.client.getExport()).resolves.toMatchObject({
+      state: 'failed',
+      failureReason: 'too_large',
+    });
+
+    const malformed = makeClient(() => jsonResponse({ export: { id: 'export-4', state: 'lost' } }));
+    await expectAuthError(malformed.client.getExport(), 'invalid');
+  });
+
+  test('deletes the account with the typed address and reads the purge date', async () => {
+    const { client, fetchImpl } = makeClient(() =>
+      jsonResponse({ status: 'locked', purgeAt: '2026-12-28T10:00:00.000Z' }),
+    );
+
+    await expect(client.deleteAccount(' alex@example.com ')).resolves.toEqual({
+      status: 'locked',
+      purgeAt: '2026-12-28T10:00:00.000Z',
+    });
+
+    const { url, init } = lastCall(fetchImpl);
+    expect(url).toBe('http://service.test/v1/account/delete');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({ confirmEmail: ' alex@example.com ' });
+  });
+
+  test('posts the restore token to the public route', async () => {
+    const { client, fetchImpl } = makeClient(() => jsonResponse({ status: 'restored' }));
+
+    await expect(client.restoreAccount('token-1')).resolves.toBeUndefined();
+
+    const { url, init } = lastCall(fetchImpl);
+    expect(url).toBe('http://service.test/v1/account/restore');
+    expect(init.method).toBe('POST');
+    expect(init.credentials).toBe('include');
+    expect(JSON.parse(String(init.body))).toEqual({ token: 'token-1' });
+  });
+
+  test('a pending-deletion refusal carries the purge date', async () => {
+    const { client } = makeClient(() =>
+      jsonResponse(
+        {
+          message: 'This account is scheduled for deletion',
+          code: 'ACCOUNT_PENDING_DELETION',
+          purgeAt: '2026-12-28T10:00:00.000Z',
+        },
+        403,
+      ),
+    );
+
+    const error = await client
+      .signIn({ email: 'a@b.test', password: 'right' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(AuthError);
+    expect(error).toMatchObject({
+      kind: 'account_pending_deletion',
+      purgeAt: '2026-12-28T10:00:00.000Z',
+    });
+  });
+
+  test('maps the account deletion, export and restore refusals to their own kinds', async () => {
+    const staff = makeClient(() => jsonResponse({ error: 'staff_cannot_delete' }, 403));
+    await expectAuthError(staff.client.deleteAccount('a@b.test'), 'staff_cannot_delete');
+
+    const active = makeClient(() => jsonResponse({ error: 'active_export' }, 409));
+    await expectAuthError(active.client.requestExport(), 'active_export');
+
+    const limited = makeClient(() =>
+      jsonResponse({ error: 'rate_limited' }, 429, { 'Retry-After': '86400' }),
+    );
+    await expect(limited.client.requestExport()).rejects.toMatchObject({
+      kind: 'rate_limited',
+      retryAfter: 86400,
+      // The account endpoints share this kind, so its message stays neutral; the export screen
+      // adds when another export is possible.
+      message: 'Too many attempts. Try again in a minute',
+    });
+
+    const gone = makeClient(() => jsonResponse({ error: 'restore_gone' }, 410));
+    await expect(gone.client.restoreAccount('used')).rejects.toMatchObject({
+      kind: 'restore_gone',
+      message: 'This link has expired or was already used',
+    });
+  });
+
+  test('keeps the service message for a non-password 422, such as a stale terms version', async () => {
+    const stale = makeClient(() =>
+      jsonResponse(
+        { error: 'invalid', message: 'The current terms version is 2027-01-01.' },
+        422,
+      ),
+    );
+    await expect(stale.client.acceptTerms('2026-12-13')).rejects.toMatchObject({
+      kind: 'invalid',
+      message: 'The current terms version is 2027-01-01.',
+    });
+
+    const mismatch = makeClient(() =>
+      jsonResponse({ error: 'confirm_email_mismatch', message: 'Type the address this account uses' }, 422),
+    );
+    await expect(mismatch.client.deleteAccount('someone@else.test')).rejects.toMatchObject({
+      kind: 'invalid',
+      message: 'Type the address this account uses',
+    });
+
+    // A password answer still uses the password-specific kinds rather than the raw message.
+    const breach = makeClient(() =>
+      jsonResponse({ code: 'PASSWORD_COMPROMISED', message: 'That password has appeared in a data breach.' }, 400),
+    );
+    await expect(breach.client.addPassword({ newPassword: 'pwned' })).rejects.toMatchObject({
+      kind: 'password_breached',
+    });
+  });
+
+  test('the download link is the service route, so the cookie session is sent', () => {
+    expect(exportDownloadUrl('export-1')).toBe(
+      'https://api.sparktype.org/v1/account/export/export-1/download',
+    );
+    expect(exportDownloadUrl('a/b')).toContain('/export/a%2Fb/download');
   });
 });

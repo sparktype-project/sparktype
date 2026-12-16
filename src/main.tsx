@@ -6,6 +6,7 @@ import { HashRouter } from 'react-router-dom';
 
 import App from './App';
 import './globals.css';
+import { restoreHashUrl } from './features/sync/restoreLink';
 
 // Error Boundary to catch any rendering errors at the very top level.
 import ErrorBoundary from './core/components/ErrorBoundary'; 
@@ -21,6 +22,11 @@ const rootElement = document.getElementById('root');
 if (!rootElement) {
   throw new Error("Fatal Error: Root element with id 'root' not found in the DOM.");
 }
+
+// A deletion email links to `/restore?token=...`, before the hash. The editor routes in the hash,
+// so move it there before the router reads the URL.
+const restoreUrl = restoreHashUrl(window.location);
+if (restoreUrl) window.history.replaceState({}, '', restoreUrl);
 
 ReactDOM.createRoot(rootElement).render(
   <React.StrictMode>

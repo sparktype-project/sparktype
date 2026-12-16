@@ -18,7 +18,7 @@ const PURGE_FAILED_MESSAGE =
   "Signed out, but some cloud sites couldn't be removed from this device.";
 
 /** Why a site did not sync, in a few words. */
-async function syncFailureReason(siteId: string): Promise<string> {
+export async function syncFailureReason(siteId: string): Promise<string> {
   const entry = useServicesSyncStore.getState().statuses[siteId];
   if (entry?.status === 'conflict') return 'Has a conflict to resolve';
   if (entry?.status === 'offline') return "Couldn't reach Sparktype";
