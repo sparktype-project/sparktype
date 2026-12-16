@@ -29,9 +29,11 @@ interface NewPageDialogProps {
   onComplete?: () => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Preselect the collection page kind and a collection, used from a collection screen. */
+  initial?: { kind: 'collection'; collectionId: string };
 }
 
-export default function NewPageDialog({ siteId, children, onComplete, open, onOpenChange }: NewPageDialogProps) {
+export default function NewPageDialog({ siteId, children, onComplete, open, onOpenChange, initial }: NewPageDialogProps) {
   const navigate = useNavigate(); // Use the navigate hook for routing
   const [internalOpen, setInternalOpen] = useState(false);
   const isOpen = open ?? internalOpen;
@@ -45,6 +47,7 @@ export default function NewPageDialog({ siteId, children, onComplete, open, onOp
   const [isSubmitting, setIsSubmitting] = useState(false);
   const pageCardRef = useRef<HTMLDivElement>(null);
   const collectionCardRef = useRef<HTMLDivElement>(null);
+  const appliedInitialRef = useRef<string | null>(null);
 
   const site = useAppStore((state) => state.getSiteById(siteId));
   const { addOrUpdateContentFile, createCollectionPage } = useAppStore.getState();
@@ -52,6 +55,24 @@ export default function NewPageDialog({ siteId, children, onComplete, open, onOp
     () => (site?.manifest ? getCollections(site.manifest) : []),
     [site],
   );
+
+  useEffect(() => {
+    if (!isOpen) {
+      appliedInitialRef.current = null;
+      return;
+    }
+    if (initial?.kind !== 'collection') return;
+    if (appliedInitialRef.current === initial.collectionId) return;
+    const target = collections.find((collection) => collection.id === initial.collectionId);
+    if (!target) return;
+
+    appliedInitialRef.current = initial.collectionId;
+    setKind('collection');
+    setCollectionId(target.id);
+    setCollectionTitle(target.name);
+    setAddress(slugify(target.name));
+    setAddressEdited(false);
+  }, [isOpen, initial?.kind, initial?.collectionId, collections]);
 
   useEffect(() => {
     if (kind !== 'collection' || collections.length === 0) return;

@@ -1,17 +1,31 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { toast } from 'sonner';
 
-const { storeState } = vi.hoisted(() => ({ storeState: {} as Record<string, unknown> }));
+const { storeState, navigate } = vi.hoisted(() => ({
+  storeState: {} as Record<string, unknown>,
+  navigate: vi.fn(),
+}));
 
 vi.mock('@/core/state/useAppStore', () => ({
   useAppStore: (selector: (state: Record<string, unknown>) => unknown) => selector(storeState),
 }));
+vi.mock('react-router-dom', async () => {
+  const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
+  return { ...actual, useNavigate: () => navigate };
+});
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock('@/features/editor/contexts/EditorProvider', () => ({ EditorProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/features/editor/components/ErrorBoundary', () => ({ CollectionErrorBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/features/editor/components/CollectionItemList', () => ({ default: () => <p>item list</p> }));
 vi.mock('@/features/editor/components/CollectionSettingsSidebar', () => ({
   default: () => <label>Name<input defaultValue="News" /></label>,
+}));
+vi.mock('@/features/editor/components/NewPageDialog', () => ({
+  default: ({ open, initial }: { open?: boolean; initial?: { kind: string; collectionId: string } }) => (
+    open ? <div>New page dialog {initial?.kind} {initial?.collectionId}</div> : null
+  ),
 }));
 
 import CollectionManagementPage from '../CollectionManagementPage';
@@ -25,14 +39,20 @@ const site = {
   },
 };
 
-function renderPage(path = '/sites/s1/collections/news') {
-  storeState.getSiteById = () => site;
+function renderPage(path = '/sites/s1/collections/news', siteData: unknown = site) {
+  storeState.getSiteById = () => siteData;
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes><Route path="/sites/:siteId/collections/:collectionId" element={<CollectionManagementPage />} /></Routes>
     </MemoryRouter>,
   );
 }
+
+beforeEach(() => {
+  navigate.mockClear();
+  vi.mocked(toast.error).mockClear();
+  storeState.createCollectionPage = vi.fn(async () => ({ ok: true, path: 'content/news.md', slug: 'news' }));
+});
 
 describe('CollectionManagementPage', () => {
   test('has the same column and heading as Pages, Menus and Collections', () => {
@@ -82,5 +102,77 @@ describe('CollectionManagementPage', () => {
     renderPage('/sites/s1/collections/nope');
     expect(screen.getByText('Collection not found')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /All collections/ })).toBeInTheDocument();
+  });
+
+  test('with no listing it explains and adds the default page, then opens its editor', async () => {
+    const createCollectionPage = vi.fn(async () => ({ ok: true, path: 'content/news.md', slug: 'news' }));
+    storeState.createCollectionPage = createCollectionPage;
+    renderPage();
+
+    expect(
+      screen.getByText('No page shows this collection yet. Add one to list its items on your site.'),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add page' }));
+
+    await waitFor(() =>
+      expect(createCollectionPage).toHaveBeenCalledWith('s1', { collectionId: 'news' }),
+    );
+    expect(navigate).toHaveBeenCalledWith('/sites/s1/edit/content/news');
+  });
+
+  test('when the default page address is taken it tells the person where to add one instead', async () => {
+    storeState.createCollectionPage = vi.fn(async () => ({ ok: false, reason: 'address-taken' }));
+    renderPage();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add page' }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'A page at /news already exists. Add a page from Pages and choose another address.',
+      ),
+    );
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  test('with listings it shows where the collection is listed and opens a new collection page dialog', async () => {
+    const withListings = {
+      ...site,
+      manifest: {
+        ...site.manifest,
+        structure: [
+          { type: 'page', title: 'Our news', slug: 'our-news', path: 'content/our-news.md', children: [] },
+          { type: 'page', title: 'Featured news', slug: 'featured-news', path: 'content/featured-news.md', children: [] },
+        ],
+      },
+      contentFiles: [
+        {
+          path: 'content/our-news.md',
+          slug: 'our-news',
+          content: '',
+          frontmatter: { title: 'Our news', layout: 'list', layoutConfig: { collectionId: 'news', layout: 'post' } },
+        },
+        {
+          path: 'content/featured-news.md',
+          slug: 'featured-news',
+          content: '',
+          frontmatter: { title: 'Featured news', layout: 'list', layoutConfig: { collectionId: 'news', layout: 'post' } },
+        },
+      ],
+    };
+    renderPage('/sites/s1/collections/news', withListings);
+
+    expect(screen.getByText('Shown on')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Our news' })).toHaveAttribute(
+      'href',
+      '/sites/s1/edit/content/our-news',
+    );
+    expect(screen.getByRole('link', { name: 'Featured news' })).toHaveAttribute(
+      'href',
+      '/sites/s1/edit/content/featured-news',
+    );
+    expect(screen.queryByText(/No page shows this collection yet/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add another page' }));
+    expect(await screen.findByText(/New page dialog/)).toHaveTextContent('collection news');
   });
 });

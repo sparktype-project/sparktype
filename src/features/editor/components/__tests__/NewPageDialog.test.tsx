@@ -206,6 +206,27 @@ describe('NewPageDialog collection pages', () => {
     expect(screen.getByText('New collection dialog')).toBeInTheDocument();
   });
 
+  test('an initial collection opens on Collection page with that collection selected', () => {
+    render(
+      <MemoryRouter>
+        <NewPageDialog
+          siteId="s1"
+          open
+          onOpenChange={() => {}}
+          initial={{ kind: 'collection', collectionId: 'events' }}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('radio', { name: 'Collection page' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(screen.getByRole('combobox', { name: 'Collection' })).toHaveTextContent('Events');
+    expect(screen.getByLabelText('Title')).toHaveValue('Events');
+    expect(screen.getByLabelText('Address')).toHaveValue('events');
+  });
+
   test('the kind cards are a keyboard-operable radio group', async () => {
     renderDialog();
     const page = screen.getByRole('radio', { name: 'Page' });
