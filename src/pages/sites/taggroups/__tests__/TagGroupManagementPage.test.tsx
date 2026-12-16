@@ -2,11 +2,18 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
-const { storeState } = vi.hoisted(() => ({ storeState: {} as Record<string, unknown> }));
+const { storeState, navigate } = vi.hoisted(() => ({
+  storeState: {} as Record<string, unknown>,
+  navigate: vi.fn(),
+}));
 
 vi.mock('@/core/state/useAppStore', () => ({
   useAppStore: (selector: (state: Record<string, unknown>) => unknown) => selector(storeState),
 }));
+vi.mock('react-router-dom', async () => {
+  const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
+  return { ...actual, useNavigate: () => navigate };
+});
 vi.mock('@/features/editor/contexts/EditorProvider', () => ({ EditorProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/features/editor/components/ErrorBoundary', () => ({ CollectionErrorBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('@/features/editor/components/TagList', () => ({ default: () => <p>tag list</p> }));
@@ -42,6 +49,14 @@ describe('TagGroupManagementPage', () => {
     expect(heading.closest('.max-w-\\[1000px\\]')).toHaveClass('mx-auto', 'p-6', 'md:p-10');
   });
 
+  test('has a Tags breadcrumb above the title linking to the list', () => {
+    renderPage();
+    const crumb = screen.getByRole('link', { name: 'Tags' });
+    expect(crumb).toHaveAttribute('href', '/sites/s1/taggroups');
+    const heading = screen.getByRole('heading', { level: 1, name: 'Topics' });
+    expect(crumb.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   test('shows the description and the tag list', () => {
     renderPage();
     expect(screen.getByText('What posts are about')).toBeInTheDocument();
@@ -56,9 +71,10 @@ describe('TagGroupManagementPage', () => {
     expect(screen.getByLabelText('Name')).toBeVisible();
   });
 
-  test('an unknown tag group says so and leads back to Pages, not to the old editor', () => {
+  test('an unknown tag group says so and its All tag groups button goes to the list', async () => {
     renderPage('/sites/s1/taggroups/nope');
     expect(screen.getByText('Tag group not found')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Pages/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /All tag groups/ }));
+    expect(navigate).toHaveBeenCalledWith('/sites/s1/taggroups');
   });
 });

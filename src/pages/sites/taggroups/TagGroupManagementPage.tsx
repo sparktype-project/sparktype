@@ -1,7 +1,7 @@
 
 
 import { useMemo, useCallback, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 
 // Global State
 import { useAppStore } from '@/core/state/useAppStore';
@@ -12,7 +12,7 @@ import { getTagGroup } from '@/core/services/tagGroups.service';
 
 // UI Components
 import { Button } from '@/core/components/ui/button';
-import { ArrowLeft, Loader2, Settings } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Loader2, Settings } from 'lucide-react';
 import ScreenDrawer from '@/features/shell/ScreenDrawer';
 import TagGroupSettingsSidebar from '@/features/editor/components/TagGroupSettingsSidebar';
 import TagList from '@/features/editor/components/TagList';
@@ -43,9 +43,9 @@ function TagGroupNotFound({ siteId, tagGroupId }: { siteId: string; tagGroupId: 
         <p className="text-muted-foreground mb-6">
           The tag group "{tagGroupId}" could not be found.
         </p>
-        <Button onClick={() => navigate(`/sites/${siteId}/pages`)}>
+        <Button onClick={() => navigate(`/sites/${siteId}/taggroups`)}>
           <ArrowLeft className="h-4 w-4 mr-2" />
-          Pages
+          All tag groups
         </Button>
       </div>
     </div>
@@ -75,6 +75,10 @@ function TagGroupManagementPageInternal() {
         <div className="min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-[1000px] p-6 md:p-10">
             <div className="mb-6">
+              <nav aria-label="Breadcrumb" className="mb-1 flex items-center gap-1 text-sm text-muted-foreground">
+                <Link to={`/sites/${siteId}/taggroups`} className="hover:text-foreground hover:underline">Tags</Link>
+                <ChevronRight className="h-3 w-3" aria-hidden="true" />
+              </nav>
               <div className="flex items-center justify-between">
                 <h1 className="text-3xl font-bold">{tagGroup.name}</h1>
                 <Button

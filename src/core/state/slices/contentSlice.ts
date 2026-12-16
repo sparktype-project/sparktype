@@ -33,7 +33,7 @@ export interface ContentSlice {
   changePageSlugWithContent: (siteId: string, currentFilePath: string, newSlug: string, frontmatter: MarkdownFrontmatter, content: string) => Promise<{ success: boolean; newFilePath?: string; error?: string }>;
 
   // Tag Group operations
-  createTagGroup: (siteId: string, tagGroupData: Omit<TagGroup, 'id'>) => Promise<void>;
+  createTagGroup: (siteId: string, tagGroupData: Omit<TagGroup, 'id'>) => Promise<TagGroup | null>;
   updateTagGroup: (siteId: string, groupId: string, updates: Partial<Omit<TagGroup, 'id'>>) => Promise<void>;
   deleteTagGroup: (siteId: string, groupId: string) => Promise<void>;
   getApplicableTagGroups: (siteId: string, collectionId?: string) => TagGroup[];
