@@ -7,14 +7,14 @@ function renderSidebar(pathname: string) {
 }
 
 describe('SiteSidebar on a site screen', () => {
-  test('starts with a way back to the sites list, then Pages, Menus, Collections and Settings last', () => {
+  test('starts with a way back to the sites list, then Pages, Menus, Collections, Tags and Settings last', () => {
     renderSidebar('/sites/s1/menus');
     expect(screen.getByRole('link', { name: 'Sites' })).toHaveAttribute('href', '/');
     const nav = screen.getByRole('navigation', { name: 'Site' });
     const links = within(nav).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual(['Pages', 'Menus', 'Collections', 'Settings']);
+    expect(links.map((l) => l.textContent)).toEqual(['Pages', 'Menus', 'Collections', 'Tags', 'Settings']);
     expect(links.map((l) => l.getAttribute('href'))).toEqual([
-      '/sites/s1/pages', '/sites/s1/menus', '/sites/s1/collections', '/sites/s1/settings',
+      '/sites/s1/pages', '/sites/s1/menus', '/sites/s1/collections', '/sites/s1/taggroups', '/sites/s1/settings',
     ]);
   });
 
@@ -23,16 +23,13 @@ describe('SiteSidebar on a site screen', () => {
     ['/sites/s1/edit/content/about', 'Pages'],
     ['/sites/s1/menus', 'Menus'],
     ['/sites/s1/collections/news', 'Collections'],
+    ['/sites/s1/taggroups', 'Tags'],
+    ['/sites/s1/taggroups/topics', 'Tags'],
   ])('%s marks %s as the current entry', (pathname, current) => {
     renderSidebar(pathname);
     const nav = screen.getByRole('navigation', { name: 'Site' });
     const active = within(nav).getAllByRole('link').filter((l) => l.getAttribute('aria-current') === 'page');
     expect(active.map((l) => l.textContent)).toEqual([current]);
-  });
-
-  test('no Tags entry until its screen exists', () => {
-    renderSidebar('/sites/s1/pages');
-    expect(screen.queryByRole('link', { name: 'Tags' })).not.toBeInTheDocument();
   });
 });
 
