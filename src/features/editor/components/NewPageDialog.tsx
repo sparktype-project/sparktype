@@ -15,6 +15,7 @@ import { Label } from "@/core/components/ui/label";
 import { Plus } from 'lucide-react';
 import { type MarkdownFrontmatter } from '@/core/types';
 import { DEFAULT_PAGE_LAYOUT_PATH } from '@/config/editorConfig';
+import { isSlugTaken } from '@/core/services/collectionPage.service';
 
 interface NewPageDialogProps {
   siteId: string;
@@ -56,8 +57,7 @@ export default function NewPageDialog({ siteId, children, onComplete, open, onOp
     const slug = slugify(title);
     const filePath = `content/${slug}.md`;
 
-    const slugExists = site?.contentFiles?.some(f => f.slug === slug);
-    if (slugExists) {
+    if (isSlugTaken({ contentFiles: site?.contentFiles }, slug)) {
       toast.error(`A page with the slug "${slug}" already exists.`);
       setIsSubmitting(false);
       return;
