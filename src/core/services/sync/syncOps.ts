@@ -11,6 +11,7 @@
 import { ServiceError } from './serviceClient';
 import type { PrepareMissing, ServiceClient, Trees } from './serviceClient';
 import type { SourceSnapshot, TreeFiles, TreeIndex } from './types';
+import { forEachWithConcurrency } from '@/core/libraries/concurrency';
 
 /** The service accepts at most 5000 files in one push. */
 const MAX_FILES_PER_PUSH = 5000;
@@ -71,25 +72,6 @@ function bytesByHash(snapshot?: { index: TreeIndex; files?: TreeFiles }): Map<st
   }
 
   return bytes;
-}
-
-async function forEachWithConcurrency<T>(
-  items: T[],
-  limit: number,
-  run: (item: T) => Promise<void>,
-): Promise<void> {
-  let next = 0;
-
-  const worker = async (): Promise<void> => {
-    while (next < items.length) {
-      const index = next;
-      next += 1;
-      await run(items[index]);
-    }
-  };
-
-  const workers = Array.from({ length: Math.min(limit, items.length) }, worker);
-  await Promise.all(workers);
 }
 
 export async function pushSnapshot(
