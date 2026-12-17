@@ -72,8 +72,8 @@ function hasSecrets(secrets: SiteSecrets | undefined): secrets is SiteSecrets {
 
 function missingImagesMessage(count: number): string {
   return count === 1
-    ? "1 image couldn't be found on the site and wasn't imported."
-    : `${count} images couldn't be found on the site and weren't imported.`;
+    ? "1 image couldn't be downloaded from the site and wasn't imported."
+    : `${count} images couldn't be downloaded from the site and weren't imported.`;
 }
 
 export default function HomePageDashboard() {

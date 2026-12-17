@@ -3,11 +3,18 @@ import type { LayoutManifest, Manifest, MediaManifest, ThemeManifest } from '@/c
 import { forEachWithConcurrency } from '@/core/libraries/concurrency';
 import { parseMarkdownString } from '@/core/libraries/markdownParser';
 import { requiresAuthentication } from '../authPolicy.service';
-import { MANIFEST_FILE, MEDIA_INDEX_PATH, ORIGINALS_FOLDER, SIGNUM_FOLDER } from '../backup/backupFormat';
+import {
+  isSafeRelativePath,
+  isSupportedContentEntry,
+  MANIFEST_FILE,
+  MEDIA_INDEX_PATH,
+  ORIGINALS_FOLDER,
+  SIGNUM_FOLDER,
+} from '../backup/backupFormat';
 import { flattenStructure } from '../fileTree.service';
-import { processSiteZip, type ImportResult } from '../remoteImport.service';
 import type { AuthenticationResult, SiteAuthConfig } from '../webauthn.service';
 import { createRemoteFetcher, type RemoteFetcher } from './remoteFetcher';
+import { processSiteZip, type ImportResult } from './siteZip';
 
 type AuthenticateSiteImport = (
   siteId: string,
@@ -76,10 +83,28 @@ async function loadAll<T, R>(items: T[], load: (item: T) => Promise<R>): Promise
   return results;
 }
 
+/**
+ * The site's own files name every other path an import requests and stores, so
+ * a path that could leave its folder stops the import before it is requested.
+ */
+function assertSafePaths(paths: string[], isSafe: (path: string) => boolean = isSafeRelativePath): void {
+  for (const path of paths) {
+    // Remote JSON can hold anything, including a missing path.
+    if (typeof path !== 'string' || !isSafe(path)) {
+      throw new Error(`This site lists a file with an unsafe path: ${path}`);
+    }
+  }
+}
+
+/** Encodes each segment once, so `#`, `?` and `%2e%2e` stay part of the file's name. */
+function encodePath(path: string): string {
+  return path.split('/').map(encodeURIComponent).join('/');
+}
+
 /** Reads files from one published site's `_site` folder. */
 function createSiteReader(siteBaseUrl: string, fetchRemote: RemoteFetcher) {
   const request = (path: string) =>
-    fetchRemote(new URL(`${SIGNUM_FOLDER}/${path}`, siteBaseUrl).toString());
+    fetchRemote(new URL(`${SIGNUM_FOLDER}/${encodePath(path)}`, siteBaseUrl).toString());
 
   const assertOk = (response: Response, errorMessage: string) => {
     if (!response.ok) {
@@ -188,9 +213,11 @@ export async function importSiteFromUrl(
     if (contentPaths.length === 0) {
       throw new Error('No content files were referenced by the imported site manifest.');
     }
+    assertSafePaths(contentPaths, isSupportedContentEntry);
 
     /** Fetches required text files together, then adds them in list order. */
     const addRequiredFiles = async (files: { path: string; errorMessage: string }[]) => {
+      assertSafePaths(files.map(({ path }) => path));
       const contents = await loadAll(files, ({ path, errorMessage }) => site.requiredText(path, errorMessage));
       files.forEach(({ path }, index) => addFile(path, contents[index]));
       return contents;
@@ -252,7 +279,6 @@ export async function importSiteFromUrl(
       layoutFilePaths.map((path) => ({ path, errorMessage: `Failed to fetch layout file "${path}"` }))
     );
 
-    const missingImages: string[] = [];
     const mediaManifestContent = await site.optionalText(
       MEDIA_INDEX_PATH,
       'Failed to fetch _site/data/media.json'
@@ -260,22 +286,22 @@ export async function importSiteFromUrl(
     const imagePaths = mediaManifestContent ? parseImagePaths(mediaManifestContent) : null;
 
     if (mediaManifestContent && imagePaths) {
+      assertSafePaths(imagePaths);
       addFile(MEDIA_INDEX_PATH, mediaManifestContent);
 
       const originalPath = (imagePath: string) => `${ORIGINALS_FOLDER}${imagePath.split('/').pop()}`;
       const images = await loadAll(imagePaths, (imagePath) => site.image(originalPath(imagePath)));
       images.forEach((image, index) => {
-        if (image) {
-          addFile(originalPath(imagePaths[index]), image);
-        } else {
-          missingImages.push(imagePaths[index]);
-        }
+        if (image) addFile(originalPath(imagePaths[index]), image);
       });
     }
 
     // Already compressed images gain nothing from DEFLATE, and the archive never leaves memory.
     const zipData = await zip.generateAsync({ type: 'arraybuffer' });
-    return { ...(await processSiteZip(zipData)), missingImages };
+    const result = await processSiteZip(zipData);
+    // Compared with the final result, so images dropped while processing count too.
+    const imported = new Set(Object.keys(result.imageAssetsToSave ?? {}));
+    return { ...result, missingImages: (imagePaths ?? []).filter((path) => !imported.has(path)) };
   } catch (error) {
     throw new Error(`Failed to import site from URL: ${(error as Error).message}`);
   }

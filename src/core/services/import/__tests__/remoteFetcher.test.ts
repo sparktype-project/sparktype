@@ -99,9 +99,9 @@ describe('createRemoteFetcher', () => {
 
   it("rejects with the proxy's error text", async () => {
     fetchMock.mockRejectedValueOnce(new TypeError('x'));
-    fetchMock.mockResolvedValueOnce(proxyError('Too many requests'));
+    fetchMock.mockResolvedValueOnce(proxyError('Too many redirects', 502));
     await expect(createRemoteFetcher()('https://a.example/_site/x')).rejects.toThrow(
-      "The import service couldn't fetch this file: Too many requests",
+      "The import service couldn't fetch this file: Too many redirects",
     );
   });
 
@@ -139,5 +139,59 @@ describe('createRemoteFetcher', () => {
     fetchMock.mockRejectedValueOnce(abort);
     await expect(createRemoteFetcher()('https://a.example/_site/x')).rejects.toBe(abort);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe('when the proxy says there are too many requests', () => {
+    const URL_A = 'https://a.example/_site/x';
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      fetchMock.mockRejectedValueOnce(new TypeError('x'));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('waits 10 seconds between tries and recovers', async () => {
+      for (let i = 0; i < 3; i++) fetchMock.mockResolvedValueOnce(proxyError('Too many requests'));
+      fetchMock.mockResolvedValueOnce(proxyOk('done'));
+      const pending = createRemoteFetcher()(URL_A);
+
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(20_000);
+
+      expect(await (await pending).text()).toBe('done');
+      expect(fetchMock).toHaveBeenCalledTimes(5);
+      const proxied = fetchMock.mock.calls.slice(1).map(([url]) => url);
+      expect(new Set(proxied)).toEqual(new Set([PROXY + encodeURIComponent(URL_A)]));
+    });
+
+    it('gives up after 7 retries', async () => {
+      fetchMock.mockImplementation(async () => proxyError('Too many requests'));
+      const outcome = expect(createRemoteFetcher()(URL_A)).rejects.toThrow(
+        "The import service couldn't fetch this file: Too many requests",
+      );
+
+      await vi.advanceTimersByTimeAsync(200_000);
+      await outcome;
+
+      // One direct request, the first proxied one, and 7 retries.
+      expect(fetchMock).toHaveBeenCalledTimes(9);
+    });
+
+    it('does not retry other proxy errors', async () => {
+      fetchMock.mockImplementation(async () => proxyError('The file is too large.', 413));
+      await expect(createRemoteFetcher()(URL_A)).rejects.toThrow('The file is too large.');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("returns the target's own 429 without retrying", async () => {
+      fetchMock.mockResolvedValueOnce(proxyOk('slow down', 429));
+      expect((await createRemoteFetcher()(URL_A)).status).toBe(429);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
   });
 });

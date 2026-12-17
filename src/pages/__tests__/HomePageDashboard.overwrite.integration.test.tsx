@@ -238,7 +238,7 @@ describe('site import persistence', () => {
   });
 
   describe('images missing from an imported URL', () => {
-    const ONE_MISSING = "1 image couldn't be found on the site and wasn't imported.";
+    const ONE_MISSING = "1 image couldn't be downloaded from the site and wasn't imported.";
 
     async function importFromUrl(siteId: string, missingImages: string[]) {
       urlImportMock.mockResolvedValue({
@@ -269,7 +269,7 @@ describe('site import persistence', () => {
 
     test.each([
       [['a.png'], ONE_MISSING],
-      [['a.png', 'b.png'], "2 images couldn't be found on the site and weren't imported."],
+      [['a.png', 'b.png'], "2 images couldn't be downloaded from the site and weren't imported."],
     ])('warns after a first import with %j missing', { timeout: 20000 }, async (missing, message) => {
       await importFromUrl(FRESH_SITE_ID, missing);
       await waitForSuccess();

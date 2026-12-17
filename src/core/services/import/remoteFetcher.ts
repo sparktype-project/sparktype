@@ -2,19 +2,34 @@ export type RemoteFetcher = (url: string) => Promise<Response>;
 
 const DEFAULT_PROXY_URL = 'https://proxy.sparktype.org';
 const UNAVAILABLE = "The import service isn't available right now. Try again in a few minutes.";
+/** The proxy counts requests per minute, so 7 waits of 10 seconds outlast its limit. */
+const RATE_LIMIT_WAIT_MS = 10_000;
+const MAX_RATE_LIMIT_RETRIES = 7;
 
 function proxyBase(): string {
   const base = import.meta.env.VITE_SPARKTYPE_PROXY_URL || DEFAULT_PROXY_URL;
   return String(base).replace(/\/+$/, '');
 }
 
-async function fetchViaProxy(url: string): Promise<Response> {
-  let response: Response;
+async function requestFromProxy(url: string): Promise<Response> {
   try {
     // Plain GET with no custom headers: the proxy accepts nothing else.
-    response = await fetch(`${proxyBase()}/fetch?url=${encodeURIComponent(url)}`);
+    return await fetch(`${proxyBase()}/fetch?url=${encodeURIComponent(url)}`);
   } catch {
     throw new Error(UNAVAILABLE);
+  }
+}
+
+/** True when the proxy itself, not the site, is refusing more requests for now. */
+function isProxyRateLimit(response: Response): boolean {
+  return response.status === 429 && response.headers.get('X-Sparktype-Proxy') === 'error';
+}
+
+async function fetchViaProxy(url: string): Promise<Response> {
+  let response = await requestFromProxy(url);
+  for (let retry = 0; retry < MAX_RATE_LIMIT_RETRIES && isProxyRateLimit(response); retry++) {
+    await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_WAIT_MS));
+    response = await requestFromProxy(url);
   }
 
   const marker = response.headers.get('X-Sparktype-Proxy');

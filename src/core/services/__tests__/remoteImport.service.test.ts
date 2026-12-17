@@ -26,6 +26,8 @@ async function createSiteArchive(includeMedia = true): Promise<ArrayBuffer> {
       dataFiles: includeMedia ? ['data/media.json'] : [],
     })
   );
+  zip.file('_site/content/.DS_Store', 'junk');
+  zip.file('_site/content/blog/notes.txt', 'not a page');
   zip.file('_site/secrets.json', JSON.stringify({ publishing: { token: 'secret' } }));
   zip.file(
     '_site/content/home.md',
@@ -92,7 +94,7 @@ describe('remoteImport.service', () => {
         validateReferences: false,
       })
     );
-    // Only files under content/: the manifest and media index are not pages.
+    // Only Markdown under content/: other files, inside it or not, are not pages.
     expect(result.contentFiles).toEqual([
       expect.objectContaining({ path: 'content/home.md', slug: 'home' }),
     ]);
@@ -517,6 +519,149 @@ describe('remoteImport.service', () => {
         `Failed to fetch required content file "${paths[1]}": 404 Not Found`
       );
       expect(urls.length).toBeLessThan(20);
+    });
+
+    describe('paths listed by the remote site', () => {
+      const SITE = `${baseUrl}_site/`;
+
+      function editJson(
+        files: Record<string, string | Uint8Array>,
+        path: string,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        edit: (json: any) => void,
+      ) {
+        const json = JSON.parse(files[SITE + path] as string);
+        edit(json);
+        files[SITE + path] = JSON.stringify(json);
+      }
+
+      const setContent = (path: string | undefined) => (files: Record<string, string | Uint8Array>) =>
+        editJson(files, 'manifest.json', (json) => { json.collectionItems[0].path = path; });
+      const setTheme = (name: string) => (files: Record<string, string | Uint8Array>) =>
+        editJson(files, 'manifest.json', (json) => { json.theme.name = name; });
+      const addThemeFile = (path: string) => (files: Record<string, string | Uint8Array>) =>
+        editJson(files, 'themes/starter/theme.json', (json) => { json.files.push({ path, type: 'base' }); });
+      const setLayout = (id: string) => (files: Record<string, string | Uint8Array>) => {
+        files[`${SITE}content/home.md`] = stringifyToMarkdown({ title: 'Home', layout: id }, 'Hi');
+      };
+      const addLayoutFile = (path: string) => (files: Record<string, string | Uint8Array>) =>
+        editJson(files, 'themes/starter/layouts/page/layout.json', (json) => { json.files.push({ path }); });
+      const addImage = (path: string) => (files: Record<string, string | Uint8Array>) =>
+        editJson(files, 'data/media.json', (json) => {
+          json.images[path] = { referencedIn: [], metadata: { sizeBytes: 1 } };
+        });
+
+      /** Every request must stay in the folders an import reads, once a browser has resolved it. */
+      function expectOnlyAllowedRequests(urls: string[]) {
+        for (const url of urls) {
+          const { pathname } = new URL(url);
+          expect(pathname).toMatch(
+            /^\/site\/_site\/(manifest\.json|data\/media\.json|content\/.+\.md|themes\/.+|assets\/originals\/.+)$/
+          );
+          expect(pathname).not.toContain('secrets.json');
+        }
+      }
+
+      test.each([
+        ['content: ..', setContent('content/../secrets.json'), 'content/../secrets.json'],
+        ['content: .. to Markdown', setContent('content/../x.md'), 'content/../x.md'],
+        ['content: %2e%2e', setContent('content/%2e%2e/secrets.json'), 'content/%2e%2e/secrets.json'],
+        ['content: backslash', setContent('content/..\\secrets.json'), 'content/..\\secrets.json'],
+        ['content: backslash to Markdown', setContent('content/..\\x.md'), 'content/..\\x.md'],
+        ['content: outside content/', setContent('secrets.json'), 'secrets.json'],
+        ['content: no path', setContent(undefined), 'undefined'],
+        ['theme name: ..', setTheme('t/../..'), 'themes/t/../../theme.json'],
+        ['theme name: backslash', setTheme('..\\..'), 'themes/..\\../theme.json'],
+        ['theme file: ..', addThemeFile('../../secrets.json'), 'themes/starter/../../secrets.json'],
+        ['theme file: backslash', addThemeFile('..\\..\\secrets.json'), 'themes/starter/..\\..\\secrets.json'],
+        ['layout id: ..', setLayout('../../..'), 'themes/starter/layouts/../../../layout.json'],
+        ['layout id: backslash', setLayout('..\\..'), 'themes/starter/layouts/..\\../layout.json'],
+        ['layout file: ..', addLayoutFile('../../../../secrets.json'), 'themes/starter/layouts/page/../../../../secrets.json'],
+        ['image: ..', addImage('assets/originals/..'), 'assets/originals/..'],
+        ['image: .. in the folder', addImage('assets/../x.png'), 'assets/../x.png'],
+        ['image: backslash', addImage('assets/originals/..\\..\\secrets.json'), 'assets/originals/..\\..\\secrets.json'],
+      ])('rejects %s', async (_name, edit, path) => {
+        const files = createRemoteFiles();
+        edit(files);
+        const { urls } = mockRemoteFetch(files, { fallback: '{"token":"secret"}' });
+
+        await expect(importSiteFromUrl(baseUrl)).rejects.toThrow(
+          `Failed to import site from URL: This site lists a file with an unsafe path: ${path}`
+        );
+        expectOnlyAllowedRequests(urls);
+      });
+
+      test('requests no content at all when one content path is unsafe', async () => {
+        const files = createRemoteFiles();
+        setContent('content/../secrets.json')(files);
+        const { urls } = mockRemoteFetch(files);
+
+        await expect(importSiteFromUrl(baseUrl)).rejects.toThrow('unsafe path');
+        expect(urls).toEqual([`${SITE}manifest.json`]);
+      });
+
+      test.each([
+        ['content', setContent('content/%2e%2e/x.md'), 'content/%252e%252e/x.md'],
+        ['theme name', setTheme('%2e%2e'), 'themes/%252e%252e/theme.json'],
+        ['theme file', addThemeFile('%2e%2e/%2e%2e/secrets.txt'), 'themes/starter/%252e%252e/%252e%252e/secrets.txt'],
+        ['layout id', setLayout('%2e%2e'), 'themes/starter/layouts/%252e%252e/layout.json'],
+      ])('treats an encoded .. in a %s as a literal name', async (_name, edit, requested) => {
+        const files = createRemoteFiles();
+        edit(files);
+        const { urls } = mockRemoteFetch(files);
+
+        await expect(importSiteFromUrl(baseUrl)).rejects.toThrow('404 Not Found');
+        expect(urls).toContain(SITE + requested);
+        expectOnlyAllowedRequests(urls);
+      });
+
+      test('treats an encoded .. in an image as a literal name', async () => {
+        importMediaManifestMock.mockResolvedValue({ success: true, imagesImported: 1, errors: [] });
+        const files = createRemoteFiles();
+        addImage('assets/originals/%2e%2e')(files);
+        const { urls } = mockRemoteFetch(files);
+
+        const result = await importSiteFromUrl(baseUrl);
+
+        expect(result.missingImages).toEqual(['assets/originals/%2e%2e']);
+        expect(urls).toContain(`${SITE}assets/originals/%252e%252e`);
+        expectOnlyAllowedRequests(urls);
+      });
+
+      test('requests names with special characters and stores them unchanged', async () => {
+        importMediaManifestMock.mockResolvedValue({ success: true, imagesImported: 2, errors: [] });
+        const files = createRemoteFiles();
+        const page = 'content/blog/C# & café? 100%.md';
+        const image = 'assets/originals/my photo #1.png';
+        setContent(page)(files);
+        addImage(image)(files);
+        files[`${SITE}content/blog/C%23%20%26%20caf%C3%A9%3F%20100%25.md`] = stringifyToMarkdown(
+          { title: 'Odd', layout: 'page' }, 'Body'
+        );
+        files[`${SITE}assets/originals/my%20photo%20%231.png`] = new Uint8Array([1]);
+        mockRemoteFetch(files);
+
+        const result = await importSiteFromUrl(baseUrl);
+
+        expect(result.contentFiles?.map((file) => file.path)).toEqual(['content/home.md', page]);
+        expect(Object.keys(result.imageAssetsToSave ?? {})).toEqual([PHOTO, image]);
+        expect(result.missingImages).toEqual([]);
+      });
+    });
+
+    test.each([
+      ['media.json is rejected', true],
+      ['the manifest does not list media.json', false],
+    ])('reports every image as missing when %s', async (_name, listed) => {
+      importMediaManifestMock.mockResolvedValue({ success: !listed, imagesImported: 0, errors: ['bad'] });
+      const files = createRemoteFiles();
+      if (!listed) files[`${baseUrl}_site/manifest.json`] = JSON.stringify(createUrlImportManifest(false));
+      mockRemoteFetch(files);
+
+      const result = await importSiteFromUrl(baseUrl);
+
+      expect(result.imageAssetsToSave).toEqual({});
+      expect(result.missingImages).toEqual([PHOTO]);
     });
   });
 });
