@@ -561,6 +561,36 @@ describe('EditContentPage', () => {
     expect(screen.queryByTestId('tiptap-editor')).not.toBeInTheDocument();
   });
 
+  test.each([
+    ['string', 'gone'],
+    ['object', { sort: 'date' }],
+  ])('an old collection page whose collection was deleted shows the notice (%s form)', async (_name, collection) => {
+    currentSite.manifest.collections = [
+      { id: 'news', name: 'News', contentPath: 'content/news', defaultItemLayout: 'post' },
+    ];
+    mockUseFileContent.mockReturnValue({
+      status: 'ready',
+      frontmatter: {
+        title: 'Posts',
+        layout: 'page',
+        collection,
+      },
+      slug: 'posts',
+      setSlug: vi.fn(),
+      handleFrontmatterChange: fileContent.handleFrontmatterChange,
+      replaceFrontmatter: fileContent.replaceFrontmatter,
+      onContentModified: fileContent.onContentModified,
+      applyPendingSlugChange: vi.fn(),
+      resetSlugChange: vi.fn(),
+      hasPendingSlugChange: false,
+    });
+
+    renderPage();
+
+    expect(await screen.findByText('This collection no longer exists')).toBeInTheDocument();
+    expect(screen.queryByTestId('tiptap-editor')).not.toBeInTheDocument();
+  });
+
   test('keeps the body editor when the toggle is disabled', async () => {
     mockUseFileContent.mockReturnValue({
       status: 'ready',

@@ -6,7 +6,7 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom';
 // Global State and UI Management
 import { useAppStore } from '@/core/state/useAppStore';
 import { type AppStore } from '@/core/state/useAppStore';
-import { type ImageRef, type MarkdownFrontmatter } from '@/core/types';
+import { type ImageRef, type MarkdownFrontmatter, type StructureNode } from '@/core/types';
 
 // UI Components
 import { Button } from '@/core/components/ui/button';
@@ -35,6 +35,7 @@ import {
   shouldReinitializeEditorSession,
 } from '@/features/editor/utils/editorContent';
 import { shouldUseCollectionDisplayEditor } from '@/features/editor/utils/editorRoute';
+import { getPageListing } from '@/core/services/collectionPage.service';
 import { useEditor } from '@/features/editor/contexts/useEditor';
 import { getContentFileRaw } from '@/core/services/localFileSystem.service';
 import { parseMarkdownString } from '@/core/libraries/markdownParser';
@@ -61,6 +62,18 @@ function EditorLoadingSkeleton() {
 
 }
 
+
+/** The slug of the structure node at a path, used to resolve the old object-form collection field. */
+function findPageSlug(nodes: StructureNode[], path: string): string | undefined {
+  for (const node of nodes) {
+    if (node.path === path) return node.slug;
+    if (node.children) {
+      const nested = findPageSlug(node.children, path);
+      if (nested !== undefined) return nested;
+    }
+  }
+  return undefined;
+}
 
 /**
  * The internal component that contains the core editor logic and UI.
@@ -415,10 +428,20 @@ function EditContentPageInternal() {
   const layoutFiles = useMemo(() => site?.layoutFiles, [site?.layoutFiles]);
   const themeFiles = useMemo(() => site?.themeFiles, [site?.themeFiles]);
   const isCollectionDisplayPage = shouldUseCollectionDisplayEditor(frontmatter, collectionContext);
+  const pageListing = frontmatter ? getPageListing(frontmatter) : null;
+  const legacyObjectCollection =
+    typeof frontmatter?.collection === 'object' && frontmatter.collection !== null;
+  const listedIds = pageListing?.collectionIds ?? [];
+  const collectionIdsToCheck =
+    listedIds.length > 0
+      ? listedIds
+      : legacyObjectCollection
+        ? [findPageSlug(siteStructure, filePath) ?? slug]
+        : [];
   const missingCollection =
     isCollectionDisplayPage &&
-    Boolean(frontmatter?.layoutConfig?.collectionId) &&
-    !siteCollections.some((collection) => collection.id === frontmatter?.layoutConfig?.collectionId);
+    collectionIdsToCheck.length > 0 &&
+    !collectionIdsToCheck.some((id) => siteCollections.some((collection) => collection.id === id));
 
   // Initialize editor with content when data is ready
   useEffect(() => {
