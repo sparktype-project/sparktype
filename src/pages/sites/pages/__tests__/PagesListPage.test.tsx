@@ -113,7 +113,7 @@ describe('PagesListPage', () => {
     renderPage(listingSite);
 
     const newsRow = screen.getByRole('link', { name: 'News' }).closest('tr')!;
-    expect(within(newsRow).getByLabelText('Collection page')).toBeInTheDocument();
+    expect(within(newsRow).getByRole('img', { name: 'Collection page' })).toBeInTheDocument();
     expect(within(newsRow).getByText('Lists News · 12 items')).toBeInTheDocument();
 
     const mixedRow = screen.getByRole('link', { name: 'Mixed' }).closest('tr')!;
