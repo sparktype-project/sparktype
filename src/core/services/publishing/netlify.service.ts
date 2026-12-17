@@ -83,8 +83,6 @@ export class NetlifyProvider extends BaseProvider {
     return created.id;
   }
 
-  // `siteId` is unused since the proxy went; the parameter goes with the proxy settings UI.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async validateConfig(config: Record<string, unknown>): Promise<ValidationResult> {
     const fields = this.validateRequiredFields(config, ['apiToken']);
     if (!fields.valid) return fields;

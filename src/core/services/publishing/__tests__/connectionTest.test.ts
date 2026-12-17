@@ -59,7 +59,7 @@ describe('testProviderConnection', () => {
     expect(stub.requests).toEqual([]);
   });
 
-  test('Netlify: delegates to the provider’s validation ', async () => {
+  test('Netlify: delegates to the provider’s validation', async () => {
     netlifyValidateMock.mockResolvedValue({ valid: false, errors: ['Invalid API token'] });
 
     const result = await testProviderConnection('netlify', { apiToken: 'bad' });

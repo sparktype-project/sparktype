@@ -24,8 +24,7 @@ describe('buildPublishingSecrets', () => {
 
   test('writes only the Netlify token and drops any saved proxy settings', () => {
     // Secrets saved by older versions carried a "proxy settings" entry.
-    const legacyKey = ['proxy', 'Settings'].join('');
-    const site = { secrets: { publishing: { netlify: { apiToken: 'old', [legacyKey]: { customUrl: 'https://p.example' } } } } };
+    const site = { secrets: { publishing: { netlify: { apiToken: 'old', proxySettings: { customProxyUrl: 'https://p.example' } } } } };
     const netlify = { ...defaultNetlifyConfig(), apiToken: 'tok' };
     expect(buildPublishingSecrets(site as never, 'netlify', netlify, defaultGitHubConfig())).toEqual({
       publishing: { netlify: { apiToken: 'tok' } },

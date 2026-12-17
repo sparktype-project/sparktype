@@ -31,7 +31,7 @@ const CHOICES: { value: PublishingProvider; label: string; icon: typeof Download
  * First-run setup, shown when a site has no publishing provider. It reuses the settings page's
  * fields and save helpers, so credentials land in the same secrets store and the same manifest
  * keys. The provider is only written to the manifest once its connection test passes; secrets are
- * written first because Netlify's validation reads the proxy settings back from storage.
+ * written first so the token is kept even if the connection test fails.
  */
 export default function PublishSetup({ site, onComplete }: PublishSetupProps) {
   const updateManifest = useAppStore((state) => state.updateManifest);
