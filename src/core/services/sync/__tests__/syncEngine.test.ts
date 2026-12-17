@@ -98,11 +98,19 @@ async function flush(times = 10): Promise<void> {
   }
 }
 
+/**
+ * Polls until the predicate holds, or fails after a real-time deadline. The sync code hashes
+ * files with `crypto.subtle.digest`, which runs on the thread pool, so how many event-loop ticks
+ * the work needs depends on the platform (Linux CI needs far more than a Mac). A tick count would
+ * give up in milliseconds; `performance.now()` is not faked by the fake timers used here.
+ */
 async function flushUntil(
   predicate: () => boolean | Promise<boolean>,
   label = 'condition',
+  timeoutMs = 10_000,
 ): Promise<void> {
-  for (let index = 0; index < 500; index += 1) {
+  const deadline = performance.now() + timeoutMs;
+  while (performance.now() < deadline) {
     if (await predicate()) return;
     await tick();
   }
@@ -1793,7 +1801,7 @@ describe('sync engine', () => {
       lineSite('focus-pull'),
     );
     const stop = engine.start();
-    await flush(100);
+    await settleStart(fake, 'focus-pull');
 
     try {
       await pushDevice(fake, remoteSiteId, 1, {
@@ -1806,7 +1814,7 @@ describe('sync engine', () => {
         async () => (await storedState('focus-pull'))?.lastSyncedRevision === 2,
         'focus pull',
       );
-      await flush(50);
+      await flushUntil(() => storedStatus('focus-pull') === 'synced', 'focus pull settled');
 
       expect(await localContent('focus-pull', 'content/about.md')).toBe(
         'remote about\nbeta\ngamma',
@@ -1850,7 +1858,7 @@ describe('sync engine', () => {
       lineSite('focus-throttle'),
     );
     const stop = engine.start();
-    await flush(100);
+    await settleStart(fake, 'focus-throttle');
 
     try {
       let ourGetSiteCalls = 0;
