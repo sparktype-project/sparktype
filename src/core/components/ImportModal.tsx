@@ -94,7 +94,7 @@ export default function ImportModal({ open, onOpenChange, mode, onImport }: Impo
                 disabled={isImporting}
               />
               <p className="text-sm text-muted-foreground">
-                Leave empty to use the default branch (main/master)
+                Leave empty to use the repository's default branch.
               </p>
             </div>
           )}

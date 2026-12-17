@@ -1,6 +1,5 @@
 import JSZip from 'jszip';
 import type { LayoutManifest, Manifest, MediaManifest, ThemeManifest } from '@/core/types';
-import { forEachWithConcurrency } from '@/core/libraries/concurrency';
 import { parseMarkdownString } from '@/core/libraries/markdownParser';
 import { requiresAuthentication } from '../authPolicy.service';
 import {
@@ -15,6 +14,7 @@ import { importSiteFromZip } from '../siteBackup.service';
 import { flattenStructure } from '../fileTree.service';
 import type { AuthenticationResult, SiteAuthConfig } from '../webauthn.service';
 import { createRemoteFetcher, type RemoteFetcher } from './remoteFetcher';
+import { encodePath, loadAll } from './loadAll';
 import { processSiteZip, type ImportResult } from './siteZip';
 
 type AuthenticateSiteImport = (
@@ -22,7 +22,6 @@ type AuthenticateSiteImport = (
   authConfig: SiteAuthConfig
 ) => Promise<AuthenticationResult>;
 
-const MAX_CONCURRENT_REQUESTS = 6;
 const HTML_SNIFF_BYTES = 1024;
 const NOT_A_SITE = "This address isn't a Sparktype site. Check the address and try again.";
 
@@ -72,30 +71,6 @@ function isHtmlFile(data: ArrayBuffer): boolean {
 }
 
 /**
- * Runs `load` for every item, several at a time, and returns the results in the
- * order of `items`. After a failure no new item starts. Items start in order, so
- * the error thrown is always the one for the earliest failing item.
- */
-async function loadAll<T, R>(items: T[], load: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = [];
-  const failures: { index: number; error: unknown }[] = [];
-
-  await forEachWithConcurrency([...items.entries()], MAX_CONCURRENT_REQUESTS, async ([index, item]) => {
-    if (failures.length > 0) return;
-    try {
-      results[index] = await load(item);
-    } catch (error) {
-      failures.push({ index, error });
-    }
-  });
-
-  if (failures.length > 0) {
-    throw failures.reduce((first, next) => (next.index < first.index ? next : first)).error;
-  }
-  return results;
-}
-
-/**
  * The site's own files name every other path an import requests and stores, so
  * a path that could leave its folder stops the import before it is requested.
  */
@@ -106,11 +81,6 @@ function assertSafePaths(paths: string[], isSafe: (path: string) => boolean = is
       throw new Error(`This site lists a file with an unsafe path: ${path}`);
     }
   }
-}
-
-/** Encodes each segment once, so `#`, `?` and `%2e%2e` stay part of the file's name. */
-function encodePath(path: string): string {
-  return path.split('/').map(encodeURIComponent).join('/');
 }
 
 /** Reads files from one published site's `_site` folder. */
