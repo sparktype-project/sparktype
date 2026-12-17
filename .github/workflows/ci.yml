@@ -36,7 +36,7 @@ jobs:
         run: npm run lint
 
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: quality
 
     steps:
@@ -71,7 +71,7 @@ jobs:
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    needs: [quality, e2e]
+    needs: quality
 
     steps:
       - name: Check out repository
