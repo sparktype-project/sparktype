@@ -1,7 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
-import { createUnprotectedSite, gotoDashboard, uniqueName } from './support';
+import { type Page } from '@playwright/test';
+import { expect, test, createUnprotectedSite, gotoDashboard, uniqueName } from './support';
 
-async function newPage(page: Page, title: string, trigger: 'Create a page' | 'New page') {
+async function newPage(page: Page, title: string, trigger: 'Create your first page' | 'New page') {
   await page.getByRole('button', { name: trigger }).click();
   await page.getByLabel('Page title').fill(title);
   await page.getByRole('button', { name: 'Create page' }).click();
@@ -29,7 +29,7 @@ test('moving and renaming a page keep its old addresses working', async ({ page 
   await gotoDashboard(page);
   await createUnprotectedSite(page, uniqueName('Keep'));
 
-  await newPage(page, 'Welcome', 'Create a page');
+  await newPage(page, 'Welcome', 'Create your first page');
   await page.getByRole('link', { name: 'Back to pages' }).click();
   await newPage(page, 'About us', 'New page');
   await page.getByRole('link', { name: 'Back to pages' }).click();

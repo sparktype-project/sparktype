@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
-import { chooseZipPublishing, createFirstPage, createUnprotectedSite, gotoDashboard, uniqueName } from './support';
+
+import { expect, test, chooseZipPublishing, createFirstPage, createUnprotectedSite, gotoDashboard, uniqueName } from './support';
 
 test('blocks publishing a site that has no homepage', async ({ page }) => {
   await gotoDashboard(page);
@@ -20,6 +20,8 @@ test('publishes a ZIP after the checks pass, showing each step and the result', 
   const siteId = await createUnprotectedSite(page, uniqueName('ZIP Publish'));
   await createFirstPage(page, uniqueName('Welcome'));
 
+  // Publishing the site is offered from the Pages screen; the page editor only has page actions.
+  await page.getByRole('link', { name: 'Back to pages' }).click();
   await page.getByRole('button', { name: 'Publish site' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Publish site' });
@@ -41,8 +43,9 @@ test('publishes a ZIP after the checks pass, showing each step and the result', 
   expect(Object.keys(zip.files)).toContain('index.html');
 
   // The publish is recorded and its log is available on the Publishing settings page.
-  await page.goto(`/#/sites/${siteId}/settings/publishing`);
+  await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
+  await page.goto(`/#/sites/${siteId}/settings/publishing`);
   const history = page.getByRole('region', { name: 'Publish history' });
   await expect(history.getByText('Published', { exact: true })).toBeVisible();
   await history.getByText('Show log').click();

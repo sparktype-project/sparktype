@@ -1,7 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
-import { createUnprotectedSite, gotoDashboard, uniqueName } from './support';
+import { type Page } from '@playwright/test';
+import { expect, isExpectedConsoleError, test, createUnprotectedSite, gotoDashboard, uniqueName } from './support';
 
-async function newPage(page: Page, title: string, trigger: 'Create a page' | 'New page') {
+async function newPage(page: Page, title: string, trigger: 'Create your first page' | 'New page') {
   await page.getByRole('button', { name: trigger }).click();
   await page.getByLabel('Page title').fill(title);
   await page.getByRole('button', { name: 'Create page' }).click();
@@ -15,10 +15,11 @@ test('Pages screen, single-column editor, parent picker and the Menus eye', asyn
   page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
 
   await gotoDashboard(page);
-  const siteId = await createUnprotectedSite(page, uniqueName('Pages'));
+  const siteTitle = uniqueName('Pages');
+  const siteId = await createUnprotectedSite(page, siteTitle);
 
   // The first page of a site is its homepage (and cannot be a parent).
-  await newPage(page, 'Welcome', 'Create a page');
+  await newPage(page, 'Welcome', 'Create your first page');
   await page.getByRole('link', { name: 'Back to pages' }).click();
   await expect(page).toHaveURL(/#\/sites\/.+\/pages$/);
 
@@ -65,15 +66,17 @@ test('Pages screen, single-column editor, parent picker and the Menus eye', asyn
   await page.goto(`/#/sites/${siteId}/edit`);
   await expect(page).toHaveURL(/#\/sites\/.+\/pages$/);
 
-  // A brand-new site is not nagged about backups.
-  await expect(page.getByText(/backed up|Back up/)).toHaveCount(0);
+  // A brand-new site is not nagged about an overdue backup. (The slim storage notice is separate:
+  // it shows whenever the browser refuses persistent storage, as headless Chromium does.)
+  await expect(page.getByRole('region', { name: 'Backup reminder' })).toHaveCount(0);
+  await expect(page.getByText(/could use a backup|Last backed up/)).toHaveCount(0);
 
   // Opening a site, from its bare address or from the dashboard, lands on Pages.
   await page.goto(`/#/sites/${siteId}`);
   await expect(page).toHaveURL(/#\/sites\/.+\/pages$/);
   await page.goto('/#/');
-  await page.getByRole('link', { name: /^Pages / }).first().click();
+  await page.getByRole('button', { name: siteTitle, exact: true }).click();
   await expect(page).toHaveURL(/#\/sites\/.+\/pages$/);
 
-  expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
+  expect(errors.filter((e) => !isExpectedConsoleError(e))).toEqual([]);
 });
