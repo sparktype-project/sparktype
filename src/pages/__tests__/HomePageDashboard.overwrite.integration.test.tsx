@@ -51,6 +51,13 @@ vi.mock('@/core/services/siteBackup.service', () => ({
   exportSiteBackup: vi.fn(),
 }));
 
+const urlImportMock = vi.hoisted(() => vi.fn());
+
+vi.mock('@/core/services/remoteImport.service', () => ({
+  importSiteFromUrl: urlImportMock,
+  importSiteFromGitHub: vi.fn(),
+}));
+
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
@@ -84,7 +91,8 @@ vi.mock('@/core/components/UnifiedHeader', () => ({
 
 vi.mock('@/core/components/ImportModal', () => ({
   __esModule: true,
-  default: () => null,
+  default: ({ open, onImport }: { open: boolean; onImport: (value: string) => Promise<void> }) =>
+    open ? <button onClick={() => void onImport('www.example.com')}>Import this URL</button> : null,
 }));
 
 function importedManifestFor(siteId: string): Manifest {
@@ -123,6 +131,10 @@ describe('site import persistence', () => {
   beforeEach(async () => {
     resetInMemoryBlobStore();
     importMock.mockReset();
+    urlImportMock.mockReset();
+    vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.warning).mockClear();
+    vi.mocked(toast.error).mockClear();
     useAppStore.setState({ sites: [], loadingSites: new Set<string>() });
     await deleteSite(OVERWRITE_SITE_ID);
     await deleteSite(FRESH_SITE_ID);
@@ -223,5 +235,78 @@ describe('site import persistence', () => {
     expect(Object.keys((await getImageRegistry(FRESH_SITE_ID)).images)).toEqual([
       'assets/originals/remote.jpg',
     ]);
+  });
+
+  describe('images missing from an imported URL', () => {
+    const ONE_MISSING = "1 image couldn't be found on the site and wasn't imported.";
+
+    async function importFromUrl(siteId: string, missingImages: string[]) {
+      urlImportMock.mockResolvedValue({
+        siteId,
+        manifest: { ...importedManifestFor(siteId), title: 'URL Site' },
+        contentFiles: [],
+        secrets: {},
+        imageAssetsToSave: { 'assets/originals/new.jpg': new Blob(['new-bytes']) },
+        missingImages,
+      });
+      render(
+        <MemoryRouter>
+          <HomePageDashboard />
+        </MemoryRouter>
+      );
+      const user = userEvent.setup();
+      await user.click(screen.getAllByRole('button', { name: 'Import' })[0]);
+      await user.click(screen.getByRole('menuitem', { name: 'Import from URL' }));
+      await user.click(screen.getByRole('button', { name: 'Import this URL' }));
+      return user;
+    }
+
+    // Matched by title: an earlier test's import can finish, and toast, after that test ends.
+    const waitForSuccess = () =>
+      waitFor(() => expect(toast.success).toHaveBeenCalledWith('Site "URL Site" imported successfully!'), {
+        timeout: 5000,
+      });
+
+    test.each([
+      [['a.png'], ONE_MISSING],
+      [['a.png', 'b.png'], "2 images couldn't be found on the site and weren't imported."],
+    ])('warns after a first import with %j missing', { timeout: 20000 }, async (missing, message) => {
+      await importFromUrl(FRESH_SITE_ID, missing);
+      await waitForSuccess();
+
+      expect(vi.mocked(toast.warning).mock.calls).toEqual([[message]]);
+      // It describes the import, so it must not become part of the site.
+      expect(useAppStore.getState().getSiteById(FRESH_SITE_ID)).not.toHaveProperty('missingImages');
+    });
+
+    test('says nothing when every image was found', { timeout: 20000 }, async () => {
+      await importFromUrl(FRESH_SITE_ID, []);
+      await waitForSuccess();
+
+      expect(toast.warning).not.toHaveBeenCalled();
+    });
+
+    test('warns after an overwrite, once it is confirmed', { timeout: 20000 }, async () => {
+      await saveSite(createSiteFixture('basicSite', { siteId: OVERWRITE_SITE_ID }));
+      await useAppStore.getState().initializeSites();
+      // Storage failures from earlier tests raise their own warning on load.
+      vi.mocked(toast.warning).mockClear();
+
+      const user = await importFromUrl(OVERWRITE_SITE_ID, ['a.png']);
+      const overwrite = await screen.findByRole('button', { name: /overwrite/i }, { timeout: 5000 });
+      expect(toast.warning).not.toHaveBeenCalled();
+      await user.click(overwrite);
+      await waitForSuccess();
+
+      expect(vi.mocked(toast.warning).mock.calls).toEqual([[ONE_MISSING]]);
+    });
+
+    test('does not warn when saving the site fails', { timeout: 20000 }, async () => {
+      failBlobWrites(new Error('storage offline'));
+      await importFromUrl(FRESH_SITE_ID, ['a.png']);
+      await waitFor(() => expect(toast.error).toHaveBeenCalled(), { timeout: 5000 });
+
+      expect(toast.warning).not.toHaveBeenCalled();
+    });
   });
 });

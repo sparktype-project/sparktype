@@ -63,14 +63,19 @@ Variables are read at build time by Vite (`.env`, `.env.local`, or the shell):
   tests, when it is unset, the editor falls back to Cloudflare's always-pass test key
   `1x00000000000000000000AA`. A production build without a key shows the failed-captcha state
   and logs an error.
+- `VITE_SPARKTYPE_PROXY_URL`: the import proxy's origin. Defaults to `https://proxy.sparktype.org`.
+  The proxy only answers the origins it is configured to allow.
 
 ### Hosting
 
 The app is deployed to Cloudflare Workers static assets at `app.sparktype.org`, configured in
 `wrangler.jsonc` with response headers in `public/_headers`. The `deploy` job in
 `.github/workflows/ci.yml` runs on pushes to `main` once the tests pass and needs the secrets
-`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Cross-origin remote import is unavailable in
-production until its proxy (`netlify/functions/remote-import.mjs`) is rehosted.
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+
+Importing from a URL reads the site directly, and goes through the import proxy when the site does
+not allow that. The proxy is a separate Cloudflare Worker, kept in the
+[`sparktype-project/proxy`](https://github.com/sparktype-project/proxy) repo.
 
 ### Notes
 

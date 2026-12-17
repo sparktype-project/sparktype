@@ -2,10 +2,9 @@ import { defineConfig } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 import { createThemePreviewReloadPlugin } from './src/dev/themePreviewReloadPlugin';
-import { createRemoteImportProxyPlugin } from './src/dev/remoteImportProxyPlugin';
 
 export default defineConfig({
-  plugins: [tailwindcss(), createThemePreviewReloadPlugin(), createRemoteImportProxyPlugin()],
+  plugins: [tailwindcss(), createThemePreviewReloadPlugin()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

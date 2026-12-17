@@ -26,7 +26,7 @@ async function createSiteArchive(includeMedia = true): Promise<ArrayBuffer> {
       dataFiles: includeMedia ? ['data/media.json'] : [],
     })
   );
-  zip.file('_site/secrets.json', JSON.stringify({}));
+  zip.file('_site/secrets.json', JSON.stringify({ publishing: { token: 'secret' } }));
   zip.file(
     '_site/content/home.md',
     stringifyToMarkdown({ title: 'Home', layout: 'page', homepage: true }, 'Hello import')
@@ -92,11 +92,11 @@ describe('remoteImport.service', () => {
         validateReferences: false,
       })
     );
-    expect(result.contentFiles).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ path: 'content/home.md', slug: 'home' }),
-      ])
-    );
+    // Only files under content/: the manifest and media index are not pages.
+    expect(result.contentFiles).toEqual([
+      expect.objectContaining({ path: 'content/home.md', slug: 'home' }),
+    ]);
+    expect(result.secrets).toEqual({});
     expect(result.imageAssetsToSave).toEqual({
       'assets/originals/photo.jpg': expect.any(Blob),
     });
@@ -235,24 +235,56 @@ describe('remoteImport.service', () => {
       return files;
     }
 
-    function mockRemoteFetch(files: Record<string, string | Uint8Array>) {
+    interface FetchOptions {
+      /** Milliseconds before a URL answers. */
+      delay?: (url: string) => number;
+      /** What the host sends for a file it doesn't have. A 404 when omitted. */
+      fallback?: string;
+    }
+
+    function mockRemoteFetch(files: Record<string, string | Uint8Array>, options: FetchOptions = {}) {
+      const stats = { urls: [] as string[], inFlight: 0, maxInFlight: 0 };
       vi.stubGlobal(
         'fetch',
         vi.fn(async (input: string | URL) => {
-          const requestedUrl = input.toString();
-          const url = requestedUrl.startsWith('/.netlify/functions/remote-import?url=')
-            ? decodeURIComponent(requestedUrl.split('?url=')[1] || '')
-            : requestedUrl;
-          const file = files[url];
+          const url = input.toString();
+          stats.urls.push(url);
+          stats.inFlight += 1;
+          stats.maxInFlight = Math.max(stats.maxInFlight, stats.inFlight);
+          await new Promise((resolve) => setTimeout(resolve, options.delay?.(url) ?? 0));
+          stats.inFlight -= 1;
 
+          const file = files[url] ?? options.fallback;
           if (file === undefined) {
             return new Response('Not found', { status: 404, statusText: 'Not Found' });
           }
-
           return new Response(file, { status: 200, statusText: 'OK' });
         })
       );
+      return stats;
     }
+
+    const HOME_PAGE = '<!doctype html><html><body>Home</body></html>';
+    const PHOTO = 'assets/originals/photo.jpg';
+
+    /** Replaces the site's content with `count` posts and returns their paths in manifest order. */
+    function usePosts(files: Record<string, string | Uint8Array>, count: number): string[] {
+      const paths = Array.from({ length: count }, (_, i) => `content/blog/post-${i}.md`);
+      const manifest = createUrlImportManifest();
+      manifest.structure = [];
+      manifest.collectionItems = paths.map((path, i) => ({
+        collectionId: 'blog', slug: `post-${i}`, path, title: `Post ${i}`, url: '',
+      }));
+      files[`${baseUrl}_site/manifest.json`] = JSON.stringify(manifest);
+      for (const path of paths) {
+        files[`${baseUrl}_site/${path}`] = stringifyToMarkdown({ title: path, layout: 'page' }, 'Body');
+      }
+      return paths;
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
 
     test('imports a site from URL through the existing ZIP processing path', async () => {
       importMediaManifestMock.mockResolvedValue({
@@ -260,7 +292,7 @@ describe('remoteImport.service', () => {
         imagesImported: 1,
         errors: [],
       });
-      mockRemoteFetch(createRemoteFiles());
+      const { urls } = mockRemoteFetch(createRemoteFiles());
 
       const result = await importSiteFromUrl(baseUrl);
 
@@ -278,7 +310,9 @@ describe('remoteImport.service', () => {
           expect.objectContaining({ path: 'themes/starter/layouts/blog-post/index.hbs' }),
         ])
       );
-      expect(result.secrets).toEqual({ publishing: { token: 'secret' } });
+      expect(result.secrets).toEqual({});
+      expect(urls).not.toContain(`${baseUrl}_site/secrets.json`);
+      expect(result.missingImages).toEqual([]);
       expect(result.imageAssetsToSave).toEqual({
         'assets/originals/photo.jpg': expect.any(Blob),
       });
@@ -291,8 +325,11 @@ describe('remoteImport.service', () => {
         imagesImported: 1,
         errors: [],
       });
-      mockRemoteFetch(createRemoteFiles({ requiresAuth: true }));
-      const authenticate = vi.fn().mockResolvedValue({ success: true, credentialId: 'cred-1' });
+      const { urls } = mockRemoteFetch(createRemoteFiles({ requiresAuth: true }));
+      const authenticate = vi.fn(async () => {
+        expect(urls).toEqual([`${baseUrl}_site/manifest.json`]);
+        return { success: true, credentialId: 'cred-1' };
+      });
 
       await importSiteFromUrl(baseUrl, authenticate);
 
@@ -350,6 +387,136 @@ describe('remoteImport.service', () => {
 
       expect(result.secrets).toEqual({});
       expect(result.imageAssetsToSave).toEqual({});
+    });
+
+    test.each([
+      ['www.example.com/site', 'https://www.example.com/site/'],
+      ['example.com:8443/site', 'https://example.com:8443/site/'],
+      ['http://example.com/site?x=1#top', 'http://example.com/site/'],
+    ])('fetches %s as %s', async (typed, base) => {
+      const { urls } = mockRemoteFetch({});
+
+      await expect(importSiteFromUrl(typed)).rejects.toThrow('404');
+
+      expect(urls).toEqual([`${base}_site/manifest.json`]);
+    });
+
+    test('rejects addresses that are not web addresses', async () => {
+      const { urls } = mockRemoteFetch({});
+
+      await expect(importSiteFromUrl('ftp://example.com/site')).rejects.toThrow('Invalid site URL');
+      expect(urls).toEqual([]);
+    });
+
+    test.each([
+      ['HTML', HOME_PAGE],
+      ['HTML after a comment', `\n<!-- built by x -->\n<html lang="en"></html>`],
+    ])('says the address is not a Sparktype site when the manifest is %s', async (_name, body) => {
+      mockRemoteFetch({}, { fallback: body });
+
+      await expect(importSiteFromUrl(baseUrl)).rejects.toThrow(
+        "Failed to import site from URL: This address isn't a Sparktype site. Check the address and try again."
+      );
+    });
+
+    test('imports the rest of the site when an image is missing', async () => {
+      importMediaManifestMock.mockResolvedValue({ success: true, imagesImported: 1, errors: [] });
+      const files = createRemoteFiles();
+      delete files[`${baseUrl}_site/${PHOTO}`];
+      mockRemoteFetch(files);
+
+      const result = await importSiteFromUrl(baseUrl);
+
+      expect(result.missingImages).toEqual([PHOTO]);
+      expect(result.imageAssetsToSave).toEqual({});
+      expect(result.contentFiles).toHaveLength(2);
+    });
+
+    test('counts an image the host answers with its home page as missing', async () => {
+      importMediaManifestMock.mockResolvedValue({ success: true, imagesImported: 1, errors: [] });
+      const files = createRemoteFiles();
+      delete files[`${baseUrl}_site/${PHOTO}`];
+      mockRemoteFetch(files, { fallback: HOME_PAGE });
+
+      const result = await importSiteFromUrl(baseUrl);
+
+      expect(result.missingImages).toEqual([PHOTO]);
+      expect(result.imageAssetsToSave).toEqual({});
+    });
+
+    test('keeps SVG images, which are also markup', async () => {
+      importMediaManifestMock.mockResolvedValue({ success: true, imagesImported: 1, errors: [] });
+      const files = createRemoteFiles();
+      files[`${baseUrl}_site/${PHOTO}`] = '<?xml version="1.0"?><!DOCTYPE svg><svg></svg>';
+      mockRemoteFetch(files);
+
+      const result = await importSiteFromUrl(baseUrl);
+
+      expect(result.missingImages).toEqual([]);
+      expect(Object.keys(result.imageAssetsToSave ?? {})).toEqual([PHOTO]);
+    });
+
+    test.each([
+      ['the home page', HOME_PAGE],
+      ['broken JSON', '{"images":'],
+    ])('imports without images when media.json is %s', async (_name, body) => {
+      const files = createRemoteFiles();
+      files[`${baseUrl}_site/data/media.json`] = body;
+      mockRemoteFetch(files);
+
+      const result = await importSiteFromUrl(baseUrl);
+
+      expect(result.dataFiles).toEqual({});
+      expect(result.imageAssetsToSave).toEqual({});
+      expect(result.missingImages).toEqual([]);
+    });
+
+    test('does not import the home page in place of a content file', async () => {
+      const files = createRemoteFiles();
+      delete files[`${baseUrl}_site/content/blog/post-1.md`];
+      mockRemoteFetch(files, { fallback: HOME_PAGE });
+
+      await expect(importSiteFromUrl(baseUrl)).rejects.toThrow(
+        'Failed to import site from URL: Failed to fetch required content file "content/blog/post-1.md"'
+      );
+    });
+
+    test('fetches several files at once, but never more than 6', async () => {
+      importMediaManifestMock.mockResolvedValue({ success: true, imagesImported: 1, errors: [] });
+      const files = createRemoteFiles();
+      usePosts(files, 20);
+      const stats = mockRemoteFetch(files, { delay: () => 2 });
+
+      await importSiteFromUrl(baseUrl);
+
+      expect(stats.maxInFlight).toBeGreaterThan(1);
+      expect(stats.maxInFlight).toBeLessThanOrEqual(6);
+    });
+
+    test('keeps manifest order however quickly each file arrives', async () => {
+      importMediaManifestMock.mockResolvedValue({ success: true, imagesImported: 1, errors: [] });
+      const files = createRemoteFiles();
+      const paths = usePosts(files, 6);
+      mockRemoteFetch(files, {
+        delay: (url) => Math.max(0, 5 - paths.findIndex((path) => url.endsWith(path))) * 5,
+      });
+
+      const result = await importSiteFromUrl(baseUrl);
+
+      expect(result.contentFiles?.map((file) => file.path)).toEqual(paths);
+    });
+
+    test('reports the first missing file in manifest order and stops fetching', async () => {
+      const files = createRemoteFiles();
+      const paths = usePosts(files, 20);
+      delete files[`${baseUrl}_site/${paths[1]}`];
+      delete files[`${baseUrl}_site/${paths[3]}`];
+      const { urls } = mockRemoteFetch(files, { delay: (url) => (url.endsWith(paths[1]) ? 20 : 2) });
+
+      await expect(importSiteFromUrl(baseUrl)).rejects.toThrow(
+        `Failed to fetch required content file "${paths[1]}": 404 Not Found`
+      );
+      expect(urls.length).toBeLessThan(20);
     });
   });
 });

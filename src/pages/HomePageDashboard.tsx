@@ -15,7 +15,7 @@ import { useBackupExport } from '@/features/backup/useBackupExport';
 import { restoreImportedImageRegistry } from '@/core/services/backup/backupImport';
 import { loadSiteSecretsFromDb, saveSiteSecretsToDb, type SiteSecrets } from '@/core/services/siteSecrets.service';
 import { MEDIA_INDEX_PATH } from '@/core/services/backup/backupFormat';
-import { importSiteFromGitHub, importSiteFromUrl } from '@/core/services/remoteImport.service';
+import { importSiteFromGitHub, importSiteFromUrl, type ImportResult } from '@/core/services/remoteImport.service';
 import { saveAllImageAssetsForSite, getManifestById } from '@/core/services/localFileSystem.service';
 import { cloudSiteCount, useAccountStore } from '@/core/services/sync/accountStore';
 
@@ -70,6 +70,12 @@ function hasSecrets(secrets: SiteSecrets | undefined): secrets is SiteSecrets {
   return !!secrets && Object.keys(secrets).length > 0;
 }
 
+function missingImagesMessage(count: number): string {
+  return count === 1
+    ? "1 image couldn't be found on the site and wasn't imported."
+    : `${count} images couldn't be found on the site and weren't imported.`;
+}
+
 export default function HomePageDashboard() {
   const navigate = useNavigate();
 
@@ -105,9 +111,7 @@ export default function HomePageDashboard() {
   const [query, setQuery] = useState('');
   const [isImporting, setIsImporting] = useState(false);
   const [isOverwriteDialogOpen, setIsOverwriteDialogOpen] = useState(false);
-  const [importedData, setImportedData] = useState<
-    (LocalSiteData & { imageAssetsToSave?: Record<string, Blob> }) | null
-  >(null);
+  const [importedData, setImportedData] = useState<ImportResult | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createInitial, setCreateInitial] = useState<CreateSiteDialogInitial | undefined>();
   const [isSignInOpen, setIsSignInOpen] = useState(false);
@@ -206,8 +210,8 @@ export default function HomePageDashboard() {
   });
 
   const finishImport = useCallback(
-    async (data: LocalSiteData & { imageAssetsToSave?: Record<string, Blob> }) => {
-      const { imageAssetsToSave, ...siteDataToSave } = data;
+    async (data: ImportResult) => {
+      const { imageAssetsToSave, missingImages = [], ...siteDataToSave } = data;
       const { siteId } = siteDataToSave;
       let clearedPreviousSite = false;
       let previousSecrets: SiteSecrets = {};
@@ -246,6 +250,7 @@ export default function HomePageDashboard() {
           await restoreImportedImageRegistry(siteId, mediaIndexJson);
         }
         toast.success(`Site "${data.manifest.title}" imported successfully!`);
+        if (missingImages.length > 0) toast.warning(missingImagesMessage(missingImages.length));
       } catch (error) {
         console.error('Error finishing site import:', error);
         // The delete or a secrets write may have removed the saved tokens. Try
