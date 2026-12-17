@@ -16,7 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { FileText, LayoutList, Plus } from 'lucide-react';
 import { type MarkdownFrontmatter } from '@/core/types';
 import { DEFAULT_PAGE_LAYOUT_PATH } from '@/config/editorConfig';
-import { isSlugTaken } from '@/core/services/collectionPage.service';
+import { cleanPageAddress, isSlugTaken } from '@/core/services/collectionPage.service';
 import { getCollections } from '@/core/services/collections.service';
 import CreateCollectionDialog from '@/features/editor/components/CreateCollectionDialog';
 
@@ -145,16 +145,20 @@ export default function NewPageDialog({ siteId, children, onComplete, open, onOp
   };
 
   const trimmedAddress = address.trim();
+  const cleanedAddress = kind === 'collection' && trimmedAddress !== '' ? cleanPageAddress(trimmedAddress) : '';
+  const slashInvalid = kind === 'collection' && cleanedAddress === null;
+  const effectiveAddress = cleanedAddress ?? '';
   const addressTaken =
     kind === 'collection' &&
-    trimmedAddress !== '' &&
-    isSlugTaken({ contentFiles: site?.contentFiles }, trimmedAddress);
+    effectiveAddress !== '' &&
+    isSlugTaken({ contentFiles: site?.contentFiles }, effectiveAddress);
   const collectionInvalid =
     kind === 'collection' &&
     (collections.length === 0 ||
       !collectionId ||
       !collectionTitle.trim() ||
       !trimmedAddress ||
+      effectiveAddress === '' ||
       addressTaken);
 
   const handleCreatePage = async (e?: React.FormEvent) => {
@@ -167,11 +171,11 @@ export default function NewPageDialog({ siteId, children, onComplete, open, onOp
         const result = await createCollectionPage(siteId, {
           collectionId,
           title: collectionTitle.trim(),
-          slug: trimmedAddress,
+          slug: effectiveAddress,
         });
         if (!result.ok) {
           if (result.reason === 'address-taken') {
-            toast.error(`A page at /${trimmedAddress} already exists. Choose another address.`);
+            toast.error(`A page at /${effectiveAddress} already exists. Choose another address.`);
           } else if (result.reason === 'no-such-collection') {
             toast.error('That collection no longer exists.');
           } else {
@@ -355,14 +359,18 @@ export default function NewPageDialog({ siteId, children, onComplete, open, onOp
                         setAddressEdited(true);
                       }}
                       placeholder="e.g., news"
-                      aria-invalid={addressTaken || undefined}
-                      aria-describedby={addressTaken ? 'collection-address-error' : undefined}
+                      aria-invalid={slashInvalid || addressTaken || undefined}
+                      aria-describedby={slashInvalid || addressTaken ? 'collection-address-error' : undefined}
                     />
-                    {addressTaken && (
+                    {slashInvalid ? (
                       <p id="collection-address-error" role="alert" className="text-sm text-destructive">
-                        A page at /{trimmedAddress} already exists. Choose another address.
+                        Address can&apos;t contain a slash.
                       </p>
-                    )}
+                    ) : addressTaken ? (
+                      <p id="collection-address-error" role="alert" className="text-sm text-destructive">
+                        A page at /{effectiveAddress} already exists. Choose another address.
+                      </p>
+                    ) : null}
                   </div>
                 </>
               )}

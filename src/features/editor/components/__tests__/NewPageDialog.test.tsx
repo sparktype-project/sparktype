@@ -169,6 +169,59 @@ describe('NewPageDialog collection pages', () => {
     expect(screen.getByRole('button', { name: 'Create page' })).toBeDisabled();
   });
 
+  test('cleans the typed address before checking and saving it', async () => {
+    createCollectionPage.mockResolvedValue({
+      ok: true,
+      path: 'content/news-archive.md',
+      slug: 'news-archive',
+    });
+    renderDialog();
+    await userEvent.click(screen.getByRole('radio', { name: 'Collection page' }));
+    const address = screen.getByLabelText('Address');
+    await userEvent.clear(address);
+    await userEvent.type(address, 'News Archive');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Create page' }));
+
+    await waitFor(() =>
+      expect(createCollectionPage).toHaveBeenCalledWith('s1', {
+        collectionId: 'news',
+        title: 'News',
+        slug: 'news-archive',
+      }),
+    );
+  });
+
+  test('cleans a leading slash from a pasted address', async () => {
+    renderDialog();
+    await userEvent.click(screen.getByRole('radio', { name: 'Collection page' }));
+    const address = screen.getByLabelText('Address');
+    await userEvent.clear(address);
+    await userEvent.type(address, '/news');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Create page' }));
+
+    await waitFor(() =>
+      expect(createCollectionPage).toHaveBeenCalledWith('s1', {
+        collectionId: 'news',
+        title: 'News',
+        slug: 'news',
+      }),
+    );
+  });
+
+  test('refuses an address containing a slash with an inline error and disables Create page', async () => {
+    renderDialog();
+    await userEvent.click(screen.getByRole('radio', { name: 'Collection page' }));
+    const address = screen.getByLabelText('Address');
+    await userEvent.clear(address);
+    await userEvent.type(address, 'news/featured');
+
+    expect(screen.getByText("Address can't contain a slash.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create page' })).toBeDisabled();
+    expect(createCollectionPage).not.toHaveBeenCalled();
+  });
+
   test('creates the collection page with its collection, title and address, then opens its editor', async () => {
     createCollectionPage.mockResolvedValue({
       ok: true,

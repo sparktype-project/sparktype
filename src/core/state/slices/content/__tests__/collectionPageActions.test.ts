@@ -189,9 +189,12 @@ describe('createCollectionPage', () => {
     expect(result).toEqual({ ok: false, reason: 'save-failed' });
   });
 
-  test('the save path does not mark the new listing as a collection item, even inside the collection directory', async () => {
+  test('refuses a slug containing a slash and changes nothing', async () => {
     const store = await storeWithSite('cp-not-item');
     const siteId = 'cp-not-item';
+    const before = store.getState().getSiteById(siteId)!;
+    const fileCount = before.contentFiles?.length;
+    const structureCount = before.manifest.structure.length;
 
     const result = await store.getState().createCollectionPage(siteId, {
       collectionId: 'news',
@@ -199,9 +202,35 @@ describe('createCollectionPage', () => {
       slug: 'news/featured',
     });
 
-    expect(result).toEqual({ ok: true, path: 'content/news/featured.md', slug: 'news/featured' });
-    const site = store.getState().getSiteById(siteId)!;
-    expect(site.manifest.structure.some((node) => node.path === 'content/news/featured.md')).toBe(true);
-    expect(site.manifest.collectionItems?.some((item) => item.path === 'content/news/featured.md')).toBe(false);
+    expect(result).toEqual({ ok: false, reason: 'invalid-address' });
+    const after = store.getState().getSiteById(siteId)!;
+    expect(after.contentFiles?.length).toBe(fileCount);
+    expect(after.manifest.structure.length).toBe(structureCount);
+  });
+
+  test('cleans the address before the clash check and before saving', async () => {
+    const store = await storeWithSite('cp-cleaned-address');
+    const siteId = 'cp-cleaned-address';
+
+    const spaced = await store.getState().createCollectionPage(siteId, {
+      collectionId: 'news',
+      title: 'News Archive',
+      slug: 'News Archive',
+    });
+    expect(spaced).toEqual({ ok: true, path: 'content/news-archive.md', slug: 'news-archive' });
+
+    const leadingSlash = await store.getState().createCollectionPage(siteId, {
+      collectionId: 'news',
+      title: 'News',
+      slug: '/news',
+    });
+    expect(leadingSlash).toEqual({ ok: true, path: 'content/news.md', slug: 'news' });
+
+    const clash = await store.getState().createCollectionPage(siteId, {
+      collectionId: 'news',
+      title: 'Another archive',
+      slug: 'News Archive',
+    });
+    expect(clash).toEqual({ ok: false, reason: 'address-taken' });
   });
 });

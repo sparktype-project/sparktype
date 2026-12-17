@@ -1,4 +1,5 @@
 import type { LocalSiteData, MarkdownFrontmatter, StructureNode } from '@/core/types';
+import { slugify } from '@/core/libraries/utils';
 
 export interface PageListing {
   collectionIds: string[];
@@ -60,6 +61,17 @@ export function getListingPages(
 
   walk(site.manifest.structure ?? []);
   return pages;
+}
+
+/**
+ * Cleans a typed page address: trim spaces, allow a leading or trailing slash, and slugify.
+ * A slash left inside the address names a nested path, which a single page address cannot be,
+ * so it is refused with null.
+ */
+export function cleanPageAddress(value: string): string | null {
+  const trimmed = value.trim().replace(/^\/+/, '').replace(/\/+$/, '');
+  if (trimmed.includes('/')) return null;
+  return slugify(trimmed);
 }
 
 /** Whether any content file already uses the slug (the shared page address rule). */

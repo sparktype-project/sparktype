@@ -4,14 +4,14 @@ import yaml from 'js-yaml';
 
 import type { MarkdownFrontmatter } from '@/core/types';
 import { getCollection } from '@/core/services/collections.service';
-import { isSlugTaken } from '@/core/services/collectionPage.service';
+import { cleanPageAddress, isSlugTaken } from '@/core/services/collectionPage.service';
 import { getDefaultCollectionLayout } from '@/core/services/collectionLayout.service';
 import { slugify } from '@/core/libraries/utils';
 import type { ContentSlice, ContentSliceFragment } from '@/core/state/slices/contentSlice';
 
 export type CreateCollectionPageResult =
   | { ok: true; path: string; slug: string }
-  | { ok: false; reason: 'no-such-collection' | 'address-taken' | 'save-failed' };
+  | { ok: false; reason: 'no-such-collection' | 'address-taken' | 'invalid-address' | 'save-failed' };
 
 /**
  * Creates a collection listing page: a draft page with the first list layout and
@@ -31,7 +31,16 @@ export const createCollectionPageActions: ContentSliceFragment<
     const trimmedTitle = title?.trim();
     const resolvedTitle = trimmedTitle || collection.name;
     const trimmedSlug = requestedSlug?.trim();
-    const slug = trimmedSlug || (trimmedTitle ? slugify(trimmedTitle) : collection.id) || collection.id;
+    let slug: string;
+    if (trimmedSlug) {
+      const cleaned = cleanPageAddress(trimmedSlug);
+      if (cleaned === null || cleaned === '') {
+        return { ok: false, reason: 'invalid-address' };
+      }
+      slug = cleaned;
+    } else {
+      slug = (trimmedTitle ? slugify(trimmedTitle) : '') || collection.id;
+    }
 
     if (isSlugTaken(site, slug)) {
       return { ok: false, reason: 'address-taken' };
