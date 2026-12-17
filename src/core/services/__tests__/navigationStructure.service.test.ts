@@ -164,6 +164,45 @@ describe('navigationStructure.service', () => {
     ]);
   });
 
+  it('hides children for a new-style listing marked only by layoutConfig.collectionId', () => {
+    const blogNode = createNode('content/blog.md', {
+      title: 'Blog',
+      navOrder: 2,
+      children: [
+        createNode('content/blog/post-1.md', { title: 'Post 1', navOrder: 1 }),
+      ],
+    });
+
+    const siteData = createSiteData(
+      [
+        createNode('content/home.md', { title: 'Home', navOrder: 1 }),
+        blogNode,
+      ],
+      [
+        createContentFile('content/home.md'),
+        createContentFile('content/blog.md', {
+          layout: 'list',
+          layoutConfig: { collectionId: 'posts', layout: 'post' },
+        }),
+      ]
+    );
+
+    mockGeneratePreviewUrl
+      .mockReturnValueOnce('/preview/home')
+      .mockReturnValueOnce('/preview/blog');
+
+    const result = generateNavLinks(siteData, 'content/current.md', {
+      isExport: false,
+      siteRootPath: '/ignored',
+      forIframe: false,
+    });
+
+    expect(result).toEqual([
+      { href: '/preview/home', label: 'Home', children: [] },
+      { href: '/preview/blog', label: 'Blog', children: [] },
+    ]);
+  });
+
   it('generates relative export paths for homepage and child pages', () => {
     const siteData = createSiteData([
       createNode('content/home.md', { title: 'Home', navOrder: 1 }),

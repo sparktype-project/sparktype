@@ -40,6 +40,7 @@ export default function CollectionsListPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
+                <TableHead>Pages</TableHead>
                 <TableHead>Address</TableHead>
                 <TableHead>Items</TableHead>
                 <TableHead>Latest item</TableHead>
@@ -55,6 +56,23 @@ export default function CollectionsListPage() {
                     >
                       {collection.name}
                     </Link>
+                  </TableCell>
+                  <TableCell>
+                    {collection.pages.length === 0 ? (
+                      <span className="text-muted-foreground">None</span>
+                    ) : (
+                      <span className="flex items-center gap-1">
+                        <Link
+                          to={`/sites/${siteId}/collections/${collection.id}`}
+                          className="text-foreground hover:underline"
+                        >
+                          {collection.pages[0].title}
+                        </Link>
+                        {collection.pages.length > 1 && (
+                          <span className="text-muted-foreground">+{collection.pages.length - 1}</span>
+                        )}
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell className="text-muted-foreground">{collection.address}</TableCell>
                   <TableCell className="text-muted-foreground">{collection.itemCount}</TableCell>

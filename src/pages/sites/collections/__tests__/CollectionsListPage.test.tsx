@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { LocalSiteData } from '@/core/types';
@@ -38,6 +38,50 @@ describe('CollectionsListPage', () => {
     expect(screen.getByRole('link', { name: 'News' })).toHaveAttribute('href', '/sites/s1/collections/news');
     expect(screen.getByText('/news')).toBeInTheDocument();
     expect(screen.getByText('2')).toBeInTheDocument();
+  });
+
+  test('the Pages column links the first listing to the collection screen, shows +N and None', () => {
+    renderPage({
+      siteId: 's1',
+      manifest: {
+        siteId: 's1',
+        title: 'T',
+        structure: [
+          { type: 'page', title: 'Our news', slug: 'our-news', path: 'content/our-news.md', children: [] },
+          { type: 'page', title: 'Featured news', slug: 'featured-news', path: 'content/featured-news.md', children: [] },
+        ],
+        collections: [
+          { id: 'news', name: 'News', contentPath: 'content/news/', defaultItemLayout: 'post' },
+          { id: 'events', name: 'Events', contentPath: 'content/events/', defaultItemLayout: 'post' },
+        ],
+      },
+      contentFiles: [
+        {
+          path: 'content/our-news.md',
+          slug: 'our-news',
+          content: '',
+          frontmatter: { title: 'Our news', layout: 'list', layoutConfig: { collectionId: 'news', layout: 'post' } },
+        },
+        {
+          path: 'content/featured-news.md',
+          slug: 'featured-news',
+          content: '',
+          frontmatter: { title: 'Featured news', layout: 'list', layoutConfig: { collectionId: 'news', layout: 'post' } },
+        },
+      ],
+    } as unknown as LocalSiteData);
+
+    expect(screen.getByRole('columnheader', { name: 'Pages' })).toBeInTheDocument();
+    const newsRow = screen.getByRole('link', { name: 'News' }).closest('tr')!;
+    expect(within(newsRow).getByRole('link', { name: 'Our news' })).toHaveAttribute(
+      'href',
+      '/sites/s1/collections/news',
+    );
+    expect(within(newsRow).getByText('+1')).toBeInTheDocument();
+    expect(within(newsRow).queryByRole('button', { name: /Add page/ })).not.toBeInTheDocument();
+
+    const eventsRow = screen.getByRole('link', { name: 'Events' }).closest('tr')!;
+    expect(within(eventsRow).getByText('None')).toBeInTheDocument();
   });
 
   test('New collection opens the dialog', async () => {

@@ -33,6 +33,7 @@ const MenusPage = lazy(() => import('./pages/sites/menus/MenusPage'));
 const PagesListPage = lazy(() => import('./pages/sites/pages/PagesListPage'));
 const CollectionsListPage = lazy(() => import('./pages/sites/collections/CollectionsListPage'));
 const CollectionManagementPage = lazy(() => import('./pages/sites/collections/CollectionManagementPage')); // app/sites/[siteId]/collections/[collectionId]/page.tsx
+const TagGroupsListPage = lazy(() => import('./pages/sites/taggroups/TagGroupsListPage'));
 const TagGroupManagementPage = lazy(() => import('./pages/sites/taggroups/TagGroupManagementPage')); // app/sites/[siteId]/taggroups/[tagGroupId]/page.tsx
 const SettingsSectionLayout = lazy(() => import('@/pages/sites/settings/SettingsLayout')); // app/sites/[siteId]/settings/layout.tsx
 const SiteSettingsPage = lazy(() => import('@/pages/sites/settings/SiteDetailsPage'));         // app/sites/[siteId]/settings/page.tsx
@@ -182,6 +183,7 @@ export default function App() {
           <Route path="collections" element={<AuthGuard><CollectionsListPage /></AuthGuard>} />
           <Route path="collections/:collectionId" element={<AuthGuard><CollectionManagementPage /></AuthGuard>} />
           
+          <Route path="taggroups" element={<AuthGuard><TagGroupsListPage /></AuthGuard>} />
           <Route path="taggroups/:tagGroupId" element={<AuthGuard><TagGroupManagementPage /></AuthGuard>} />
             
           <Route path="collection/:collectionId/:slug" element={<ViewSitePage />} />

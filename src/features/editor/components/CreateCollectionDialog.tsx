@@ -9,6 +9,7 @@ import type { LayoutManifest } from '@/core/types';
 
 // UI Components
 import { Button } from '@/core/components/ui/button';
+import { Checkbox } from '@/core/components/ui/checkbox';
 import { Input } from '@/core/components/ui/input';
 import { Label } from '@/core/components/ui/label';
 import {
@@ -35,6 +36,8 @@ interface CreateCollectionDialogProps {
   siteId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Called after the collection is created and its dialog closes, e.g. to close a hosting dialog. */
+  onCreated?: () => void;
 }
 
 /**
@@ -46,6 +49,7 @@ export default function CreateCollectionDialog({
   siteId,
   open,
   onOpenChange,
+  onCreated,
 }: CreateCollectionDialogProps) {
   const navigate = useNavigate();
   const [isLoading, setIsLoading] = useState(false);
@@ -55,10 +59,12 @@ export default function CreateCollectionDialog({
   // Form state
   const [name, setName] = useState('');
   const [defaultItemLayout, setDefaultItemLayout] = useState('');
+  const [addPage, setAddPage] = useState(true);
 
   // Store actions
   const getSiteById = useAppStore(state => state.getSiteById);
   const updateManifest = useAppStore(state => state.updateManifest);
+  const createCollectionPage = useAppStore(state => state.createCollectionPage);
 
   const siteData = getSiteById(siteId);
 
@@ -111,10 +117,33 @@ export default function CreateCollectionDialog({
 
       await updateManifest(siteId, updatedManifest);
 
-      toast.success(`Collection "${name}" created successfully!`);
+      if (addPage) {
+        let pageResult: Awaited<ReturnType<typeof createCollectionPage>>;
+        try {
+          pageResult = await createCollectionPage(siteId, { collectionId: newCollection.id });
+        } catch (error) {
+          console.error('Failed to create collection page:', error);
+          pageResult = { ok: false, reason: 'save-failed' };
+        }
 
-      onOpenChange(false);
+        if (!pageResult.ok) {
+          if (pageResult.reason === 'address-taken') {
+            toast.error(
+              `Collection created. A page at /${newCollection.id} already exists, so it has no page yet.`,
+            );
+          } else {
+            toast.error("Collection created, but its page couldn't be made.");
+          }
+        } else {
+          toast.success(`Collection "${name}" created successfully!`);
+        }
+      } else {
+        toast.success(`Collection "${name}" created successfully!`);
+      }
+
+      handleOpenChange(false);
       navigate(`/sites/${siteId}/collections/${newCollection.id}`);
+      onCreated?.();
     } catch (error) {
       console.error('Failed to create collection:', error);
       toast.error(`Failed to create collection: ${(error as Error).message}`);
@@ -128,6 +157,7 @@ export default function CreateCollectionDialog({
       // Reset form on close
       setName('');
       setDefaultItemLayout(itemLayouts.length > 0 ? itemLayouts[0].id : '');
+      setAddPage(true);
     }
     onOpenChange(newOpen);
   };
@@ -176,10 +206,22 @@ export default function CreateCollectionDialog({
               {selectedLayout?.description || "Select the blueprint for items you'll create in this collection."}
             </p>
           </div>
+
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="add-collection-page"
+              checked={addPage}
+              onCheckedChange={(checked) => setAddPage(checked === true)}
+              disabled={isLoading}
+            />
+            <Label htmlFor="add-collection-page" className="text-sm font-normal cursor-pointer">
+              Add a page for this collection
+            </Label>
+          </div>
         </form>
 
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={isLoading}>
+          <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={isLoading}>
             Cancel
           </Button>
           <Button type="submit" onClick={handleSubmit} disabled={!isValid || isLoading}>

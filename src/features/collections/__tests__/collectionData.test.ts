@@ -62,10 +62,37 @@ describe('getItemTagNames', () => {
 });
 
 describe('summariseCollections', () => {
-  test('gives each collection its address, item count and newest item date', () => {
+  test('gives each collection its address, item count, newest item date and pages', () => {
     expect(summariseCollections(site)).toEqual([
-      { id: 'news', name: 'News', address: '/news', itemCount: 3, latestDate: '2026-03-02' },
-      { id: 'events', name: 'Events', address: '/events', itemCount: 0, latestDate: null },
+      { id: 'news', name: 'News', address: '/news', itemCount: 3, latestDate: '2026-03-02', pages: [] },
+      { id: 'events', name: 'Events', address: '/events', itemCount: 0, latestDate: null, pages: [] },
+    ]);
+  });
+
+  test('includes the pages that list each collection, in tree order', () => {
+    const withPages = {
+      ...site,
+      manifest: {
+        ...site.manifest,
+        structure: [
+          { type: 'page', title: 'Our news', slug: 'our-news', path: 'content/our-news.md', children: [] },
+          { type: 'page', title: 'Events', slug: 'events-page', path: 'content/events-page.md', children: [] },
+          { type: 'page', title: 'Featured news', slug: 'featured-news', path: 'content/featured-news.md', children: [] },
+        ],
+      },
+      contentFiles: [
+        ...site.contentFiles!,
+        item('content/our-news.md', { layout: 'list', layoutConfig: { collectionId: 'news', layout: 'post' } }),
+        item('content/featured-news.md', { layout: 'list', layoutConfig: { collectionId: 'news', layout: 'post' } }),
+        item('content/events-page.md', { layout: 'list', layoutConfig: { collectionId: 'events', layout: 'post' } }),
+      ],
+    } as unknown as LocalSiteData;
+    expect(summariseCollections(withPages).map((collection) => collection.pages)).toEqual([
+      [
+        { path: 'content/our-news.md', slug: 'our-news', title: 'Our news' },
+        { path: 'content/featured-news.md', slug: 'featured-news', title: 'Featured news' },
+      ],
+      [{ path: 'content/events-page.md', slug: 'events-page', title: 'Events' }],
     ]);
   });
 

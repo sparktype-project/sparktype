@@ -1,6 +1,7 @@
 // src/features/editor/components/CreateTagGroupDialog.tsx
 
 import { useState, useMemo } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAppStore } from '@/core/state/useAppStore';
 import { getCollections } from '@/core/services/collections.service';
 import type { TagGroup } from '@/core/types';
@@ -20,6 +21,7 @@ interface CreateTagGroupDialogProps {
 }
 
 export default function CreateTagGroupDialog({ siteId, open, onOpenChange }: CreateTagGroupDialogProps) {
+  const navigate = useNavigate();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [selectedCollections, setSelectedCollections] = useState<string[]>([]);
@@ -46,13 +48,14 @@ export default function CreateTagGroupDialog({ siteId, open, onOpenChange }: Cre
         settings: {}
       };
 
-      await createTagGroup(siteId, tagGroupData);
+      const created = await createTagGroup(siteId, tagGroupData);
 
       // Reset form
       setName('');
       setDescription('');
       setSelectedCollections([]);
       onOpenChange(false);
+      if (created) navigate(`/sites/${siteId}/taggroups/${created.id}`);
     } catch {
       // Error handling is done in the store
     } finally {
@@ -80,7 +83,7 @@ export default function CreateTagGroupDialog({ siteId, open, onOpenChange }: Cre
       <DialogContent className="sm:max-w-[500px]">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>Create Tag Group</DialogTitle>
+            <DialogTitle>Create tag group</DialogTitle>
             <DialogDescription>
               Create a new tag group that can be applied to specific collections. Tags in this group will appear in the sidebar when editing content from the selected collections.
             </DialogDescription>
@@ -88,7 +91,7 @@ export default function CreateTagGroupDialog({ siteId, open, onOpenChange }: Cre
 
           <div className="grid gap-4 py-4">
             <div className="grid gap-2">
-              <Label htmlFor="name">Name *</Label>
+              <Label htmlFor="name">Name</Label>
               <Input
                 id="name"
                 placeholder="e.g. Blog Tags, Product Categories"
@@ -99,7 +102,10 @@ export default function CreateTagGroupDialog({ siteId, open, onOpenChange }: Cre
             </div>
 
             <div className="grid gap-2">
-              <Label htmlFor="description">Description</Label>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="description">Description</Label>
+                <span className="text-xs text-muted-foreground">Optional</span>
+              </div>
               <Textarea
                 id="description"
                 placeholder="Optional description of this tag group"
@@ -110,14 +116,19 @@ export default function CreateTagGroupDialog({ siteId, open, onOpenChange }: Cre
             </div>
 
             <div className="grid gap-2">
-              <Label>Applicable Collections</Label>
-              <div className="text-sm text-muted-foreground mb-2">
-                Select which collections this tag group should appear for when editing content.
-              </div>
+              <Label>Used by</Label>
 
               {collections.length === 0 ? (
-                <div className="text-sm text-muted-foreground p-3 border rounded-md bg-muted/50">
-                  No collections available. Create a collection first to assign tag groups to it.
+                <div className="space-y-2 rounded-md border bg-muted/50 p-3 text-sm text-muted-foreground">
+                  <p>
+                    You have no collections yet. Make one first, then choose it here. You can also add it to this group later.
+                  </p>
+                  <Link
+                    to={`/sites/${siteId}/collections`}
+                    className="font-medium text-foreground underline hover:no-underline"
+                  >
+                    Go to Collections
+                  </Link>
                 </div>
               ) : (
                 <div className="space-y-2 max-h-32 overflow-y-auto border rounded-md p-2">
@@ -130,7 +141,6 @@ export default function CreateTagGroupDialog({ siteId, open, onOpenChange }: Cre
                       />
                       <Label htmlFor={`collection-${collection.id}`} className="text-sm font-normal cursor-pointer">
                         {collection.name}
-                        <span className="text-muted-foreground ml-1">({collection.defaultItemLayout})</span>
                       </Label>
                     </div>
                   ))}
@@ -144,7 +154,7 @@ export default function CreateTagGroupDialog({ siteId, open, onOpenChange }: Cre
               Cancel
             </Button>
             <Button type="submit" disabled={isSubmitting || !name.trim()}>
-              {isSubmitting ? 'Creating...' : 'Create Tag Group'}
+              {isSubmitting ? 'Creating...' : 'Create tag group'}
             </Button>
           </DialogFooter>
         </form>

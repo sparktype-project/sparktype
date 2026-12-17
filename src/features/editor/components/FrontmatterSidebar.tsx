@@ -5,6 +5,7 @@ import type { Manifest, RawFile, MarkdownFrontmatter } from '@/core/types';
 import { type CollectionContext } from '@/core/services/collectionContext.service';
 import { useAppStore } from '@/core/state/useAppStore';
 import { getAvailableLayouts } from '@/core/services/config/configHelpers.service';
+import { getPageListing } from '@/core/services/collectionPage.service';
 import { type LayoutManifest } from '@/core/types';
 
 // UI Component Imports
@@ -117,40 +118,11 @@ export default function FrontmatterSidebar({
     return allLayouts.find(l => l.id === frontmatter.layout) ?? null;
   }, [allLayouts, frontmatter.layout]);
 
-  // Display collection toggle state - determines if this page shows collection content
-  const isDisplayingCollection = useMemo(() => {
-    return frontmatter.displayCollection === true;
-  }, [frontmatter.displayCollection]);
-
   // If this is a collection item, get its layout manifest
   const itemLayoutManifest = useMemo(() => {
     if (!isCollectionItem || !parentCollection) return null;
     return allLayouts.find(l => l.id === parentCollection.defaultItemLayout) ?? null;
   }, [allLayouts, isCollectionItem, parentCollection]);
-
-  const handleDisplayCollectionToggle = useCallback((checked: boolean) => {
-    if (checked) {
-      // Switching to list mode - select first available list layout
-      const listLayout = allLayouts.find(l => l.layoutType === 'list');
-      if (listLayout) {
-        onFrontmatterChange({
-          displayCollection: true,
-          layout: listLayout.id,
-          layoutConfig: undefined,
-        });
-      }
-    } else {
-      // Switching to page mode - select first available page layout
-      const pageLayout = allLayouts.find(l => l.layoutType === 'page');
-      if (pageLayout) {
-        onFrontmatterChange({
-          displayCollection: false,
-          layout: pageLayout.id,
-          layoutConfig: undefined,
-        });
-      }
-    }
-  }, [allLayouts, onFrontmatterChange]);
 
   const handleLayoutChange = useCallback((newLayoutId: string) => {
     const selectedLayout = allLayouts.find(l => l.id === newLayoutId);
@@ -159,13 +131,12 @@ export default function FrontmatterSidebar({
     // When layout changes, reset layoutConfig if the new layout is not a list type.
     const newFrontmatter: Partial<MarkdownFrontmatter> = {
       layout: newLayoutId,
-      displayCollection: isDisplayingCollection,
     };
     if (selectedLayout.layoutType !== 'list') {
       newFrontmatter.layoutConfig = undefined;
     }
     onFrontmatterChange(newFrontmatter);
-  }, [onFrontmatterChange, allLayouts, isDisplayingCollection]);
+  }, [onFrontmatterChange, allLayouts]);
 
   const handleTagsChange = useCallback((groupId: string, tagIds: string[]) => {
     const currentTags = frontmatter.tags || {};
@@ -216,24 +187,11 @@ export default function FrontmatterSidebar({
         {/* Layout - hidden for collection items as their layout is fixed. */}
         {!isCollectionItem && (
           <section className="space-y-4" aria-label="Layout">
-            <div className="flex items-center justify-between">
-              <div className="space-y-0.5">
-                <Label htmlFor="display-collection-toggle" className="text-sm font-medium">Display collection</Label>
-                <p className="text-xs text-muted-foreground">
-                  {isDisplayingCollection ? "This page displays a collection of items" : "This page displays standalone content"}
-                </p>
-              </div>
-              <Switch
-                id="display-collection-toggle"
-                checked={isDisplayingCollection}
-                onCheckedChange={handleDisplayCollectionToggle}
-              />
-            </div>
             <LayoutSelector
               siteId={siteId}
               selectedLayoutId={frontmatter.layout || ''}
               onChange={handleLayoutChange}
-              filterByType={isDisplayingCollection ? 'list' : 'page'}
+              filterByType={getPageListing(frontmatter) !== null ? 'list' : 'page'}
             />
           </section>
         )}

@@ -2,6 +2,7 @@
 
 import { type CollectionItemRef, type LocalSiteData, type ParsedMarkdownFile } from '@/core/types';
 import { getCollections } from '@/core/services/collections.service';
+import { getPageListing } from '@/core/services/collectionPage.service';
 import { isPathWithinCollectionDirectory } from './slugPaths';
 
 /**
@@ -21,6 +22,7 @@ export function buildCollectionItemRefs(siteData: LocalSiteData): CollectionItem
   const newCollectionItems: CollectionItemRef[] = [];
   for (const collection of collections) {
     const items = (siteData.contentFiles || []).filter((file: ParsedMarkdownFile) =>
+      getPageListing(file.frontmatter) === null &&
       isPathWithinCollectionDirectory(file.path, collection.contentPath)
     );
     for (const item of items) {

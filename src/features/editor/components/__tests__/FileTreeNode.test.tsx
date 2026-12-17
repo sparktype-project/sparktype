@@ -5,10 +5,13 @@ import { SortableContext } from '@dnd-kit/sortable';
 import type { FlattenedNode } from '@/core/services/fileTree.service';
 import FileTreeNode from '../FileTreeNode';
 
-function renderNode(frontmatter: FlattenedNode['frontmatter']) {
+function renderNode(
+  frontmatter: FlattenedNode['frontmatter'],
+  children: FlattenedNode['children'] = undefined,
+) {
   const item: FlattenedNode = {
     type: 'page', title: 'About', slug: 'about', path: 'content/about.md', navOrder: 1,
-    parentId: null, depth: 0, index: 0, frontmatter,
+    parentId: null, depth: 0, index: 0, frontmatter, children,
   };
   render(
     <MemoryRouter>
@@ -22,6 +25,23 @@ function renderNode(frontmatter: FlattenedNode['frontmatter']) {
     </MemoryRouter>,
   );
 }
+
+describe('FileTreeNode listing marker', () => {
+  const child = { path: 'content/about/child.md' } as FlattenedNode;
+
+  test('a new-style listing marked only by layoutConfig.collectionId has no collapse button', () => {
+    renderNode(
+      { title: 'About', layout: 'list', layoutConfig: { collectionId: 'posts', layout: 'post' } },
+      [child],
+    );
+    expect(screen.queryByRole('button', { name: /Collapse/ })).not.toBeInTheDocument();
+  });
+
+  test('an ordinary page with children keeps its collapse button', () => {
+    renderNode({ title: 'About', layout: 'page' }, [child]);
+    expect(screen.getByRole('button', { name: 'Collapse About' })).toBeInTheDocument();
+  });
+});
 
 describe('FileTreeNode scheduled badge', () => {
   beforeEach(() => {

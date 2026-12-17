@@ -97,6 +97,7 @@ describe('contentSlice characterisation', () => {
     expect(Object.keys(slice).sort()).toEqual([
       'addOrUpdateContentFile',
       'changePageSlugWithContent',
+      'createCollectionPage',
       'createTag',
       'createTagGroup',
       'deleteContentFileAndState',
@@ -293,6 +294,25 @@ describe('contentSlice characterisation', () => {
         'Body'
       );
       expect(rename).toEqual({ success: true, newFilePath: 'content/posts/renamed-post.md' });
+    });
+
+    test('a new listing with only layoutConfig.collectionId inside the collection directory is a page, not an item', async () => {
+      const store = createTestAppStore();
+      const site = createSiteFixture('collectionSite', { siteId: 'char-new-listing-in-dir' });
+      await store.getState().addSite(site);
+
+      await store.getState().addOrUpdateContentFile(
+        site.siteId,
+        'content/posts/featured.md',
+        stringifyToMarkdown(
+          { title: 'Featured', layout: 'list', layoutConfig: { collectionId: 'posts', layout: 'post' } },
+          ''
+        )
+      );
+
+      const state = store.getState().getSiteById(site.siteId)!;
+      expect(state.manifest.structure.map((node) => node.path)).toContain('content/posts/featured.md');
+      expect(state.manifest.collectionItems?.some((item) => item.path === 'content/posts/featured.md')).toBe(false);
     });
 
     test('a page at a collection content path appears in navigation, not in the item index', async () => {

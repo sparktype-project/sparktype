@@ -13,6 +13,7 @@ import {
   PanelTop,
   Settings,
   Shield,
+  Tags,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/core/libraries/utils';
@@ -133,6 +134,7 @@ export function SiteSidebar({ siteId, pathname }: SiteSidebarProps) {
     { to: `${base}/pages`, label: 'Pages', icon: FileText, isActive: starts('pages') || starts('edit') },
     { to: `${base}/menus`, label: 'Menus', icon: ListTree, isActive: starts('menus') },
     { to: `${base}/collections`, label: 'Collections', icon: Layers, isActive: starts('collections') },
+    { to: `${base}/taggroups`, label: 'Tags', icon: Tags, isActive: starts('taggroups') },
   ];
   const settings: Entry = { to: settingsBase, label: 'Settings', icon: Settings, isActive: false };
 

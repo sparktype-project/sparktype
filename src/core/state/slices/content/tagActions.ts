@@ -33,7 +33,7 @@ export const createTagActions: ContentSliceFragment<
       const siteData = get().getSiteById(siteId);
       if (!siteData) {
         toast.error("Site not found");
-        return;
+        return null;
       }
 
       const { manifest: updatedManifest, tagGroup } = createTagGroup(siteData.manifest, tagGroupData);
@@ -50,9 +50,11 @@ export const createTagActions: ContentSliceFragment<
       await get().updateManifest(siteId, updatedManifest);
 
       toast.success(`Tag group "${tagGroup.name}" created successfully!`);
+      return tagGroup;
     } catch (error) {
       console.error("Failed to create tag group:", error);
       toast.error(`Failed to create tag group: ${(error as Error).message}`);
+      return null;
     }
   },
 

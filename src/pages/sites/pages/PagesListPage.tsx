@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Home, Search } from 'lucide-react';
+import { Home, LayoutGrid, Search } from 'lucide-react';
 import { useAppStore } from '@/core/state/useAppStore';
 import { useNow } from '@/core/hooks/useNow';
 import type { AppStore } from '@/core/state/useAppStore';
@@ -106,10 +106,28 @@ export default function PagesListPage() {
               {visibleRows.map((row) => (
                 <TableRow key={row.path}>
                   <TableCell className="font-medium">
-                    <span className="flex items-center gap-2">
-                      <Link to={`/sites/${siteId}/edit/content/${row.slug}`} className="hover:underline">{row.title}</Link>
-                      {row.isHomepage && <Home className="h-3.5 w-3.5 text-muted-foreground" aria-label="Homepage" />}
-                    </span>
+                    <div>
+                      <span className="flex items-center gap-2">
+                        <Link to={`/sites/${siteId}/edit/content/${row.slug}`} className="hover:underline">{row.title}</Link>
+                        {row.isHomepage && <Home className="h-3.5 w-3.5 text-muted-foreground" aria-label="Homepage" />}
+                      </span>
+                      {row.lists && (
+                        <span className="mt-1 flex items-center gap-1 text-xs font-normal text-muted-foreground">
+                          <LayoutGrid role="img" className="h-3 w-3 shrink-0" aria-label="Collection page" />
+                          {row.lists.names.length === 0 ? (
+                            <span>
+                              {row.lists.hasCollectionId ? 'Collection missing' : 'No collection chosen'}
+                            </span>
+                          ) : (
+                            <span>
+                              {`Lists ${row.lists.names[0]}${
+                                row.lists.names.length > 1 ? ` +${row.lists.names.length - 1}` : ''
+                              } · ${row.lists.itemCount} ${row.lists.itemCount === 1 ? 'item' : 'items'}`}
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </div>
                   </TableCell>
                   <TableCell className="text-muted-foreground">{row.address}</TableCell>
                   <TableCell>{row.inMenu ? 'Header' : 'None'}</TableCell>

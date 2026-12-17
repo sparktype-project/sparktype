@@ -93,6 +93,35 @@ describe('getMenuRows', () => {
     expect(getMenuRows(s).map((r) => r.address)).toEqual(['/', '/news']);
   });
 
+  test('a new-style listing is a collection row and its children are not menu rows', () => {
+    const s = {
+      siteId: 's',
+      manifest: {
+        siteId: 's',
+        title: 'T',
+        structure: [
+          node('content/index.md', { title: 'Home', navOrder: 0 }),
+          node('content/blog.md', {
+            title: 'Blog',
+            navOrder: 1,
+            children: [node('content/blog/post.md', { title: 'Post', navOrder: 1 })],
+          }),
+        ],
+      },
+      contentFiles: [
+        file('content/index.md'),
+        file('content/blog.md', {
+          layout: 'list',
+          layoutConfig: { collectionId: 'posts', layout: 'post' },
+        }),
+        file('content/blog/post.md'),
+      ],
+    } as unknown as LocalSiteData;
+    const rows = getMenuRows(s);
+    expect(rows.map((r) => r.path)).toEqual(['content/index.md', 'content/blog.md']);
+    expect(rows[1]).toMatchObject({ isCollection: true, address: '/blog' });
+  });
+
   test('a site with no menu flags at all lists every page as hidden', () => {
     const bare = { ...site, manifest: { ...site.manifest, structure: [node('content/index.md'), node('content/a.md')] } } as unknown as LocalSiteData;
     expect(getMenuRows(bare).map((r) => r.visible)).toEqual([false, false]);

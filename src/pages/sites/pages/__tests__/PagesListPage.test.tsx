@@ -69,6 +69,64 @@ describe('PagesListPage', () => {
     expect(within(screen.getByRole('row', { name: /Home/ })).getByLabelText('Homepage')).toBeInTheDocument();
   });
 
+  test('a listing row shows the collection icon and what it lists with its item count; a missing collection says so', () => {
+    const listingSite = {
+      siteId: 's1',
+      manifest: {
+        siteId: 's1',
+        title: 'Studio notes',
+        structure: [
+          node('content/news.md', 'News'),
+          node('content/mixed.md', 'Mixed'),
+          node('content/missing.md', 'Missing'),
+          node('content/unchosen.md', 'Unchosen'),
+        ],
+        collections: [
+          { id: 'news', name: 'News', contentPath: 'content/news', defaultItemLayout: 'post' },
+          { id: 'events', name: 'Events', contentPath: 'content/events', defaultItemLayout: 'post' },
+        ],
+      },
+      contentFiles: [
+        {
+          slug: 'news', path: 'content/news.md', content: '',
+          frontmatter: { title: 'News', layout: 'list', layoutConfig: { collectionId: 'news', layout: 'post' } },
+        },
+        {
+          slug: 'mixed', path: 'content/mixed.md', content: '',
+          frontmatter: {
+            title: 'Mixed', layout: 'list', collection: 'news',
+            layoutConfig: { collectionId: 'events', layout: 'post' },
+          },
+        },
+        {
+          slug: 'missing', path: 'content/missing.md', content: '',
+          frontmatter: { title: 'Missing', layout: 'list', layoutConfig: { collectionId: 'gone', layout: 'post' } },
+        },
+        {
+          slug: 'unchosen', path: 'content/unchosen.md', content: '',
+          frontmatter: { title: 'Unchosen', layout: 'page', displayCollection: true },
+        },
+        ...Array.from({ length: 12 }, (_, i) => file(`content/news/item-${i}.md`, { layout: 'post' })),
+        file('content/events/one.md', { layout: 'post' }),
+      ],
+    } as unknown as LocalSiteData;
+    renderPage(listingSite);
+
+    const newsRow = screen.getByRole('link', { name: 'News' }).closest('tr')!;
+    expect(within(newsRow).getByRole('img', { name: 'Collection page' })).toBeInTheDocument();
+    expect(within(newsRow).getByText('Lists News · 12 items')).toBeInTheDocument();
+
+    const mixedRow = screen.getByRole('link', { name: 'Mixed' }).closest('tr')!;
+    expect(within(mixedRow).getByText('Lists News +1 · 13 items')).toBeInTheDocument();
+
+    const missingRow = screen.getByRole('link', { name: 'Missing' }).closest('tr')!;
+    expect(within(missingRow).getByText('Collection missing')).toBeInTheDocument();
+
+    const unchosenRow = screen.getByRole('link', { name: 'Unchosen' }).closest('tr')!;
+    expect(within(unchosenRow).getByText('No collection chosen')).toBeInTheDocument();
+    expect(within(unchosenRow).queryByText('Collection missing')).not.toBeInTheDocument();
+  });
+
   test('a status chip narrows the table and All brings everything back', async () => {
     renderPage();
     await userEvent.click(screen.getByRole('button', { name: 'Drafts' }));
