@@ -64,6 +64,16 @@ Variables are read at build time by Vite (`.env`, `.env.local`, or the shell):
   `1x00000000000000000000AA`. A production build without a key shows the failed-captcha state
   and logs an error.
 
+### Developing themes
+
+Bundled themes (`sparksite`, `sparkdocs`) live in the sibling `sparktype-themes` repo and are copied
+into `public/themes/`. That repo has generators (`new:theme`, `new:layout`), a `watch` loop that
+copies changes in, and `validate`/`pack` commands that run this app's own import validator
+(`themeValidation.service`), so keep both repos side by side. A theme copied into
+`public/themes/` is not listed until it is added to `CORE_THEMES` in `src/config/editorConfig.ts`.
+See that repo's README for the walkthroughs. The renderer in `src/core/services/renderer/` is the
+source of truth for template context and helpers.
+
 ### Hosting
 
 The app is deployed to Cloudflare Workers static assets at `app.sparktype.org`, configured in

@@ -1,5 +1,7 @@
 # Sparktype theme system
 
+> **Note:** parts of this document are out of date. For building themes, use the `sparktype-themes` repo (README and `.claude/skills/sparktype-theme`). For how rendering and helpers actually behave, read `src/core/services/renderer/`.
+
 ## Overview
 
 The Sparktype theme system uses **Handlebars templates** to render markdown content into static HTML sites. The system has a hierarchical structure:
