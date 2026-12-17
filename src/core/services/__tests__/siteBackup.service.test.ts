@@ -299,6 +299,18 @@ describe('importSiteFromZip', () => {
       expect(imported.secrets).toEqual(secrets);
     });
 
+    test('keeps secret text out of the error for a corrupt secrets.json', async () => {
+      const zip = createArchive((siteFolder) => {
+        siteFolder.file('manifest.json', JSON.stringify(createMockManifest()));
+        siteFolder.file('secrets.json', '{"publishing":{"token":"tok-SECRET-123" oops}}');
+      });
+
+      const error = await importArchive(zip).then(() => null, (e: Error) => e);
+
+      expect(error?.message).toBe('Invalid backup file: secrets.json is not valid JSON.');
+      expect(error?.message).not.toContain('tok-SECRET');
+    });
+
     test('treats corrupt secrets.json and corrupt media.json the same way', async () => {
       const corruptSecrets = createArchive((siteFolder) => {
         siteFolder.file('manifest.json', JSON.stringify(createMockManifest()));

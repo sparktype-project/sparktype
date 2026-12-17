@@ -217,8 +217,7 @@ async function importBackupFromUrl(address: URL): Promise<ImportResult> {
     }
     if (archive && !archive.file(`${SIGNUM_FOLDER}/${MANIFEST_FILE}`)) throw new Error(NOT_A_BACKUP);
 
-    const fileName = decodeURIComponent(address.pathname.split('/').pop() || 'backup.zip');
-    const site = await importSiteFromZip(new File([data], fileName, { type: 'application/zip' }));
+    const site = await importSiteFromZip(new File([data], 'backup.zip', { type: 'application/zip' }));
     return { ...site, secrets: {} };
   } catch (error) {
     throw new Error(`Failed to import site from URL: ${(error as Error).message}`);

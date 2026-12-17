@@ -33,6 +33,8 @@ function parseJsonEntry(raw: string, entryName: string): unknown {
   try {
     return JSON.parse(raw);
   } catch (error) {
+    // The parser's message can quote the source, and secrets.json holds tokens.
+    if (entryName === SECRETS_FILE) throw new Error(`Invalid backup file: ${entryName} is not valid JSON.`);
     throw new Error(`Invalid backup file: ${entryName} is not valid JSON (${(error as Error).message}).`);
   }
 }

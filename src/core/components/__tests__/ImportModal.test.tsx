@@ -38,7 +38,10 @@ describe('ImportModal', () => {
     );
 
     expect(screen.queryByLabelText('Branch (optional)')).not.toBeInTheDocument();
-    expect(screen.getByText(/link to a backup \.zip file/i)).toBeInTheDocument();
+    expect(
+      screen.getByText('Enter the address of a published Sparktype site, or a link to a backup .zip file.')
+    ).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('https://example.com')).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('Site or backup URL'), 'https://example.com/site/');
     await user.click(screen.getByRole('button', { name: 'Import Site' }));

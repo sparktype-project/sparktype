@@ -445,6 +445,15 @@ describe('remoteImport.service', () => {
         expect(result.contentFiles?.map((file) => file.path)).toEqual(['content/home.md']);
       });
 
+      test.each(['/100%.zip', '/backup%E9.zip'])('imports a backup whose file name %s is not valid UTF-8', async (path) => {
+        const url = `https://example.com${path}`;
+        mockRemoteFetch({ [url]: await createBackup() });
+
+        const result = await importSiteFromUrl(url);
+
+        expect(result.siteId).toBe('backup-site');
+      });
+
       test('adds https to an address without a scheme', async () => {
         const { urls } = mockRemoteFetch({ 'https://example.com/site.zip': await createBackup() });
 
