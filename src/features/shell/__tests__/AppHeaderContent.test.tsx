@@ -71,7 +71,7 @@ describe('AppHeaderContent', () => {
     renderHeader();
     const link = screen.getByRole('link', { name: 'Sites' });
     expect(link.querySelector('span')).toHaveClass('max-sm:sr-only');
-    expect(screen.getByRole('button', { name: 'Site status: Offline' }).parentElement).toHaveClass('max-sm:hidden');
+    expect(screen.getByRole('button', { name: 'Site status: Unpublished' }).parentElement).toHaveClass('max-sm:hidden');
   });
 
   test('the Sites link is only for small screens: on large ones the sidebar has it', () => {
@@ -96,11 +96,11 @@ describe('AppHeaderContent', () => {
     expect(screen.getByText('publish dialog')).toBeInTheDocument();
   });
 
-  test('a cloud site shows its status badge and no View site link while offline', () => {
+  test('a cloud site shows its status badge and no View site link while unpublished', () => {
     onlineMock.mockReturnValue(cloudState({ online: false }));
     renderHeader();
 
-    expect(screen.getByRole('button', { name: 'Site status: Offline' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Site status: Unpublished' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'View site' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Publish site' })).not.toBeInTheDocument();
   });
@@ -109,7 +109,7 @@ describe('AppHeaderContent', () => {
     onlineMock.mockReturnValue(cloudState({ online: true }));
     renderHeader();
 
-    expect(screen.getByRole('button', { name: 'Site status: Online' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Site status: Live' })).toBeInTheDocument();
     const link = screen.getByRole('link', { name: 'View site' });
     expect(link).toHaveAttribute('href', 'https://my-test-site.sparktype.site');
     expect(link).toHaveAttribute('target', '_blank');

@@ -33,11 +33,11 @@ describe('buildPagePublishToast', () => {
     });
   });
 
-  it('an offline site explains why the page is not visible and offers Take site online', () => {
+  it('an offline site explains why the page is not visible and offers Go live', () => {
     expect(buildPagePublishToast({ ...base, site: 'offline' })).toEqual({
       message: 'About us is published',
-      description: "Your site is offline, so visitors can't see it yet.",
-      action: { label: 'Take site online', kind: 'take-site-online' },
+      description: "Your site is unpublished, so visitors can't see it yet.",
+      action: { label: 'Go live', kind: 'take-site-online' },
     });
   });
 
@@ -60,8 +60,8 @@ describe('buildPagePublishToast', () => {
         onlineFailed: true,
       }),
     ).toEqual({
-      message: "About us is published. We couldn't take your site online.",
-      action: { label: 'Take site online', kind: 'take-site-online' },
+      message: "About us is published. We couldn't make your site live.",
+      action: { label: 'Go live', kind: 'take-site-online' },
     });
   });
 });
@@ -69,7 +69,7 @@ describe('buildPagePublishToast', () => {
 describe('buildSiteOnlineToast', () => {
   it('offers View site when there is an address', () => {
     expect(buildSiteOnlineToast('https://example.sparktype.site')).toEqual({
-      message: 'Your site is online',
+      message: 'Your site is live',
       action: {
         label: 'View site',
         kind: 'view-site',
@@ -79,6 +79,6 @@ describe('buildSiteOnlineToast', () => {
   });
 
   it('has no action without an address', () => {
-    expect(buildSiteOnlineToast(null)).toEqual({ message: 'Your site is online' });
+    expect(buildSiteOnlineToast(null)).toEqual({ message: 'Your site is live' });
   });
 });

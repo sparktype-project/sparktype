@@ -54,26 +54,26 @@ describe('SiteStatusBadge', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  test('the offline badge opens the offline popover and takes the site online', async () => {
+  test('the unpublished badge opens the unpublished popover and takes the site online', async () => {
     h.onlineState.mockReturnValue(onlineState({ online: false }));
     const user = userEvent.setup();
     renderBadge();
 
-    await user.click(screen.getByRole('button', { name: 'Site status: Offline' }));
+    await user.click(screen.getByRole('button', { name: 'Site status: Unpublished' }));
 
-    expect(screen.getByText('Your site is offline')).toBeInTheDocument();
+    expect(screen.getByText('Your site is unpublished')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Visitors see an offline page. Pages you publish go live once the site is online.',
+        'Visitors see an unpublished notice. Pages you publish go live once the site is live.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByText('my-test-site.sparktype.site')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    await user.click(screen.getByRole('button', { name: 'Go live' }));
     expect(h.navigate).toHaveBeenCalledWith('/sites/s1/publish/site');
   });
 
-  test('the online badge opens the online popover and copies the address', async () => {
+  test('the live badge opens the live popover and copies the address', async () => {
     h.onlineState.mockReturnValue(onlineState({ online: true }));
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -83,9 +83,9 @@ describe('SiteStatusBadge', () => {
     });
     renderBadge();
 
-    await user.click(screen.getByRole('button', { name: 'Site status: Online' }));
+    await user.click(screen.getByRole('button', { name: 'Site status: Live' }));
 
-    expect(screen.getByText('Your site is online')).toBeInTheDocument();
+    expect(screen.getByText('Your site is live')).toBeInTheDocument();
     expect(
       screen.getByText(
         'Visitors can see your published pages. Your changes go live within seconds.',
@@ -107,7 +107,7 @@ describe('SiteStatusBadge', () => {
     });
     renderBadge();
 
-    await user.click(screen.getByRole('button', { name: 'Site status: Online' }));
+    await user.click(screen.getByRole('button', { name: 'Site status: Live' }));
     await user.click(screen.getByRole('button', { name: 'Copy address' }));
     expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
 
@@ -118,12 +118,12 @@ describe('SiteStatusBadge', () => {
     expect(screen.getByRole('button', { name: 'Copy address' })).toBeInTheDocument();
   }, 10_000);
 
-  test('a going-online site reads Online with the propagation message', async () => {
+  test('a going-live site reads Live with the propagation message', async () => {
     h.onlineState.mockReturnValue(onlineState({ online: true, goingOnline: true }));
     const user = userEvent.setup();
     renderBadge();
 
-    await user.click(screen.getByRole('button', { name: 'Site status: Online' }));
+    await user.click(screen.getByRole('button', { name: 'Site status: Live' }));
     expect(screen.getByText('It can take a minute to show up everywhere.')).toBeInTheDocument();
   });
 
@@ -132,11 +132,11 @@ describe('SiteStatusBadge', () => {
     const user = userEvent.setup();
     renderBadge();
 
-    await user.click(screen.getByRole('button', { name: 'Site status: Online' }));
-    await user.click(screen.getByRole('button', { name: 'Take site offline' }));
+    await user.click(screen.getByRole('button', { name: 'Site status: Live' }));
+    await user.click(screen.getByRole('button', { name: 'Unpublish site' }));
 
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByText('Take your site offline?')).toBeInTheDocument();
+    expect(screen.getByText('Unpublish your site?')).toBeInTheDocument();
     expect(h.navigate).not.toHaveBeenCalled();
   });
 

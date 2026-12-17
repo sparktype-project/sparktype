@@ -40,7 +40,7 @@ import { CreateSiteDialog, type CreateSiteDialogInitial } from '@/features/sites
 import { OpenCloudSiteDialog } from '@/features/sites/OpenCloudSiteDialog';
 import { MoveToCloudDialog, type MoveToCloudDialogInitial } from '@/features/sites/MoveToCloudDialog';
 import type { MoveResumeRequest } from '@/features/sites/useSignInResume';
-import { DeleteSiteDialog } from '@/features/sites/DeleteSiteDialog';
+import { DeleteSiteDialog, type DeleteSiteScope } from '@/features/sites/DeleteSiteDialog';
 import { BillingBanner, useFixBilling } from '@/features/sites/BillingBanner';
 import { useTakeSiteOffline } from '@/features/sites/TakeSiteOfflineDialog';
 import { sitePublishPath } from '@/features/publishing/routes';
@@ -50,7 +50,15 @@ import { filterFromParam } from '@/features/sites/siteFilter';
 import { useSiteRows } from '@/features/sites/useSiteRows';
 import { useSignInResume, rememberLastSignInEmail } from '@/features/sites/useSignInResume';
 import { duplicateSiteAsLocal } from '@/features/sites/duplicateSiteAsLocal';
-import { toastDeleteFailed, toastLocalCopyReady, toastSiteDeleted } from '@/features/sites/siteToasts';
+import {
+  toastCloudDeleteFailed,
+  toastDeleteFailed,
+  toastDeviceCopyKept,
+  toastLocalCopyReady,
+  toastSiteDeleted,
+} from '@/features/sites/siteToasts';
+import { deleteCloudSite, DeviceCopyNotDeletedError } from '@/features/sites/deleteCloudSite';
+import { downloadRemoteSite } from '@/features/sites/downloadRemoteSite';
 import { filterRows, type SiteFilter, type SiteRow } from '@/features/sites/siteRows';
 
 /** Shown when a destructive row action is confirmed after the site became a cloud site. */
@@ -103,7 +111,8 @@ export default function HomePageDashboard() {
   >();
   const [signInEmail, setSignInEmail] = useState<string | undefined>();
   const [activeImportModal, setActiveImportModal] = useState<ImportModalMode | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<SiteRow | null>(null);
+  // The scope is what the dialog said when it opened. A delete only goes ahead if it still holds.
+  const [deleteTarget, setDeleteTarget] = useState<{ row: SiteRow; scope: DeleteSiteScope } | null>(null);
   const [openTarget, setOpenTarget] = useState<SiteRow | null>(null);
   // The local site a move to Sparktype Cloud is for. A request can arrive before the rows are
   // built (a return from sign-in or payment), so the site is looked up from the rows each render.
@@ -378,9 +387,15 @@ export default function HomePageDashboard() {
    * action looks the row up again instead of trusting the copy it was opened with.
    */
   const currentRowFor = (row: SiteRow): SiteRow | undefined =>
-    row.localSiteId
-      ? rows.find((candidate) => candidate.localSiteId === row.localSiteId)
-      : undefined;
+    rows.find(
+      (candidate) =>
+        (row.localSiteId !== undefined && candidate.localSiteId === row.localSiteId) ||
+        (row.remoteSiteId !== undefined && candidate.remoteSiteId === row.remoteSiteId),
+    );
+
+  /** What deleting a row removes, and from where. */
+  const deleteScopeFor = (row: SiteRow): DeleteSiteScope =>
+    row.kind === 'local' ? 'device' : row.localSiteId ? 'cloud-and-device' : 'cloud';
 
   const handleExport = (row: SiteRow) => {
     if (!row.localSiteId) return;
@@ -393,28 +408,66 @@ export default function HomePageDashboard() {
     void exportBackup(row.localSiteId);
   };
 
+  const handleDeleteRequest = (row: SiteRow) => setDeleteTarget({ row, scope: deleteScopeFor(row) });
+
+  /**
+   * Export from the delete dialog. A cloud site that is not on this device is downloaded first,
+   * which makes it a cloud site with a copy here; the dialog's scope moves with it so the delete
+   * that follows removes that copy too.
+   */
+  const handleDeleteExport = async () => {
+    if (!deleteTarget) return;
+    const current = currentRowFor(deleteTarget.row);
+    if (!current) return;
+
+    if (current.localSiteId) {
+      void exportBackup(current.localSiteId);
+      return;
+    }
+    if (!current.remoteSiteId) return;
+
+    try {
+      toast.info('Downloading site...');
+      const localSiteId = await downloadRemoteSite(current.remoteSiteId);
+      setDeleteTarget((target) => (target ? { ...target, scope: 'cloud-and-device' } : target));
+      await exportBackup(localSiteId);
+    } catch (error) {
+      console.error('Error downloading site for export:', error);
+      toast.error(`Couldn't download ${current.name} to export it. Check your connection and try again.`);
+    }
+  };
+
   const handleDeleteConfirm = async () => {
-    const row = deleteTarget;
-    if (!row?.localSiteId) return;
+    const target = deleteTarget;
+    if (!target) return;
+    const { row } = target;
 
     const current = currentRowFor(row);
-    // Nothing to delete if the row is gone, and a cloud site is removed from its settings.
+    // Nothing to delete if the row is gone.
     if (!current) {
       setDeleteTarget(null);
       return;
     }
-    if (current.kind !== 'local') {
-      toast.error(CLOUD_ROW_NOTICE);
+    if (deleteScopeFor(current) !== target.scope) {
+      toast.error('This site changed while the dialog was open. Open Delete again to see what it removes.');
       setDeleteTarget(null);
       return;
     }
 
     try {
-      await deleteSiteAndState(row.localSiteId);
+      if (current.kind === 'local') {
+        if (!current.localSiteId) return;
+        await deleteSiteAndState(current.localSiteId);
+      } else {
+        if (!current.remoteSiteId) return;
+        await deleteCloudSite({ remoteSiteId: current.remoteSiteId, localSiteId: current.localSiteId });
+      }
       toastSiteDeleted(row.name);
     } catch (error) {
       console.error('Error deleting site:', error);
-      toastDeleteFailed(row.name);
+      if (error instanceof DeviceCopyNotDeletedError) toastDeviceCopyKept(row.name);
+      else if (current.kind === 'local') toastDeleteFailed(row.name);
+      else toastCloudDeleteFailed(row.name);
     } finally {
       setDeleteTarget(null);
     }
@@ -460,7 +513,7 @@ export default function HomePageDashboard() {
     onDownloadLocalCopy: (row: SiteRow) => void handleDownloadLocalCopy(row),
     onMoveToCloud: handleMoveToCloud,
     onExport: handleExport,
-    onDelete: setDeleteTarget,
+    onDelete: handleDeleteRequest,
     onTakeOnline: handleTakeOnline,
     onTakeOffline: handleTakeOffline,
     onFixBilling: () => void fixBilling(),
@@ -726,11 +779,10 @@ export default function HomePageDashboard() {
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);
         }}
-        siteName={deleteTarget?.name ?? ''}
+        siteName={deleteTarget?.row.name ?? ''}
+        scope={deleteTarget?.scope}
         onConfirm={handleDeleteConfirm}
-        onExport={() => {
-          if (deleteTarget) handleExport(deleteTarget);
-        }}
+        onExport={() => void handleDeleteExport()}
       />
 
       <OpenCloudSiteDialog

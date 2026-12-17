@@ -18,8 +18,8 @@ import { cn } from '@/core/libraries/utils';
 type SiteStatus = 'online' | 'offline' | 'suspended';
 
 const STATUS_LABEL: Record<SiteStatus, string> = {
-  online: 'Online',
-  offline: 'Offline',
+  online: 'Live',
+  offline: 'Unpublished',
   suspended: 'Suspended',
 };
 
@@ -88,8 +88,8 @@ export function SiteStatusBadge({ siteId }: SiteStatusBadgeProps) {
       {status === 'suspended'
         ? 'Your site is suspended'
         : status === 'online'
-          ? 'Your site is online'
-          : 'Your site is offline'}
+          ? 'Your site is live'
+          : 'Your site is unpublished'}
     </p>
   );
 
@@ -120,7 +120,7 @@ export function SiteStatusBadge({ siteId }: SiteStatusBadgeProps) {
           {status === 'offline' ? (
             <>
               <p className="text-sm text-muted-foreground">
-                Visitors see an offline page. Pages you publish go live once the site is online.
+                Visitors see an unpublished notice. Pages you publish go live once the site is live.
               </p>
               {address ? <p className="text-sm text-foreground">{address}</p> : null}
               <Button
@@ -128,7 +128,7 @@ export function SiteStatusBadge({ siteId }: SiteStatusBadgeProps) {
                 className="w-full rounded-full"
                 onClick={() => navigate(sitePublishPath(siteId))}
               >
-                Take site online
+                Go live
               </Button>
             </>
           ) : null}
@@ -159,7 +159,7 @@ export function SiteStatusBadge({ siteId }: SiteStatusBadgeProps) {
                 className="w-full justify-start px-0 text-muted-foreground"
                 onClick={() => requestTakeOffline(siteId)}
               >
-                Take site offline
+                Unpublish site
               </Button>
             </>
           ) : null}

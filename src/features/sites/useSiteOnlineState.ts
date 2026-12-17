@@ -42,6 +42,6 @@ export function useSiteOnlineState(siteId: string): SiteOnlineState {
     online: row.online === true && !suspended,
     suspended,
     siteUrl: row.siteUrl ?? null,
-    goingOnline: row.status?.label === 'Going online',
+    goingOnline: row.status?.label === 'Going live',
   };
 }

@@ -265,11 +265,11 @@ describe('PublishPageFlow review rows', () => {
 
     await openReview(user);
 
-    expect(screen.queryByText('Take site online too')).not.toBeInTheDocument();
+    expect(screen.queryByText('Make site live too')).not.toBeInTheDocument();
     expect(screen.queryByText('Your site is suspended')).not.toBeInTheDocument();
   });
 
-  test('a cloud offline site offers the switch, on by default', async () => {
+  test('a cloud unpublished site offers the switch, on by default', async () => {
     h.online = CLOUD_OFFLINE;
     h.remoteSiteId = h.client.addSite('Test').id;
     const user = userEvent.setup();
@@ -277,10 +277,10 @@ describe('PublishPageFlow review rows', () => {
 
     await openReview(user);
 
-    expect(screen.getByText('Take site online too')).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Take site online too' })).toBeChecked();
+    expect(screen.getByText('Make site live too')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Make site live too' })).toBeChecked();
     expect(
-      screen.getByText("Your site is offline. Visitors can't see this page until it's online."),
+      screen.getByText("Your site is unpublished. Visitors can't see this page until it's live."),
     ).toBeInTheDocument();
   });
 
@@ -291,7 +291,7 @@ describe('PublishPageFlow review rows', () => {
 
     await openReview(user);
 
-    expect(screen.queryByText('Take site online too')).not.toBeInTheDocument();
+    expect(screen.queryByText('Make site live too')).not.toBeInTheDocument();
   });
 
   test('a suspended site shows the suspension and Fix billing instead of the switch', async () => {
@@ -302,7 +302,7 @@ describe('PublishPageFlow review rows', () => {
     await openReview(user);
 
     expect(screen.getByText('Your site is suspended')).toBeInTheDocument();
-    expect(screen.queryByRole('switch', { name: 'Take site online too' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Make site live too' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Fix billing' }));
     expect(h.fixBilling).toHaveBeenCalledTimes(1);
   });
@@ -458,7 +458,7 @@ describe('PublishPageFlow publish', () => {
     const user = userEvent.setup();
     renderFlow();
     await openReview(user);
-    await user.click(screen.getByRole('switch', { name: 'Take site online too' }));
+    await user.click(screen.getByRole('switch', { name: 'Make site live too' }));
     await user.click(screen.getByRole('button', { name: 'Publish page' }));
     await screen.findByText('Pages list');
 
@@ -466,7 +466,7 @@ describe('PublishPageFlow publish', () => {
     expect(h.toastSuccess).toHaveBeenLastCalledWith(
       'About us is published',
       expect.objectContaining({
-        description: "Your site is offline, so visitors can't see it yet.",
+        description: "Your site is unpublished, so visitors can't see it yet.",
       }),
     );
   });
@@ -551,18 +551,18 @@ describe('PublishPageFlow toasts', () => {
     );
   });
 
-  test('the offline toast Take site online action opens the site flow', async () => {
+  test('the offline toast Go live action opens the site flow', async () => {
     h.online = CLOUD_OFFLINE;
     h.remoteSiteId = h.client.addSite('Test').id;
     const user = userEvent.setup();
     renderFlow();
     await openReview(user);
-    await user.click(screen.getByRole('switch', { name: 'Take site online too' }));
+    await user.click(screen.getByRole('switch', { name: 'Make site live too' }));
     await user.click(screen.getByRole('button', { name: 'Publish page' }));
     await screen.findByText('Pages list');
 
     const options = h.toastSuccess.mock.lastCall?.[1] as { action: { label: string; onClick(): void } };
-    expect(options.action.label).toBe('Take site online');
+    expect(options.action.label).toBe('Go live');
     options.action.onClick();
     expect(await screen.findByText('Site flow')).toBeInTheDocument();
   });
@@ -580,9 +580,9 @@ describe('PublishPageFlow toasts', () => {
     await screen.findByText('Pages list');
 
     expect(h.toastSuccess).toHaveBeenLastCalledWith(
-      "About us is published. We couldn't take your site online.",
+      "About us is published. We couldn't make your site live.",
       expect.objectContaining({
-        action: expect.objectContaining({ label: 'Take site online' }),
+        action: expect.objectContaining({ label: 'Go live' }),
       }),
     );
   });
@@ -601,9 +601,9 @@ describe('PublishPageFlow toasts', () => {
     // The page was already saved as published: finish the normal completion.
     expect(await screen.findByText('Pages list')).toBeInTheDocument();
     expect(h.toastSuccess).toHaveBeenLastCalledWith(
-      "About us is published. We couldn't take your site online.",
+      "About us is published. We couldn't make your site live.",
       expect.objectContaining({
-        action: expect.objectContaining({ label: 'Take site online' }),
+        action: expect.objectContaining({ label: 'Go live' }),
       }),
     );
 

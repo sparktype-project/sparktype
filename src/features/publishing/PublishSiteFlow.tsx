@@ -3,7 +3,7 @@
  *
  * Step 1 asks only what needs a decision: a draft or missing homepage, pages without a
  * description, and the remaining notes. Step 2 is the review. The step 1 decisions are applied
- * when the person presses "Take site online", one save at a time, and only then is the site
+ * when the person presses "Go live", one save at a time, and only then is the site
  * taken online. Local and already-Online sites are sent back to Pages.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -42,7 +42,7 @@ import { CHOOSE_HOMEPAGE, SITE_ONLINE_VERIFY_REQUIRED } from './messages';
 import { useRemoteSite } from './useRemoteSite';
 import { requestThumbnail } from '@/core/services/thumbnails/thumbnailQueue';
 
-const FLOW_NAME = 'Take site online';
+const FLOW_NAME = 'Go live';
 
 function openInNewTab(url: string): void {
   window.open(url, '_blank', 'noopener,noreferrer');
@@ -63,7 +63,7 @@ function SuspendedScreen({ onClose }: { onClose: () => void }) {
     <FlowShell name={FLOW_NAME} title="Your site is suspended" onClose={onClose}>
       <div className="mt-8 space-y-6">
         <p className="text-sm text-muted-foreground">
-          Fix your billing to take your site online.
+          Fix your billing to go live.
         </p>
         <div className="flex flex-wrap gap-3">
           <Button type="button" onClick={() => void fixBilling()}>
@@ -222,7 +222,7 @@ function SiteFlowBody({ siteId, site, siteUrl, remoteSiteId, onClose }: SiteFlow
     <>
       <FlowShell
         name={FLOW_NAME}
-        title={step === 1 ? 'Check your site' : 'Ready to take your site online?'}
+        title={step === 1 ? 'Check your site' : 'Ready to go live?'}
         onClose={onClose}
         error={error ?? onlineError?.message ?? null}
       >
@@ -289,7 +289,7 @@ function SiteFlowBody({ siteId, site, siteUrl, remoteSiteId, onClose }: SiteFlow
                   </select>
                   {publishedPages.length === 0 && (
                     <p className="text-xs text-muted-foreground">
-                      Publish a page first, then come back to take your site online.
+                      Publish a page first, then come back to go live.
                     </p>
                   )}
                 </div>
@@ -392,7 +392,7 @@ function SiteFlowBody({ siteId, site, siteUrl, remoteSiteId, onClose }: SiteFlow
               Back to details
             </Button>
             <Button type="button" className={primaryClass} onClick={() => void goOnline()} disabled={pending}>
-              {pending ? 'Taking site online…' : 'Take site online'}
+              {pending ? 'Going live…' : 'Go live'}
             </Button>
           </div>
         </div>

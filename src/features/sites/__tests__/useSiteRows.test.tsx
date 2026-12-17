@@ -173,7 +173,7 @@ describe('useSiteRows', () => {
       remoteSiteId: 'remote-1',
       name: 'Harbour Cafe',
       address: { label: 'cloud-site.sparktype.site' },
-      status: { label: 'Online', tone: 'live' },
+      status: { label: 'Live', tone: 'live' },
     });
     expect(result.current.counts).toEqual({ total: 1, cloud: 1, local: 0 });
   });
@@ -188,7 +188,7 @@ describe('useSiteRows', () => {
     const { result } = renderHook(() => useSiteRows());
 
     await waitFor(() => expect(result.current.rows).toHaveLength(1));
-    expect(result.current.rows[0].status).toEqual({ label: 'Online', tone: 'live' });
+    expect(result.current.rows[0].status).toEqual({ label: 'Live', tone: 'live' });
     expect(result.current.rows[0].sync).toEqual({ label: 'Not synced', tone: 'error' });
   });
 

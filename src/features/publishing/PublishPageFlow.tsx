@@ -507,9 +507,9 @@ function PageFlowBody({ siteId, site, file, collection, onClose }: PageFlowBodyP
           {showSiteRow && (
             <div className="flex items-start justify-between gap-4 rounded-lg border p-4">
               <div className="space-y-1">
-                <Label htmlFor="take-site-online-too">Take site online too</Label>
+                <Label htmlFor="take-site-online-too">Make site live too</Label>
                 <p className="text-sm text-muted-foreground">
-                  Your site is offline. Visitors can&apos;t see this page until it&apos;s online.
+                  Your site is unpublished. Visitors can&apos;t see this page until it&apos;s live.
                 </p>
               </div>
               <Switch
