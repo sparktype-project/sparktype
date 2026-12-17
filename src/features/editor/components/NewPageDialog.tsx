@@ -76,10 +76,16 @@ export default function NewPageDialog({ siteId, children, onComplete, open, onOp
     if (!target) return;
 
     appliedInitialRef.current = initial.collectionId;
+    let candidate = target.id;
+    let suffix = 2;
+    while (isSlugTaken({ manifest: site?.manifest, contentFiles: site?.contentFiles }, candidate)) {
+      candidate = `${target.id}-${suffix}`;
+      suffix += 1;
+    }
     setKind('collection');
     setCollectionId(target.id);
     setCollectionTitle(target.name);
-    setAddress(slugify(target.name));
+    setAddress(candidate);
     setAddressEdited(false);
   }, [isOpen, initial?.kind, initial?.collectionId, collections]);
 

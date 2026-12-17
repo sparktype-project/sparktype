@@ -284,6 +284,36 @@ describe('NewPageDialog collection pages', () => {
     expect(screen.getByText('New collection dialog')).toBeInTheDocument();
   });
 
+  test('an initial collection starts at the first free address when its own address is taken', () => {
+    storeState.getSiteById = () => ({
+      contentFiles: [
+        {
+          path: 'content/news.md',
+          slug: 'news',
+          frontmatter: { title: 'News', layout: 'list', layoutConfig: { collectionId: 'news', layout: 'post' } },
+        },
+      ],
+      manifest: {
+        collections: [{ id: 'news', name: 'News', contentPath: 'content/news', defaultItemLayout: 'post' }],
+        structure: [{ type: 'page', title: 'News', slug: 'news', path: 'content/news.md', children: [] }],
+      },
+    });
+    render(
+      <MemoryRouter>
+        <NewPageDialog
+          siteId="s1"
+          open
+          onOpenChange={() => {}}
+          initial={{ kind: 'collection', collectionId: 'news' }}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByLabelText('Address')).toHaveValue('news-2');
+    expect(screen.queryByText(/already exists/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create page' })).toBeEnabled();
+  });
+
   test('an initial collection opens on Collection page with that collection selected', () => {
     render(
       <MemoryRouter>
