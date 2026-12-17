@@ -392,6 +392,10 @@ export default function NewPageDialog({ siteId, children, onComplete, open, onOp
           siteId={siteId}
           open={createCollectionOpen}
           onOpenChange={setCreateCollectionOpen}
+          onCreated={() => {
+            setCreateCollectionOpen(false);
+            handleOpenChange(false);
+          }}
         />
       )}
     </>

@@ -36,6 +36,8 @@ interface CreateCollectionDialogProps {
   siteId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Called after the collection is created and its dialog closes, e.g. to close a hosting dialog. */
+  onCreated?: () => void;
 }
 
 /**
@@ -47,6 +49,7 @@ export default function CreateCollectionDialog({
   siteId,
   open,
   onOpenChange,
+  onCreated,
 }: CreateCollectionDialogProps) {
   const navigate = useNavigate();
   const [isLoading, setIsLoading] = useState(false);
@@ -138,6 +141,7 @@ export default function CreateCollectionDialog({
 
       handleOpenChange(false);
       navigate(`/sites/${siteId}/collections/${newCollection.id}`);
+      onCreated?.();
     } catch (error) {
       console.error('Failed to create collection:', error);
       toast.error(`Failed to create collection: ${(error as Error).message}`);
