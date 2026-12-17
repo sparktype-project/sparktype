@@ -18,7 +18,7 @@ describe('testProviderConnection', () => {
   test('GitHub: passes when the token can push and the branch exists', async () => {
     new GitHubApiStub().install();
 
-    expect(await testProviderConnection('github', GITHUB, 's1')).toEqual({
+    expect(await testProviderConnection('github', GITHUB)).toEqual({
       ok: true,
       errors: [],
       notes: ['Connected to o/r. Branch "main" exists.'],
@@ -28,7 +28,7 @@ describe('testProviderConnection', () => {
   test('GitHub: notes that a missing branch will be created', async () => {
     new GitHubApiStub().install();
 
-    const result = await testProviderConnection('github', { ...GITHUB, branch: 'site' }, 's1');
+    const result = await testProviderConnection('github', { ...GITHUB, branch: 'site' });
 
     expect(result.ok).toBe(true);
     expect(result.notes).toEqual(['Connected to o/r. Branch "site" does not exist yet and will be created on the first publish.']);
@@ -38,7 +38,7 @@ describe('testProviderConnection', () => {
     const stub = new GitHubApiStub({ pushPermission: false });
     stub.install();
 
-    const result = await testProviderConnection('github', GITHUB, 's1');
+    const result = await testProviderConnection('github', GITHUB);
 
     expect(result).toEqual({
       ok: false,
@@ -52,24 +52,24 @@ describe('testProviderConnection', () => {
     const stub = new GitHubApiStub();
     stub.install();
 
-    const result = await testProviderConnection('github', { accessToken: '', owner: '', repo: '' }, 's1');
+    const result = await testProviderConnection('github', { accessToken: '', owner: '', repo: '' });
 
     expect(result.ok).toBe(false);
     expect(result.errors).toContain('owner is required');
     expect(stub.requests).toEqual([]);
   });
 
-  test('Netlify: delegates to the provider’s validation with the site id', async () => {
+  test('Netlify: delegates to the provider’s validation ', async () => {
     netlifyValidateMock.mockResolvedValue({ valid: false, errors: ['Invalid API token'] });
 
-    const result = await testProviderConnection('netlify', { apiToken: 'bad' }, 's1');
+    const result = await testProviderConnection('netlify', { apiToken: 'bad' });
 
-    expect(netlifyValidateMock).toHaveBeenCalledWith({ apiToken: 'bad' }, 's1');
+    expect(netlifyValidateMock).toHaveBeenCalledWith({ apiToken: 'bad' });
     expect(result).toEqual({ ok: false, errors: ['Invalid API token'], notes: [] });
   });
 
   test('Netlify: a valid token passes', async () => {
     netlifyValidateMock.mockResolvedValue({ valid: true, errors: [] });
-    expect((await testProviderConnection('netlify', { apiToken: 'good' }, 's1')).ok).toBe(true);
+    expect((await testProviderConnection('netlify', { apiToken: 'good' })).ok).toBe(true);
   });
 });

@@ -4,13 +4,10 @@ import type { LocalSiteData, Manifest, SiteSecrets } from '@/core/types';
 
 export type PublishingProvider = 'zip' | 'netlify' | 'github';
 
-export const DEFAULT_PROXY_URL = 'https://sparktype-proxy.netlify.app/.netlify/functions/netlify-deploy';
-
 export interface NetlifyConfigUI {
   apiToken: string;
   siteId?: string;
   siteName?: string;
-  customProxyUrl: string;
 }
 
 export interface GitHubConfigUI {
@@ -25,7 +22,6 @@ export function defaultNetlifyConfig(): NetlifyConfigUI {
     apiToken: '',
     siteId: '',
     siteName: '',
-    customProxyUrl: DEFAULT_PROXY_URL,
   };
 }
 
@@ -58,10 +54,10 @@ export function buildPublishingSecrets(
   netlify: NetlifyConfigUI,
   github: GitHubConfigUI,
 ): SiteSecrets | null {
-  const { apiToken, customProxyUrl } = netlify;
+  const { apiToken } = netlify;
   const { accessToken } = github;
 
-  const hasNetlify = provider === 'netlify' && (apiToken || customProxyUrl);
+  const hasNetlify = provider === 'netlify' && apiToken;
   const hasGitHub = provider === 'github' && accessToken;
   if (!hasNetlify && !hasGitHub) return null;
 
@@ -69,12 +65,9 @@ export function buildPublishingSecrets(
     ...site.secrets,
     publishing: {
       ...site.secrets?.publishing,
-      ...(provider === 'netlify' && (apiToken || customProxyUrl) && {
-        netlify: {
-          ...site.secrets?.publishing?.netlify,
-          ...(apiToken && { apiToken }),
-          proxySettings: { customProxyUrl },
-        },
+      // Only the token is kept; anything else saved by older versions (the old proxy settings) is dropped.
+      ...(provider === 'netlify' && apiToken && {
+        netlify: { apiToken },
       }),
       ...(provider === 'github' && accessToken && {
         github: { ...site.secrets?.publishing?.github, accessToken },

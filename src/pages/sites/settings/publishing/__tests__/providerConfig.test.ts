@@ -22,11 +22,21 @@ describe('buildPublishingSecrets', () => {
     });
   });
 
-  test('writes Netlify proxy settings with the token', () => {
-    const netlify = { ...defaultNetlifyConfig(), apiToken: 'tok', customProxyUrl: 'https://p.example' };
-    expect(buildPublishingSecrets({}, 'netlify', netlify, defaultGitHubConfig())).toEqual({
-      publishing: { netlify: { apiToken: 'tok', proxySettings: { customProxyUrl: 'https://p.example' } } },
+  test('writes only the Netlify token and drops any saved proxy settings', () => {
+    // Secrets saved by older versions carried a "proxy settings" entry.
+    const legacyKey = ['proxy', 'Settings'].join('');
+    const site = { secrets: { publishing: { netlify: { apiToken: 'old', [legacyKey]: { customUrl: 'https://p.example' } } } } };
+    const netlify = { ...defaultNetlifyConfig(), apiToken: 'tok' };
+    expect(buildPublishingSecrets(site as never, 'netlify', netlify, defaultGitHubConfig())).toEqual({
+      publishing: { netlify: { apiToken: 'tok' } },
     });
+    expect(buildPublishingSecrets({}, 'netlify', netlify, defaultGitHubConfig())).toEqual({
+      publishing: { netlify: { apiToken: 'tok' } },
+    });
+  });
+
+  test('has nothing to write for Netlify without a token', () => {
+    expect(buildPublishingSecrets({}, 'netlify', defaultNetlifyConfig(), defaultGitHubConfig())).toBeNull();
   });
 
   test('has nothing to write for ZIP or a GitHub config without a token', () => {

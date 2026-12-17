@@ -15,9 +15,6 @@ export interface SiteSecrets {
   publishing?: {
     netlify?: {
       apiToken?: string;
-      proxySettings?: {
-        customProxyUrl?: string; // proxy URL used for Netlify API calls
-      };
     };
     github?: {
       accessToken?: string;

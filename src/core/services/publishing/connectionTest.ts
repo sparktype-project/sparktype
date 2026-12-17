@@ -13,7 +13,7 @@ export interface ConnectionTestResult {
 
 /**
  * Checks a provider's credentials before the first publish. Each provider's own
- * `validateConfig` does the field checks and its live API call (Netlify: list sites with the
+ * `validateConfig` does the field checks and its live API call (Netlify: verify the
  * token; GitHub: read the repository and require push access). For GitHub the test goes one
  * step further and probes the target branch, so a typo is caught here instead of creating a
  * stray branch on the first publish.
@@ -21,10 +21,9 @@ export interface ConnectionTestResult {
 export async function testProviderConnection(
   provider: 'netlify' | 'github',
   config: Record<string, unknown>,
-  siteId: string,
 ): Promise<ConnectionTestResult> {
   if (provider === 'netlify') {
-    const validation = await new NetlifyProvider().validateConfig(config, siteId);
+    const validation = await new NetlifyProvider().validateConfig(config);
     return { ok: validation.valid, errors: validation.errors, notes: [] };
   }
 

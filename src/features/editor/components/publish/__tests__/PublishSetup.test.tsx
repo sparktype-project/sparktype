@@ -55,7 +55,6 @@ describe('PublishSetup', () => {
     expect(testConnectionMock).toHaveBeenCalledWith(
       'github',
       { accessToken: 'ghp_abc', owner: 'octo', repo: 'blog', branch: 'main' },
-      's1',
     );
     expect(updateManifestMock).toHaveBeenCalledWith('s1', {
       ...site.manifest,
@@ -87,7 +86,7 @@ describe('PublishSetup', () => {
     await userEvent.type(screen.getByLabelText('Site ID (Optional)'), 'abc');
     await userEvent.click(screen.getByRole('button', { name: 'Test connection and continue' }));
 
-    expect(testConnectionMock).toHaveBeenCalledWith('netlify', { apiToken: 'nlt', siteId: 'abc', siteName: '' }, 's1');
+    expect(testConnectionMock).toHaveBeenCalledWith('netlify', { apiToken: 'nlt', siteId: 'abc', siteName: '' });
   });
 
   test('shows connection notes and waits for Continue', async () => {

@@ -18,7 +18,6 @@ import CloudPublishing from './publishing/CloudPublishing';
 import DeployHistory from './publishing/DeployHistory';
 import { GitHubFields, NetlifyFields } from './publishing/ProviderFields';
 import {
-  DEFAULT_PROXY_URL,
   buildPublishingConfig,
   buildPublishingSecrets,
   defaultGitHubConfig,
@@ -69,20 +68,17 @@ function LocalPublishing() {
 
       // Load Netlify configuration
       const netlifyApiToken = site.secrets?.publishing?.netlify?.apiToken || '';
-      const netlifyProxySettings = site.secrets?.publishing?.netlify?.proxySettings;
 
       if (config.netlify) {
         setNetlifyConfigState({
           siteId: config.netlify?.siteId || '',
           siteName: config.netlify?.siteName || '',
           apiToken: netlifyApiToken,
-          customProxyUrl: netlifyProxySettings?.customProxyUrl || DEFAULT_PROXY_URL
         });
-      } else if (netlifyApiToken || netlifyProxySettings) {
+      } else if (netlifyApiToken) {
         setNetlifyConfigState(prev => ({
           ...prev,
           apiToken: netlifyApiToken,
-          customProxyUrl: netlifyProxySettings?.customProxyUrl || prev.customProxyUrl
         }));
       }
 
@@ -105,11 +101,11 @@ function LocalPublishing() {
     // If no publishing config but we have secrets, load the tokens
     else {
       const netlifySecrets = site?.secrets?.publishing?.netlify;
-      if (netlifySecrets?.apiToken || netlifySecrets?.proxySettings) {
+      const savedToken = netlifySecrets?.apiToken;
+      if (savedToken) {
         setNetlifyConfigState(prev => ({
           ...prev,
-          apiToken: netlifySecrets?.apiToken || '',
-          customProxyUrl: netlifySecrets?.proxySettings?.customProxyUrl || prev.customProxyUrl
+          apiToken: savedToken,
         }));
       }
       if (site?.secrets?.publishing?.github?.accessToken) {

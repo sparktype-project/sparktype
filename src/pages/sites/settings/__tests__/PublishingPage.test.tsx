@@ -55,6 +55,13 @@ beforeEach(() => {
 });
 
 describe('PublishingPage saving', () => {
+  test('the Netlify settings have no proxy field', async () => {
+    renderPage();
+    await screen.findByLabelText('Site ID (Optional)');
+    expect(screen.queryByLabelText('Proxy URL')).not.toBeInTheDocument();
+    expect(screen.queryByText('Proxy Settings')).not.toBeInTheDocument();
+  });
+
   test('has no save control until something changes, and no separate Save button', async () => {
     renderPage();
     await screen.findByLabelText('Site ID (Optional)');

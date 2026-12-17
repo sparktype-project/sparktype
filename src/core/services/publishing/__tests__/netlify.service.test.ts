@@ -204,7 +204,7 @@ describe('NetlifyProvider', () => {
       const log: string[] = [];
       stubNetlify(log);
 
-      expect(await new NetlifyProvider().validateConfig({ apiToken: 'tok' }, 'site-x')).toEqual({ valid: true, errors: [] });
+      expect(await new NetlifyProvider().validateConfig({ apiToken: 'tok' })).toEqual({ valid: true, errors: [] });
       expect(log).toEqual(['GET /user']);
     });
 

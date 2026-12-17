@@ -56,31 +56,6 @@ export function NetlifyFields({ config, onChange }: FieldsProps<NetlifyConfigUI>
             Use this to update an existing Netlify site
           </p>
         </div>
-
-        <Separator />
-
-        <div className="space-y-4">
-          <h4 className="text-md font-semibold">Proxy Settings</h4>
-          <p className="text-sm text-muted-foreground">
-            Configure how Sparktype connects to Netlify API
-          </p>
-
-          <div className="space-y-2">
-            <Label htmlFor="custom-proxy-url" className="text-sm font-normal">
-              Proxy URL
-            </Label>
-            <Input
-              id="custom-proxy-url"
-              value={config.customProxyUrl}
-              onChange={(e) => onChange({ ...config, customProxyUrl: e.target.value })}
-              placeholder="https://your-proxy.example.com/netlify-proxy"
-              className="text-sm"
-            />
-            <p className="text-xs text-muted-foreground">
-              External proxy function to bypass browser CORS restrictions
-            </p>
-          </div>
-        </div>
       </div>
     </>
   );

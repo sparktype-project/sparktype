@@ -59,7 +59,7 @@ export default function PublishSetup({ site, onComplete }: PublishSetupProps) {
           provider === 'github'
             ? { accessToken: github.accessToken, owner: github.owner, repo: github.repo, branch: github.branch }
             : { apiToken: netlify.apiToken, siteId: netlify.siteId, siteName: netlify.siteName };
-        const result = await testProviderConnection(provider, config, site.siteId);
+        const result = await testProviderConnection(provider, config);
         if (!result.ok) {
           setErrors(result.errors);
           return;

@@ -9,7 +9,6 @@ export interface NetlifyConfig {
   apiToken: string;
   siteId?: string;
   siteName?: string;
-  proxyUrl?: string; // Unused; removed with the proxy settings
 }
 
 /**
@@ -86,7 +85,7 @@ export class NetlifyProvider extends BaseProvider {
 
   // `siteId` is unused since the proxy went; the parameter goes with the proxy settings UI.
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  async validateConfig(config: Record<string, unknown>, _siteId?: string): Promise<ValidationResult> {
+  async validateConfig(config: Record<string, unknown>): Promise<ValidationResult> {
     const fields = this.validateRequiredFields(config, ['apiToken']);
     if (!fields.valid) return fields;
 
@@ -116,11 +115,6 @@ export class NetlifyProvider extends BaseProvider {
           type: 'string',
           title: 'Site Name (Optional)',
           description: 'Name for new site (if not updating existing)'
-        },
-        proxyUrl: {
-          type: 'string',
-          title: 'Proxy URL (Optional)',
-          description: 'Custom proxy function URL (uses default if not provided)'
         }
       },
       required: ['apiToken']
