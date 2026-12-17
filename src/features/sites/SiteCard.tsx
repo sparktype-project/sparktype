@@ -206,13 +206,13 @@ export function SiteCard({
             {row.actions.takeOnline ? (
               <DropdownMenuItem onSelect={() => onTakeOnline(row)}>
                 <Globe className="h-4 w-4" aria-hidden="true" />
-                Take site online
+                Go live
               </DropdownMenuItem>
             ) : null}
             {row.actions.takeOffline ? (
               <DropdownMenuItem onSelect={() => onTakeOffline(row)}>
                 <Power className="h-4 w-4" aria-hidden="true" />
-                Take site offline
+                Unpublish site
               </DropdownMenuItem>
             ) : null}
             {row.actions.downloadLocalCopy ? (

@@ -165,7 +165,7 @@ describe('row kinds', () => {
       remoteSiteId: 'r1',
       name: 'Harbour Cafe',
       address: { label: 'harbour-cafe.sparktype.site', href: 'https://harbour-cafe.sparktype.site' },
-      status: { label: 'Online', tone: 'live' },
+      status: { label: 'Live', tone: 'live' },
       online: true,
       siteUrl: 'https://harbour-cafe.sparktype.site',
       updatedText: 'Published 2 hours ago',
@@ -195,7 +195,7 @@ describe('row kinds', () => {
         name: 'Harbour Cafe',
         address: { label: 'harbour-cafe.sparktype.site', href: 'https://harbour-cafe.sparktype.site' },
         subline: 'Not on this device yet',
-        status: { label: 'Online', tone: 'live' },
+        status: { label: 'Live', tone: 'live' },
         online: true,
         siteUrl: 'https://harbour-cafe.sparktype.site',
         updatedText: 'Published 2 hours ago',
@@ -286,12 +286,12 @@ describe('cloud status', () => {
     [
       'a site the service reports offline is offline',
       { remoteSites: [remoteSite({ online: false, onlineAt: null })] },
-      { label: 'Offline', tone: 'offline' },
+      { label: 'Unpublished', tone: 'offline' },
     ],
     [
       'a site the service reports online is online',
       { remoteSites: [remoteSite({ online: true, onlineAt: null })] },
-      { label: 'Online', tone: 'live' },
+      { label: 'Live', tone: 'live' },
     ],
     [
       'a site that went online 89 seconds ago is going online',
@@ -303,7 +303,7 @@ describe('cloud status', () => {
           }),
         ],
       },
-      { label: 'Going online', tone: 'progress', note: 'This can take a minute' },
+      { label: 'Going live', tone: 'progress', note: 'This can take a minute' },
     ],
     [
       'a site that went online exactly 90 seconds ago is online',
@@ -315,7 +315,7 @@ describe('cloud status', () => {
           }),
         ],
       },
-      { label: 'Online', tone: 'live' },
+      { label: 'Live', tone: 'live' },
     ],
     [
       'a site that went online 91 seconds ago is online',
@@ -327,17 +327,17 @@ describe('cloud status', () => {
           }),
         ],
       },
-      { label: 'Online', tone: 'live' },
+      { label: 'Live', tone: 'live' },
     ],
     [
       'a site online for a long time is online',
       { remoteSites: [remoteSite({ online: true, onlineAt: '2026-12-01T00:00:00.000Z' })] },
-      { label: 'Online', tone: 'live' },
+      { label: 'Live', tone: 'live' },
     ],
     [
       'an online site with no onlineAt is online',
       { remoteSites: [remoteSite({ online: true, onlineAt: null })] },
-      { label: 'Online', tone: 'live' },
+      { label: 'Live', tone: 'live' },
     ],
     [
       'a past due banner does not change the status',
@@ -345,7 +345,7 @@ describe('cloud status', () => {
         account: signedIn({ billingBanner: { kind: 'past-due' } }),
         remoteSites: [remoteSite({ online: true, onlineAt: null })],
       },
-      { label: 'Online', tone: 'live' },
+      { label: 'Live', tone: 'live' },
     ],
     [
       'a sync error does not change the online status',
@@ -353,7 +353,7 @@ describe('cloud status', () => {
         syncStates: { l1: syncEntry({ status: 'error' }) },
         remoteSites: [remoteSite({ online: false, onlineAt: null })],
       },
-      { label: 'Offline', tone: 'offline' },
+      { label: 'Unpublished', tone: 'offline' },
     ],
   ];
 
@@ -776,7 +776,7 @@ describe('null and unknown inputs', () => {
       remoteSites: [remoteSite()],
       account: { status: 'unknown', billingBanner: null },
     });
-    expect(rows[0].status).toEqual({ label: 'Online', tone: 'live' });
+    expect(rows[0].status).toEqual({ label: 'Live', tone: 'live' });
     expect(rows[0].sync).toBeUndefined();
   });
 

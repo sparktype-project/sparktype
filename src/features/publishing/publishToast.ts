@@ -35,12 +35,12 @@ export interface PagePublishToastInput {
 }
 
 const VIEW_PAGE = 'View page';
-const TAKE_SITE_ONLINE = 'Take site online';
+const TAKE_SITE_ONLINE = 'Go live';
 
 /** A page that was saved but whose site could not be taken online still offers the retry. */
 function failedOnlineToast(title: string): PublishToastModel {
   return {
-    message: `${title} is published. We couldn't take your site online.`,
+    message: `${title} is published. We couldn't make your site live.`,
     action: { label: TAKE_SITE_ONLINE, kind: 'take-site-online' },
   };
 }
@@ -59,7 +59,7 @@ export function buildPagePublishToast(input: PagePublishToastInput): PublishToas
   if (input.site === 'offline') {
     return {
       message: `${input.title} is published`,
-      description: "Your site is offline, so visitors can't see it yet.",
+      description: "Your site is unpublished, so visitors can't see it yet.",
       action: { label: TAKE_SITE_ONLINE, kind: 'take-site-online' },
     };
   }
@@ -75,7 +75,7 @@ export function buildPagePublishToast(input: PagePublishToastInput): PublishToas
 /** The toast after taking a whole site online. */
 export function buildSiteOnlineToast(siteUrl: string | null): PublishToastModel {
   return {
-    message: 'Your site is online',
+    message: 'Your site is live',
     ...(siteUrl ? { action: { label: 'View site', kind: 'view-site' as const, url: siteUrl } } : {}),
   };
 }

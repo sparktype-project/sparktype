@@ -106,7 +106,7 @@ export interface SiteRow {
   actions: SiteRowActions;
 }
 
-/** How long a site that just went online is shown as "Going online". */
+/** How long a site that just went online is shown as "Going live". */
 export const GOING_ONLINE_WINDOW_MS = 90_000;
 
 export type SiteFilter = 'all' | 'cloud' | 'local';
@@ -218,8 +218,8 @@ function cloudActions(
     export: false,
     // Deleting a cloud site removes it everywhere, including a site with no copy on this device.
     delete: true,
-    takeOnline: status?.label === 'Offline',
-    takeOffline: status?.label === 'Online' || status?.label === 'Going online',
+    takeOnline: status?.label === 'Unpublished',
+    takeOffline: status?.label === 'Live' || status?.label === 'Going live',
   };
 }
 
@@ -238,13 +238,13 @@ function remoteOnlyStatus(account: AccountSummary, remote: RemoteSite, now: Date
 }
 
 function statusFromOnline(remote: RemoteSite, now: Date): SiteRowStatus {
-  if (remote.online !== true) return { label: 'Offline', tone: 'offline' };
+  if (remote.online !== true) return { label: 'Unpublished', tone: 'offline' };
 
   const onlineAt = toTime(remote.onlineAt);
   if (onlineAt !== null && now.getTime() - onlineAt < GOING_ONLINE_WINDOW_MS) {
-    return { label: 'Going online', tone: 'progress', note: 'This can take a minute' };
+    return { label: 'Going live', tone: 'progress', note: 'This can take a minute' };
   }
-  return { label: 'Online', tone: 'live' };
+  return { label: 'Live', tone: 'live' };
 }
 
 function syncChip(account: AccountSummary, sync: SiteSyncState): SiteRowSync | undefined {

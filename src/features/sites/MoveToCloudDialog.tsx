@@ -580,7 +580,7 @@ export function MoveToCloudDialog({
                   handleOpenChange(false);
                 }}
               >
-                Take site online
+                Go live
               </Button>
             </>
           )}

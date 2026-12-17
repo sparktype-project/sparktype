@@ -39,14 +39,14 @@ describe('TakeSiteOfflineDialog', () => {
 
   test('asks before taking the site offline', () => {
     renderDialog();
-    expect(screen.getByText('Take your site offline?')).toBeInTheDocument();
+    expect(screen.getByText('Unpublish your site?')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Visitors will see an offline page until you take the site online again. Your pages stay saved and you can keep editing.',
+        'Visitors will see an unpublished notice until you go live again. Your pages stay saved and you can keep editing.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Take site offline' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Unpublish site' })).toBeInTheDocument();
   });
 
   test('cancel closes without calling the service', async () => {
@@ -63,11 +63,11 @@ describe('TakeSiteOfflineDialog', () => {
     const user = userEvent.setup();
     renderDialog();
 
-    await user.click(screen.getByRole('button', { name: 'Take site offline' }));
+    await user.click(screen.getByRole('button', { name: 'Unpublish site' }));
 
     await waitFor(() => expect(h.setSiteOnline).toHaveBeenCalledWith('remote-1', false));
     expect(h.refreshRemoteSites).toHaveBeenCalledTimes(1);
-    expect(h.toastSuccess).toHaveBeenCalledWith('Your site is offline');
+    expect(h.toastSuccess).toHaveBeenCalledWith('Your site is unpublished');
     expect(h.onOpenChange).toHaveBeenCalledWith(false);
   });
 
@@ -76,11 +76,11 @@ describe('TakeSiteOfflineDialog', () => {
     const user = userEvent.setup();
     renderDialog();
 
-    await user.click(screen.getByRole('button', { name: 'Take site offline' }));
+    await user.click(screen.getByRole('button', { name: 'Unpublish site' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(TAKE_OFFLINE_FAILED);
     expect(h.onOpenChange).not.toHaveBeenCalled();
     expect(h.toastSuccess).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Take site offline' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Unpublish site' })).toBeEnabled();
   });
 });

@@ -22,8 +22,8 @@ import { useAccountStore } from '@/core/services/sync/accountStore';
 import { getServiceClient } from '@/features/sync/engineInstance';
 
 export const TAKE_OFFLINE_FAILED =
-  "We couldn't take your site offline. Check your connection and try again.";
-export const TAKE_OFFLINE_DONE = 'Your site is offline';
+  "We couldn't unpublish your site. Check your connection and try again.";
+export const TAKE_OFFLINE_DONE = 'Your site is unpublished';
 
 export interface TakeSiteOfflineDialogProps {
   siteId: string;
@@ -70,9 +70,9 @@ export function TakeSiteOfflineDialog({
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
       <DialogContent className="sm:max-w-md" showCloseButton={!busy}>
         <DialogHeader>
-          <DialogTitle>Take your site offline?</DialogTitle>
+          <DialogTitle>Unpublish your site?</DialogTitle>
           <DialogDescription>
-            Visitors will see an offline page until you take the site online again. Your pages
+            Visitors will see an unpublished notice until you go live again. Your pages
             stay saved and you can keep editing.
           </DialogDescription>
         </DialogHeader>
@@ -93,7 +93,7 @@ export function TakeSiteOfflineDialog({
             Cancel
           </Button>
           <Button type="button" disabled={busy} onClick={() => void confirm()}>
-            Take site offline
+            Unpublish site
           </Button>
         </DialogFooter>
       </DialogContent>

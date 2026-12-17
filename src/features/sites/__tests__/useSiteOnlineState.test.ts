@@ -23,7 +23,7 @@ const cloudRow = (over: Partial<SiteRow> = {}): SiteRow => ({
   localSiteId: 'l1',
   remoteSiteId: 'remote-1',
   name: 'Harbour Cafe',
-  status: { label: 'Offline', tone: 'offline' },
+  status: { label: 'Unpublished', tone: 'offline' },
   online: false,
   siteUrl: 'https://harbour-cafe.sparktype.site',
   updatedText: '',
@@ -127,7 +127,7 @@ describe('useSiteOnlineState', () => {
     h.rows = [
       cloudRow({
         online: true,
-        status: { label: 'Going online', tone: 'progress', note: 'This can take a minute' },
+        status: { label: 'Going live', tone: 'progress', note: 'This can take a minute' },
       }),
     ];
     const { result } = renderHook(() => useSiteOnlineState('l1'));

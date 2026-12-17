@@ -24,7 +24,7 @@ const localRow = (over: Partial<SiteRow> = {}): SiteRow => ({
 const cloudRow = (over: Partial<SiteRow> = {}): SiteRow => ({
   key: 'cloud:r1', kind: 'cloud', localSiteId: 'l1', remoteSiteId: 'r1', name: 'Harbour Cafe',
   address: { label: 'harbour.sparktype.site', href: 'https://harbour.sparktype.site' },
-  status: { label: 'Online', tone: 'live' }, updatedText: 'Published 2 hours ago',
+  status: { label: 'Live', tone: 'live' }, updatedText: 'Published 2 hours ago',
   actions: cloudActions, ...over,
 });
 
@@ -94,9 +94,9 @@ describe('SiteCard', () => {
   });
 
   test.each([
-    ['Online', { label: 'Online', tone: 'live' }],
-    ['Offline', { label: 'Offline', tone: 'offline' }],
-    ['Going online', { label: 'Going online', tone: 'progress', note: 'This can take a minute' }],
+    ['Live', { label: 'Live', tone: 'live' }],
+    ['Unpublished', { label: 'Unpublished', tone: 'offline' }],
+    ['Going live', { label: 'Going live', tone: 'progress', note: 'This can take a minute' }],
     ['Suspended', { label: 'Suspended', tone: 'error', note: 'Offline. Read only.' }],
   ] as const)('a cloud site shows its %s status on the thumbnail', (label, status) => {
     renderCard(cloudRow({ status }));
@@ -106,8 +106,8 @@ describe('SiteCard', () => {
 
   test('a local site has no status', () => {
     renderCard(localRow());
-    expect(screen.queryByText('Online')).toBeNull();
-    expect(screen.queryByText('Offline')).toBeNull();
+    expect(screen.queryByText('Live')).toBeNull();
+    expect(screen.queryByText('Unpublished')).toBeNull();
   });
 
   test('shows the address as a link and the page count for a local site', () => {
@@ -151,14 +151,14 @@ describe('SiteCard', () => {
     renderCard(cloudRow());
     await openMenu('Harbour Cafe');
     expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-      'Edit site', 'Visit site', 'Site settings', 'Take site offline', 'Download a local copy', 'Delete site',
+      'Edit site', 'Visit site', 'Site settings', 'Unpublish site', 'Download a local copy', 'Delete site',
     ]);
   });
 
   test('an offline cloud site is taken online from the menu', async () => {
-    const h = renderCard(cloudRow({ status: { label: 'Offline', tone: 'offline' }, actions: { ...cloudActions, takeOffline: false, takeOnline: true } }));
+    const h = renderCard(cloudRow({ status: { label: 'Unpublished', tone: 'offline' }, actions: { ...cloudActions, takeOffline: false, takeOnline: true } }));
     await openMenu('Harbour Cafe');
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Take site online' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Go live' }));
     expect(h.onTakeOnline).toHaveBeenCalledTimes(1);
   });
 
@@ -189,7 +189,7 @@ describe('SiteCard', () => {
   });
 
   test('a status note and the updated time both show', () => {
-    renderCard(cloudRow({ status: { label: 'Going online', tone: 'progress', note: 'This can take a minute' }, updatedText: 'Published 2 hours ago' }));
+    renderCard(cloudRow({ status: { label: 'Going live', tone: 'progress', note: 'This can take a minute' }, updatedText: 'Published 2 hours ago' }));
     expect(screen.getByText('This can take a minute')).toBeInTheDocument();
     expect(screen.getByText('Published 2 hours ago')).toBeInTheDocument();
   });

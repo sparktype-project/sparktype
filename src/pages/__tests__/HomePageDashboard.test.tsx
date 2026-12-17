@@ -298,7 +298,7 @@ function cloudRow(over: Partial<SiteRow> = {}): SiteRow {
     remoteSiteId: 'remote-1',
     name: 'Harbour Cafe',
     address: { label: 'harbour-cafe.sparktype.site', href: 'https://harbour-cafe.sparktype.site' },
-    status: { label: 'Online', tone: 'live' },
+    status: { label: 'Live', tone: 'live' },
     updatedText: 'Published 2 hours ago',
     actions: {
       open: true,
@@ -323,7 +323,7 @@ function remoteOnlyRow(over: Partial<SiteRow> = {}): SiteRow {
     name: 'Away site',
     address: { label: 'away-site.sparktype.site', href: 'https://away-site.sparktype.site' },
     subline: 'Not on this device yet',
-    status: { label: 'Online', tone: 'live' },
+    status: { label: 'Live', tone: 'live' },
     updatedText: 'Published last week',
     actions: {
       open: true,
@@ -938,11 +938,11 @@ describe('HomePageDashboard', () => {
     expect(h.navigate).toHaveBeenCalledWith('/sites/local-1/settings/publishing');
   });
 
-  test('Take site online on an offline row opens the take-online flow', async () => {
+  test('Go live on an offline row opens the take-online flow', async () => {
     const user = userEvent.setup();
     setRows([
       cloudRow({
-        status: { label: 'Offline', tone: 'offline' },
+        status: { label: 'Unpublished', tone: 'offline' },
         online: false,
         actions: {
           ...cloudRow().actions,
@@ -954,19 +954,19 @@ describe('HomePageDashboard', () => {
     renderPage();
 
     await user.click(screen.getByRole('button', { name: 'Actions for Harbour Cafe' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Take site online' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Go live' }));
     expect(h.navigate).toHaveBeenCalledWith('/sites/local-1/publish/site');
   });
 
-  test('Take site offline on an online row opens the confirmation', async () => {
+  test('Unpublish site on an online row opens the confirmation', async () => {
     const user = userEvent.setup();
     setRows([cloudRow()]);
     renderPage();
 
     await user.click(screen.getByRole('button', { name: 'Actions for Harbour Cafe' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Take site offline' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Unpublish site' }));
 
-    expect(await screen.findByText('Take your site offline?')).toBeInTheDocument();
+    expect(await screen.findByText('Unpublish your site?')).toBeInTheDocument();
   });
 
   test('Delete asks for confirmation, then deletes the local site', async () => {

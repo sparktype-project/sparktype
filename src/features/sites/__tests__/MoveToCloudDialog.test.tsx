@@ -350,7 +350,7 @@ describe('MoveToCloudDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Move to Sparktype Cloud' }));
     await screen.findByRole('heading', { name: 'Harbour café is on Sparktype Cloud' });
 
-    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    await user.click(screen.getByRole('button', { name: 'Go live' }));
     expect(onTakeOnlineMock).toHaveBeenCalledWith('local-1');
     expect(onOpenChangeMock).toHaveBeenCalledWith(false);
   });
@@ -365,7 +365,7 @@ describe('MoveToCloudDialog', () => {
     await screen.findByRole('heading', { name: 'Harbour café is on Sparktype Cloud' });
 
     expect(screen.getByRole('button', { name: 'Edit site' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Take site online' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Go live' })).toBeInTheDocument();
     expect(screen.queryByText(/syncs across/)).not.toBeInTheDocument();
   });
 

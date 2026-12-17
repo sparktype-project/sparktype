@@ -192,7 +192,7 @@ function renderFlow() {
 
 async function openReview(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('button', { name: 'Continue to review' }));
-  await screen.findByRole('heading', { level: 1, name: 'Ready to take your site online?' });
+  await screen.findByRole('heading', { level: 1, name: 'Ready to go live?' });
 }
 
 beforeEach(() => {
@@ -376,7 +376,7 @@ describe('PublishSiteFlow step 1', () => {
     await user.click(screen.getByRole('radio', { name: 'Choose another page as the homepage' }));
     await user.selectOptions(screen.getByLabelText('Homepage'), 'content/about.md');
     await openReview(user);
-    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    await user.click(screen.getByRole('button', { name: 'Go live' }));
     await screen.findByText('Pages list');
 
     expect(h.setAsHomepage).toHaveBeenCalledWith('s1', 'content/about.md');
@@ -402,7 +402,7 @@ describe('PublishSiteFlow step 1', () => {
 
     await screen.findByText('Your homepage is a draft');
     await openReview(user);
-    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    await user.click(screen.getByRole('button', { name: 'Go live' }));
     await screen.findByText('Pages list');
 
     expect(h.updateContentFileOnly).toHaveBeenCalledTimes(1);
@@ -422,7 +422,7 @@ describe('PublishSiteFlow step 1', () => {
     const input = await screen.findByLabelText('About us');
     await user.type(input, 'What we do');
     await openReview(user);
-    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    await user.click(screen.getByRole('button', { name: 'Go live' }));
     await screen.findByText('Pages list');
 
     expect(h.updateContentFileOnly).toHaveBeenCalledTimes(1);
@@ -446,7 +446,7 @@ describe('PublishSiteFlow step 1', () => {
     const input = await screen.findByLabelText('About us');
     await user.type(input, 'What we do');
     await openReview(user);
-    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    await user.click(screen.getByRole('button', { name: 'Go live' }));
 
     await vi.waitFor(() => expect(h.updateContentFileOnly).toHaveBeenCalledTimes(1));
     expect(setOnline).not.toHaveBeenCalled();
@@ -501,7 +501,7 @@ describe('PublishSiteFlow thumbnail', () => {
     const user = userEvent.setup();
     renderFlow();
     await openReview(user);
-    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    await user.click(screen.getByRole('button', { name: 'Go live' }));
     await screen.findByText('Pages list');
     expect(requestThumbnailSpy).toHaveBeenCalledWith('s1', { force: true });
   });
@@ -514,7 +514,7 @@ describe('PublishSiteFlow thumbnail', () => {
     const user = userEvent.setup();
     renderFlow();
     await openReview(user);
-    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    await user.click(screen.getByRole('button', { name: 'Go live' }));
     await screen.findByText(SITE_NOT_READY);
     expect(requestThumbnailSpy).not.toHaveBeenCalled();
   });
@@ -527,11 +527,11 @@ describe('PublishSiteFlow success and failures', () => {
     renderFlow();
 
     await openReview(user);
-    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    await user.click(screen.getByRole('button', { name: 'Go live' }));
     await screen.findByText('Pages list');
 
     expect(h.toastSuccess).toHaveBeenLastCalledWith(
-      'Your site is online',
+      'Your site is live',
       expect.objectContaining({ action: expect.objectContaining({ label: 'View site' }) }),
     );
     const options = h.toastSuccess.mock.lastCall?.[1] as { action: { onClick(): void } };
@@ -552,11 +552,11 @@ describe('PublishSiteFlow success and failures', () => {
     renderFlow();
 
     await openReview(user);
-    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    await user.click(screen.getByRole('button', { name: 'Go live' }));
 
     expect(await screen.findByText(SITE_NOT_READY)).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Ready to take your site online?' }),
+      screen.getByRole('heading', { level: 1, name: 'Ready to go live?' }),
     ).toBeInTheDocument();
     expect(h.toastSuccess).not.toHaveBeenCalled();
   });
@@ -570,7 +570,7 @@ describe('PublishSiteFlow success and failures', () => {
     renderFlow();
 
     await openReview(user);
-    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    await user.click(screen.getByRole('button', { name: 'Go live' }));
 
     expect(await screen.findByText(SITE_SUSPENDED)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Fix billing' }));
@@ -586,7 +586,7 @@ describe('PublishSiteFlow success and failures', () => {
     renderFlow();
 
     await openReview(user);
-    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    await user.click(screen.getByRole('button', { name: 'Go live' }));
 
     expect(await screen.findByText(SITE_ONLINE_FAILED)).toBeInTheDocument();
   });
@@ -600,7 +600,7 @@ describe('PublishSiteFlow success and failures', () => {
     renderFlow();
 
     await openReview(user);
-    await user.click(screen.getByRole('button', { name: 'Take site online' }));
+    await user.click(screen.getByRole('button', { name: 'Go live' }));
 
     expect(
       await screen.findByRole('heading', { name: 'Verify your email to continue' }),
