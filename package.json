@@ -91,7 +91,7 @@
     "marked": "^17.0.1",
     "mdast-util-directive": "^3.1.0",
     "next-themes": "^0.4.6",
-    "node-html-parser": "^7.0.1",
+    "node-html-parser": "^9.0.22",
     "p-queue": "^8.1.0",
     "pdf-lib": "^1.17.1",
     "radix-ui": "^1.4.3",
@@ -120,7 +120,6 @@
     "unified": "^11.0.5",
     "unist-util-visit": "^5.0.0",
     "use-file-picker": "^2.1.2",
-    "zod": "^3.25.76",
     "zustand": "^5.0.5"
   },
   "devDependencies": {
