@@ -117,8 +117,6 @@ export default function CreateCollectionDialog({
 
       await updateManifest(siteId, updatedManifest);
 
-      toast.success(`Collection "${name}" created successfully!`);
-
       if (addPage) {
         let pageResult: Awaited<ReturnType<typeof createCollectionPage>>;
         try {
@@ -136,7 +134,11 @@ export default function CreateCollectionDialog({
           } else {
             toast.error("Collection created, but its page couldn't be made.");
           }
+        } else {
+          toast.success(`Collection "${name}" created successfully!`);
         }
+      } else {
+        toast.success(`Collection "${name}" created successfully!`);
       }
 
       handleOpenChange(false);

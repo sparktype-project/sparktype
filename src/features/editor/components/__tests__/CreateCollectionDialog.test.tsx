@@ -95,6 +95,8 @@ describe('CreateCollectionDialog', () => {
     expect(manifest.collections).toEqual([
       expect.objectContaining({ id: 'news', name: 'News' }),
     ]);
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(toast.success).toHaveBeenCalledWith('Collection "News" created successfully!');
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(navigate).toHaveBeenCalledWith('/sites/s1/collections/news');
   });
@@ -124,6 +126,7 @@ describe('CreateCollectionDialog', () => {
     );
     expect(updateManifest).toHaveBeenCalled();
     expect(updateManifest.mock.calls[0][1].collections).toHaveLength(1);
+    expect(toast.success).not.toHaveBeenCalled();
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(navigate).toHaveBeenCalledWith('/sites/s1/collections/news');
   });
@@ -136,6 +139,7 @@ describe('CreateCollectionDialog', () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith("Collection created, but its page couldn't be made."),
     );
+    expect(toast.success).not.toHaveBeenCalled();
     expect(updateManifest).toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith('/sites/s1/collections/news');
   });
