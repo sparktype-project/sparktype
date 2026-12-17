@@ -76,7 +76,7 @@ production until its proxy (`netlify/functions/remote-import.mjs`) is rehosted.
 
 - **Editor**: TipTap 3.x (`src/components/editor/tiptap/`).
 - **Edit protection**: `src/core/services/authPolicy.service.ts` is the single decision point
-  (`requiresAuthentication(manifest)`, `hasStoredEditProtection(manifest)`). `manifest.auth` is
+  (`requiresAuthentication(manifest)`). `manifest.auth` is
   preserved untouched through load, save, export, and backup.
 - **Backups**: ZIP archives rooted at `_site/` (see `src/core/services/backup/backupFormat.ts`
   for the contract). Legacy archives carrying originals but no media index are still restored

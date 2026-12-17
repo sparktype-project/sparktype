@@ -8,7 +8,7 @@
  * not just the original bytes.
  */
 
-import { fireEvent, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import JSZip from 'jszip';
@@ -24,7 +24,7 @@ import {
   saveAllImageAssetsForSite,
   saveSite,
 } from '@/core/services/localFileSystem.service';
-import { loadSiteSecretsFromDb, saveSiteSecretsToDb } from '@/core/services/siteSecrets.service';
+import { deleteSiteSecretsFromDb, loadSiteSecretsFromDb, saveSiteSecretsToDb } from '@/core/services/siteSecrets.service';
 import { createEmptyRegistry, getImageRegistry, saveImageRegistry } from '@/core/services/images/imageRegistry.service';
 import type * as StorageModule from '@/core/services/storage/siteStorage.service';
 import { resetInMemoryBlobStore } from '@/test/support/blobStorageStub';
@@ -76,10 +76,18 @@ vi.mock('@/core/components/ImportModal', () => ({
 }));
 
 describe('backup restore through the dashboard', () => {
+  const { addSite: realAddSite, deleteSiteAndState: realDeleteSiteAndState } = useAppStore.getState();
+
   beforeEach(async () => {
     vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.error).mockClear();
     resetInMemoryBlobStore();
-    useAppStore.setState({ sites: [], loadingSites: new Set<string>() });
+    useAppStore.setState({
+      sites: [],
+      loadingSites: new Set<string>(),
+      addSite: realAddSite,
+      deleteSiteAndState: realDeleteSiteAndState,
+    });
     await deleteSite(SITE_ID);
   });
 
@@ -180,6 +188,72 @@ describe('backup restore through the dashboard', () => {
       await restoreOverSavedSite(backup);
 
       expect(await loadSiteSecretsFromDb(SITE_ID)).toEqual(oldSecrets);
+      expect(useAppStore.getState().getSiteById(SITE_ID)?.secrets).toEqual(oldSecrets);
+    });
+
+    test('a retry after a failed save still carries the device secrets, in storage and in memory', { timeout: 15000 }, async () => {
+      const backup = await exportSiteBackup(createSiteFixture('basicSite', { siteId: SITE_ID }));
+      await saveSite(createSiteFixture('basicSite', { siteId: SITE_ID }));
+      await saveSiteSecretsToDb(SITE_ID, DEVICE_SECRETS);
+
+      // First import: the old site is cleared, then saving the new one fails
+      // before any manifest is stored.
+      useAppStore.setState({ addSite: vi.fn().mockRejectedValue(new Error('disk full')) });
+
+      render(
+        <MemoryRouter>
+          <HomePageDashboard />
+        </MemoryRouter>
+      );
+      const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+      const pick = () =>
+        fireEvent.change(fileInput, {
+          target: { files: [new File([backup], 'backup.zip', { type: 'application/zip' })] },
+        });
+      pick();
+      await waitFor(() => expect(toast.error).toHaveBeenCalled(), { timeout: 3000 });
+      expect(await getManifestById(SITE_ID)).toBeNull();
+
+      // Second import succeeds; no manifest existed, but the tokens did.
+      await act(async () => {
+        useAppStore.setState({ addSite: realAddSite });
+      });
+      pick();
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('imported successfully')), {
+        timeout: 3000,
+      });
+
+      expect(await loadSiteSecretsFromDb(SITE_ID)).toEqual(DEVICE_SECRETS);
+      expect(useAppStore.getState().getSiteById(SITE_ID)?.secrets).toEqual(DEVICE_SECRETS);
+    });
+
+    test('puts the saved secrets back when clearing the old site fails part way', { timeout: 15000 }, async () => {
+      const backup = await exportSiteBackup(createSiteFixture('basicSite', { siteId: SITE_ID }));
+      await saveSite(createSiteFixture('basicSite', { siteId: SITE_ID }));
+      await saveSiteSecretsToDb(SITE_ID, DEVICE_SECRETS);
+
+      // The delete removes the secrets and then rejects.
+      useAppStore.setState({
+        deleteSiteAndState: vi.fn(async (siteId: string) => {
+          await deleteSiteSecretsFromDb(siteId);
+          throw new Error('delete failed');
+        }),
+      });
+
+      render(
+        <MemoryRouter>
+          <HomePageDashboard />
+        </MemoryRouter>
+      );
+      const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+      fireEvent.change(fileInput, {
+        target: { files: [new File([backup], 'backup.zip', { type: 'application/zip' })] },
+      });
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('delete failed')), {
+        timeout: 3000,
+      });
+
+      expect(await loadSiteSecretsFromDb(SITE_ID)).toEqual(DEVICE_SECRETS);
     });
   });
 });

@@ -1,6 +1,6 @@
 import type { Manifest } from '@/core/types';
 
-import { hasStoredEditProtection, requiresAuthentication } from '../authPolicy.service';
+import { requiresAuthentication } from '../authPolicy.service';
 
 function createManifest(auth?: Manifest['auth']): Manifest {
   return {
@@ -26,10 +26,5 @@ describe('authPolicy.service', () => {
     expect(requiresAuthentication(createManifest(protectedAuth))).toBe(true);
     expect(requiresAuthentication(createManifest())).toBe(false);
     expect(requiresAuthentication(createManifest({ ...protectedAuth, requiresAuth: false }))).toBe(false);
-  });
-
-  test('reports stored edit protection for any manifest that carries credentials', () => {
-    expect(hasStoredEditProtection(createManifest(protectedAuth))).toBe(true);
-    expect(hasStoredEditProtection(createManifest())).toBe(false);
   });
 });

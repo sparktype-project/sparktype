@@ -210,6 +210,7 @@ export default function HomePageDashboard() {
       const { imageAssetsToSave, ...siteDataToSave } = data;
       const { siteId } = siteDataToSave;
       let clearedPreviousSite = false;
+      let previousSecrets: SiteSecrets = {};
       try {
         // Importing replaces the target site: if a site already occupies this
         // siteId, clear it (blobs, derivatives, image registry, data files,
@@ -217,10 +218,10 @@ export default function HomePageDashboard() {
         // an overwrite. Checked against storage, not just the loaded store. The
         // archive is fully validated and parsed in memory first, so nothing is
         // cleared unless the import can actually be written.
-        let previousSecrets: SiteSecrets = {};
+        // Read whether or not a manifest exists: a failed earlier import can leave
+        // tokens in storage with no site, and the delete below removes them.
+        previousSecrets = await loadSiteSecretsFromDb(siteId);
         if (await getManifestById(siteId)) {
-          // Read before the delete below, which removes them.
-          previousSecrets = await loadSiteSecretsFromDb(siteId);
           await deleteSiteAndState(siteId);
           clearedPreviousSite = true;
         }
@@ -247,6 +248,15 @@ export default function HomePageDashboard() {
         toast.success(`Site "${data.manifest.title}" imported successfully!`);
       } catch (error) {
         console.error('Error finishing site import:', error);
+        // The delete or a secrets write may have removed the saved tokens. Try
+        // once to put them back; a failure here must not hide the original error.
+        if (hasSecrets(previousSecrets)) {
+          try {
+            await saveSiteSecretsToDb(siteId, previousSecrets);
+          } catch {
+            console.error('Could not restore the saved secrets after a failed import.');
+          }
+        }
         const lossNote = clearedPreviousSite
           ? ' The site that was already stored under this ID has been cleared; the backup file is untouched, so importing it again will retry from scratch.'
           : '';

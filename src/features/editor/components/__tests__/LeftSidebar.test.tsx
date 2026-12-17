@@ -35,7 +35,6 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
 
-
 function renderSidebar(siteId: string) {
   return render(
     <MemoryRouter initialEntries={[`/sites/${siteId}/edit`]}>
