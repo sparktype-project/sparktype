@@ -48,6 +48,7 @@ export default function NewPageDialog({ siteId, children, onComplete, open, onOp
   const pageCardRef = useRef<HTMLDivElement>(null);
   const collectionCardRef = useRef<HTMLDivElement>(null);
   const appliedInitialRef = useRef<string | null>(null);
+  const hasAutoFocusedTitleRef = useRef(false);
 
   const site = useAppStore((state) => state.getSiteById(siteId));
   const { addOrUpdateContentFile, createCollectionPage } = useAppStore.getState();
@@ -55,6 +56,14 @@ export default function NewPageDialog({ siteId, children, onComplete, open, onOp
     () => (site?.manifest ? getCollections(site.manifest) : []),
     [site],
   );
+
+  useEffect(() => {
+    if (!isOpen) {
+      hasAutoFocusedTitleRef.current = false;
+      return;
+    }
+    if (kind === 'page') hasAutoFocusedTitleRef.current = true;
+  }, [isOpen, kind]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -313,7 +322,7 @@ export default function NewPageDialog({ siteId, children, onComplete, open, onOp
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="e.g., About us"
-                    autoFocus
+                    autoFocus={!hasAutoFocusedTitleRef.current}
                   />
                 </div>
               ) : collections.length === 0 ? (

@@ -305,6 +305,11 @@ describe('NewPageDialog collection pages', () => {
     expect(screen.getByLabelText('Address')).toHaveValue('events');
   });
 
+  test('the title is focused on open', () => {
+    renderDialog();
+    expect(screen.getByLabelText('Page title')).toHaveFocus();
+  });
+
   test('the kind cards are a keyboard-operable radio group', async () => {
     renderDialog();
     const page = screen.getByRole('radio', { name: 'Page' });
@@ -317,5 +322,6 @@ describe('NewPageDialog collection pages', () => {
     expect(screen.getByRole('radio', { name: 'Collection page' })).toHaveFocus();
     await userEvent.keyboard('{ArrowLeft}');
     expect(screen.getByRole('radio', { name: 'Page' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: 'Page' })).toHaveFocus();
   });
 });
