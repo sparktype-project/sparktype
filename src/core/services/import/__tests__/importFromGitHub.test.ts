@@ -113,6 +113,17 @@ describe('importSiteFromGitHub', () => {
     expect(urls()[0]).toBe(`${API}/commits/feature%2Fx`);
   });
 
+  it('encodes a pasted-URL branch once and a typed branch as given', async () => {
+    routes[`${API}/commits/caf%C3%A9%231`] = routes[`${API}/commits/HEAD`];
+    await importSiteFromGitHub('https://github.com/octo/site/tree/caf%C3%A9%231');
+    expect(urls()[0]).toBe(`${API}/commits/caf%C3%A9%231`);
+
+    fetchMock.mockClear();
+    routes[`${API}/commits/100%25`] = routes[`${API}/commits/HEAD`];
+    await importSiteFromGitHub('https://github.com/octo/site', '100%');
+    expect(urls()[0]).toBe(`${API}/commits/100%25`);
+  });
+
   it('never downloads secrets.json, symlinks or submodules', async () => {
     await importSiteFromGitHub('https://github.com/octo/site');
     const joined = urls().join('\n');
@@ -127,6 +138,54 @@ describe('importSiteFromGitHub', () => {
     routes[`${RAW}/assets/originals/a%20%231%3F%2520%20b.jpg`] = () => new Response(photoBytes);
     await importSiteFromGitHub('https://github.com/octo/site');
     expect(urls()).toContain(`${RAW}/assets/originals/a%20%231%3F%2520%20b.jpg`);
+  });
+
+  it('never requests derivatives', async () => {
+    routes[`${API}/git/trees/${SITE_TREE}?recursive=1`] = () =>
+      json(siteTree([{ path: 'assets/derivatives/photo-400.webp', type: 'blob', mode: '100644' }]));
+    await importSiteFromGitHub('https://github.com/octo/site');
+    expect(urls().join('\n')).not.toContain('derivatives');
+  });
+
+  it('skips secrets.json at any depth and in any case', async () => {
+    routes[`${API}/git/trees/${SITE_TREE}?recursive=1`] = () =>
+      json(
+        siteTree([
+          { path: 'Secrets.json', type: 'blob', mode: '100644' },
+          { path: 'themes/x/secrets.json', type: 'blob', mode: '100644' },
+        ])
+      );
+    await importSiteFromGitHub('https://github.com/octo/site');
+    expect(urls().join('\n').toLowerCase()).not.toContain('secrets.json');
+  });
+
+  it('downloads six files at a time and keeps results in order', async () => {
+    const names = Array.from({ length: 14 }, (_, i) => `assets/originals/img${i}.jpg`);
+    routes[`${API}/git/trees/${SITE_TREE}?recursive=1`] = () =>
+      json(siteTree(names.map((path) => ({ path, type: 'blob', mode: '100644' }))));
+    let active = 0;
+    let peak = 0;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes('/assets/originals/img')) {
+        const n = Number(/img(\d+)\.jpg/.exec(url)![1]);
+        active += 1;
+        peak = Math.max(peak, active);
+        // Earlier files finish later.
+        await new Promise((r) => setTimeout(r, (14 - n) * 3));
+        active -= 1;
+        return new Response(new Uint8Array([n]));
+      }
+      const route = routes[url];
+      return route ? route() : new Response('missing', { status: 404 });
+    });
+    routes[`${RAW}/data/media.json`] = () =>
+      new Response(JSON.stringify({ version: 1, imageService: 'local', images: Object.fromEntries(names.map((p) => [p, { path: p, referencedIn: [], metadata: { sizeBytes: 1 } }])) }));
+    const result = await importSiteFromGitHub('https://github.com/octo/site');
+    expect(peak).toBe(6);
+    for (let i = 0; i < 14; i += 1) {
+      const blob = result.imageAssetsToSave![`assets/originals/img${i}.jpg`];
+      expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new Uint8Array([i]));
+    }
   });
 
   it('fails when a download fails', async () => {
@@ -182,6 +241,39 @@ describe('importSiteFromGitHub', () => {
       );
     });
 
+    it('treats 422 from the commit request as a missing branch', async () => {
+      routes[`${API}/commits/nope`] = () => new Response('', { status: 422 });
+      await expect(importSiteFromGitHub('https://github.com/octo/site', 'nope')).rejects.toThrow(
+        `${PREFIX}Repository or branch not found. Private repositories can't be imported.`
+      );
+    });
+
+    it('reports a truncated root tree when _site is not found', async () => {
+      routes[`${API}/git/trees/${ROOT_TREE}`] = () => json({ truncated: true, tree: [] });
+      await expect(importSiteFromGitHub('https://github.com/octo/site')).rejects.toThrow(
+        `${PREFIX}This site has too many files to import from GitHub. Import it from its web address instead.`
+      );
+    });
+
+    it.each([
+      ['a symlink', { path: '_site', type: 'blob', mode: '120000', sha: SITE_TREE }],
+      ['a submodule', { path: '_site', type: 'commit', mode: '160000', sha: SITE_TREE }],
+    ])('does not accept _site as %s', async (_name, entry) => {
+      routes[`${API}/git/trees/${ROOT_TREE}`] = () => json({ truncated: false, tree: [entry] });
+      await expect(importSiteFromGitHub('https://github.com/octo/site')).rejects.toThrow(
+        `${PREFIX}No _site folder found in this repository. Make sure it contains a published Sparktype site.`
+      );
+    });
+
+    it('stops on an unsafe path before requesting any file', async () => {
+      routes[`${API}/git/trees/${SITE_TREE}?recursive=1`] = () =>
+        json(siteTree([{ path: 'content/../../evil.md', type: 'blob', mode: '100644' }]));
+      await expect(importSiteFromGitHub('https://github.com/octo/site')).rejects.toThrow(
+        `${PREFIX}This repository lists a file with an unsafe path: content/../../evil.md`
+      );
+      expect(urls().some((u) => u.startsWith('https://raw.githubusercontent.com/'))).toBe(false);
+    });
+
     it('rejects a non-GitHub address', async () => {
       await expect(importSiteFromGitHub('https://example.com/a/b')).rejects.toThrow(
         'Invalid GitHub URL. Please provide a valid GitHub repository URL.'
@@ -191,6 +283,14 @@ describe('importSiteFromGitHub', () => {
 });
 
 describe('parseGitHubUrl', () => {
+  it('decodes a branch from a pasted URL once', () => {
+    expect(parseGitHubUrl('https://github.com/octo/site/tree/caf%C3%A9%231/x')?.branch).toBe('café#1/x');
+  });
+
+  it('returns null for a malformed branch encoding', () => {
+    expect(parseGitHubUrl('https://github.com/octo/site/tree/%E0%A4%A')).toBeNull();
+  });
+
   it('strips a .git suffix from a clone URL', () => {
     expect(parseGitHubUrl('https://github.com/octo/site.git')).toEqual({
       owner: 'octo',

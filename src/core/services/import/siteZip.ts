@@ -143,3 +143,23 @@ export async function processSiteZip(zipData: ArrayBuffer): Promise<ImportResult
     imageAssetsToSave: imageAssets,
   };
 }
+
+/** The image paths listed in media.json, or null when it isn't usable. */
+export function parseImagePaths(mediaManifestContent: string): string[] | null {
+  try {
+    const mediaManifest = JSON.parse(mediaManifestContent) as MediaManifest;
+    return Object.keys(mediaManifest.images || {});
+  } catch (error) {
+    console.warn('[Import] Failed to parse media.json, continuing without original images:', error);
+    return null;
+  }
+}
+
+/**
+ * Adds the images a site lists that didn't make it into the result. Compared
+ * with the final result, so images dropped while processing count too.
+ */
+export function withMissingImages(result: ImportResult, imagePaths: string[] | null): ImportResult {
+  const imported = new Set(Object.keys(result.imageAssetsToSave ?? {}));
+  return { ...result, missingImages: (imagePaths ?? []).filter((path) => !imported.has(path)) };
+}

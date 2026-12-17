@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import type { LayoutManifest, Manifest, MediaManifest, ThemeManifest } from '@/core/types';
+import type { LayoutManifest, Manifest, ThemeManifest } from '@/core/types';
 import { parseMarkdownString } from '@/core/libraries/markdownParser';
 import { requiresAuthentication } from '../authPolicy.service';
 import {
@@ -15,7 +15,7 @@ import { flattenStructure } from '../fileTree.service';
 import type { AuthenticationResult, SiteAuthConfig } from '../webauthn.service';
 import { createRemoteFetcher, type RemoteFetcher } from './remoteFetcher';
 import { encodePath, loadAll } from './loadAll';
-import { processSiteZip, type ImportResult } from './siteZip';
+import { parseImagePaths, processSiteZip, withMissingImages, type ImportResult } from './siteZip';
 
 type AuthenticateSiteImport = (
   siteId: string,
@@ -146,17 +146,6 @@ function parseSiteManifest(manifestContent: string): Manifest {
     throw new Error('Invalid _site/manifest.json: missing required Sparktype site fields.');
   }
   return manifest;
-}
-
-/** The image paths listed in media.json, or null when it isn't usable. */
-function parseImagePaths(mediaManifestContent: string): string[] | null {
-  try {
-    const mediaManifest = JSON.parse(mediaManifestContent) as MediaManifest;
-    return Object.keys(mediaManifest.images || {});
-  } catch (error) {
-    console.warn('[UrlImport] Failed to parse media.json, continuing without original image fetch:', error);
-    return null;
-  }
 }
 
 function startsWithZipSignature(data: ArrayBuffer): boolean {
@@ -319,9 +308,7 @@ export async function importSiteFromUrl(
     // Already compressed images gain nothing from DEFLATE, and the archive never leaves memory.
     const zipData = await zip.generateAsync({ type: 'arraybuffer' });
     const result = await processSiteZip(zipData);
-    // Compared with the final result, so images dropped while processing count too.
-    const imported = new Set(Object.keys(result.imageAssetsToSave ?? {}));
-    return { ...result, missingImages: (imagePaths ?? []).filter((path) => !imported.has(path)) };
+    return withMissingImages(result, imagePaths);
   } catch (error) {
     throw new Error(`Failed to import site from URL: ${(error as Error).message}`);
   }
