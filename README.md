@@ -64,15 +64,45 @@ Variables are read at build time by Vite (`.env`, `.env.local`, or the shell):
   `1x00000000000000000000AA`. A production build without a key shows the failed-captcha state
   and logs an error.
 
-### Developing themes
+### Themes
 
-Bundled themes (`sparksite`, `sparkdocs`) live in the sibling `sparktype-themes` repo and are copied
-into `public/themes/`. That repo has generators (`new:theme`, `new:layout`), a `watch` loop that
-copies changes in, and `validate`/`pack` commands that run this app's own import validator
-(`themeValidation.service`), so keep both repos side by side. A theme copied into
-`public/themes/` is not listed until it is added to `CORE_THEMES` in `src/config/editorConfig.ts`.
-See that repo's README for the walkthroughs. The renderer in `src/core/services/renderer/` is the
-source of truth for template context and helpers.
+The bundled themes (`sparksite`, `sparkdocs`) are Handlebars templates, a `theme.json` manifest and
+Tailwind CSS under `themes/<id>/src/`. `npm run themes:build` builds each one into
+`public/themes/<id>`, where the app serves it. `public/themes/` is generated and git-ignored, so edit
+`themes/`, never `public/themes/`. `dev`, `build` and `test` run the theme build first.
+
+| Command | What it does |
+|---|---|
+| `npm run themes:new -- --name "My theme"` | Scaffold a theme. Flags: `--id`, `--fonts inter,ibm-plex-serif\|all`, `--headings`, `--body`. Prompts for anything you leave out. |
+| `npm run themes:layout -- <theme> <id> --type page\|item\|list` | Add a layout and register it in `theme.json`. |
+| `npm run themes:sync -- <theme>` | Regenerate the `files` and `layouts` lists in `theme.json` and `layout.json` from disk. `--check` reports drift without writing. |
+| `npm run themes:validate -- <theme>` | Build, then run the app's own import validator on the result. |
+| `npm run themes:pack -- <theme>` | Validate, then write `dist-zips/<id>.zip`, ready to import in the app. |
+| `npm run themes:build` | Build every theme into `public/themes`. |
+| `npm run themes:watch -- <theme>` | Rebuild on every change to `themes/<theme>/src`. |
+
+`--all` works for validate and sync, and build and watch cover every theme when none is named.
+
+**Create a theme.** Run `npm run themes:new -- --name "Field Notes" --fonts inter,ibm-plex-serif --headings ibm-plex-serif --body inter`
+for a `themes/field-notes/` with a base shell, partials, a `page` layout, `styles.css`, generated
+`font-faces.css` and a `theme.json` already in sync. Add layouts with `themes:layout`: an `item`
+layout (one collection entry, shipping `card` and `full` partials) and a `list` layout (a collection
+listing that renders items through the item layout). Read colours and fonts in `styles.css` through
+the CSS variables declared in `appearanceSchema` (`var(--color-primary)`, `var(--font-headings)`) so
+users can change them in the app. Run `themes:sync` after adding or removing files, then
+`themes:validate`. To try it, run `themes:pack` and import the zip, or add the theme to `CORE_THEMES`
+in `src/config/editorConfig.ts` and use `themes:watch`.
+
+**Develop an existing theme.** Run `npm run dev` in one terminal and
+`npm run themes:watch -- sparksite` in another, edit `themes/sparksite/src/`, and refresh. After
+adding, renaming or deleting a partial or layout file, run `themes:sync`. Run `themes:validate`
+before committing. A theme only appears in the app once it is in `CORE_THEMES`.
+
+Fonts come from one catalogue, `scripts/themes/lib/fonts.js`, which generates the font pickers in
+`theme.json`, the `--font-family-*` variables and `font-faces.css`. They load from the Fontsource CDN
+(cdn.jsdelivr.net), which the validator trusts. The Claude skill in `.claude/skills/sparktype-theme`
+covers the template context, helpers and import constraints. The renderer in
+`src/core/services/renderer/` is the source of truth for both.
 
 ### Hosting
 

@@ -1,0 +1,48 @@
+{{!-- Sidebar Navigation --}}
+<nav class="text-base lg:text-sm">
+  <ul role="list" class="space-y-9">
+
+    {{#each navLinks}}
+      <li class="mb-4">
+        {{#if this.children}}
+          {{!-- Section with children --}}
+          <h2 class="font-display font-bold">
+            {{#if this.href}}
+              <a href="{{this.href}}"
+                 class="text-slate-900 dark:text-white hover:text-sky-500"
+                 :class="isActive('{{this.href}}') ? 'text-sky-500' : ''"
+                 @click="sidebarOpen = false">
+                {{this.label}}
+              </a>
+            {{else}}
+              <span class="text-slate-900 dark:text-white">{{this.label}}</span>
+            {{/if}}
+          </h2>
+          <ul role="list"
+              class="mt-2 space-y-2 border-l-2 border-slate-100 lg:mt-4 lg:space-y-4 lg:border-slate-200 dark:border-slate-800">
+            {{#each this.children}}
+              <li class="relative">
+                <a href="{{this.href}}"
+                   class="block w-full pl-3.5 before:pointer-events-none before:absolute before:top-1/2 before:-left-1 before:h-1.5 before:w-1.5 before:-translate-y-1/2 before:rounded-full font-display"
+                   :class="isActive('{{this.href}}') ? 'font-semibold text-sky-500 before:bg-sky-500' : 'text-slate-500 before:hidden before:bg-slate-300 hover:text-slate-600 hover:before:block dark:text-slate-400 dark:before:bg-slate-700 dark:hover:text-slate-300'"
+                   @click="sidebarOpen = false">
+                  {{this.label}}
+                </a>
+              </li>
+            {{/each}}
+          </ul>
+        {{else}}
+          {{!-- Single item without children --}}
+          <h2 class="font-display font-bold">
+            <a href="{{this.href}}"
+               class="text-slate-900 dark:text-white hover:text-sky-500"
+               :class="isActive('{{this.href}}') ? 'text-sky-500' : ''"
+               @click="sidebarOpen = false">
+              {{this.label}}
+            </a>
+          </h2>
+        {{/if}}
+      </li>
+    {{/each}}
+  </ul>
+</nav>

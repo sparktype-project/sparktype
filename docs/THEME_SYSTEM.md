@@ -1,6 +1,6 @@
 # Sparktype theme system
 
-> **Note:** parts of this document are out of date. For building themes, use the `sparktype-themes` repo (README and `.claude/skills/sparktype-theme`). For how rendering and helpers actually behave, read `src/core/services/renderer/`.
+> **Note:** parts of this document are out of date. For building themes, see the Themes section of the README and `.claude/skills/sparktype-theme`; the sources are in `themes/`. For how rendering and helpers actually behave, read `src/core/services/renderer/`.
 
 ## Overview
 

@@ -114,11 +114,15 @@ export function validateHandlebarsTemplate(content: string, templatePath: string
   // 1. Validate script tags (src-only, trusted external domains or local paths)
   const scriptTagRegex = /<script\b([^>]*)>/gi;
   const srcAttrRegex = /\bsrc\s*=\s*["']([^"']+)["']/i;
+  const JSON_LD_TYPE_REGEX = /\btype\s*=\s*["']application\/ld\+json["']/i;
   let scriptMatch: RegExpExecArray | null;
   while ((scriptMatch = scriptTagRegex.exec(content)) !== null) {
     const attrs = scriptMatch[1] || '';
     const srcMatch = attrs.match(srcAttrRegex);
     const src = srcMatch?.[1];
+
+    // JSON-LD is a data block the browser never executes, so it is the one inline form allowed
+    if (!src && JSON_LD_TYPE_REGEX.test(attrs)) continue;
 
     // Inline scripts are not allowed
     if (!src) {

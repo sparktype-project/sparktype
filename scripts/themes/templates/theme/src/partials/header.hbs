@@ -1,0 +1,36 @@
+{{!--
+  Starter header: site title/logo and navigation. Dropdowns use <details>, so
+  no JavaScript is needed. Restyle freely, or see sparksite for a full mobile menu.
+--}}
+<header class="px-4 md:px-6">
+    <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3">
+        <a href="{{#if @root.options.isExport}}/index.html{{else}}/{{/if}}" class="flex items-center gap-2 no-underline">
+            {{#if @root.headContext.logo}}
+                {{{image fieldname="logo" preset="logo" class="h-9 w-auto"}}}
+            {{/if}}
+            <span class="font-headings font-bold text-lg">{{@root.manifest.title}}</span>
+        </a>
+
+        <nav class="flex flex-wrap items-center gap-4">
+            {{#each @root.navLinks}}
+                {{#if this.children.length}}
+                    <details class="relative">
+                        <summary class="cursor-pointer list-none text-text hover:text-primary">{{this.label}}</summary>
+                        <div class="absolute right-0 z-50 mt-2 w-48 rounded-md border border-gray-300 bg-background py-1 shadow-lg">
+                            <a href="{{this.href}}" class="block px-4 py-2 text-sm">{{this.label}}</a>
+                            {{#each this.children}}
+                                <a href="{{this.href}}" class="block px-4 py-2 text-sm">{{this.label}}</a>
+                            {{/each}}
+                        </div>
+                    </details>
+                {{else}}
+                    <a href="{{this.href}}" class="text-text hover:text-primary">{{this.label}}</a>
+                {{/if}}
+            {{/each}}
+
+            {{#if (themeData 'header_content')}}
+                {{{themeData 'header_content'}}}
+            {{/if}}
+        </nav>
+    </div>
+</header>

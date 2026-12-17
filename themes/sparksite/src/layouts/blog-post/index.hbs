@@ -1,0 +1,69 @@
+{{! 
+  Template for a single blog post using SparkType Design System utilities.
+  It receives the full `pageContext` object, which includes `contentFile`.
+}}
+
+<header class="container max-w-6xl mx-auto px-4 py-8 lg:px-8 mb-6 mt-12">
+        <h1 class="text-4xl lg:text-6xl font-bold text-heading mb-4 leading-tight">
+            {{contentFile.frontmatter.title}}
+        </h1>
+        
+        <p class="text-2xl mb-5 leading-relaxed">{{contentFile.frontmatter.description}} </p>
+
+        <div class="flex flex-wrap items-center gap-2 text-sm text-gray-500">
+            {{#if contentFile.frontmatter.date}}
+                <time datetime="{{contentFile.frontmatter.date}}" class="">
+                    Published on {{formatDate contentFile.frontmatter.date}}
+                </time>
+            {{/if}}
+            
+            {{#if contentFile.frontmatter.author}}
+                {{#if contentFile.frontmatter.date}}
+                    <span class="text-border">•</span>
+                {{/if}}
+                <span class="font-headings">By {{contentFile.frontmatter.author}}</span>
+            {{/if}}
+        </div>
+
+    </header>
+    {{#if contentFile.frontmatter.banner_image}}
+        <div class="mb-8 object-cover h-[600px]">
+            {{{image
+                fieldname="banner_image"
+                preset="hero"
+                class="w-full object-cover h-[600px]"
+                alt="Featured image"
+            }}}
+        </div>
+    {{/if}}
+
+<article class="container max-w-5xl mx-auto px-4 py-8 lg:px-8">
+    
+
+    {{! Post Header: Title and Metadata }}
+    
+
+    {{! Display the featured image if one is set in the frontmatter }}
+    
+
+    {{! The main content of the post, rendered from Markdown or Blocks }}
+    <section class="max-w-none prose prose-lg lg:prose-xl">
+           {{{content}}}
+
+    </section>
+
+    {{! Display tags at the bottom of the post }}
+    {{#if resolvedTags}}
+        <footer class="mt-12 pt-8 border-t border-gray-200">
+            <div class="flex flex-wrap gap-2">
+                {{#each resolvedTags}}
+                    {{#each this}}
+                        <span class="inline-flex items-center px-3 py-1 text-sm  bg-slate-100 text-text rounded-full hover:bg-muted/80 transition-colors">
+                            {{this.name}}
+                        </span>
+                    {{/each}}
+                {{/each}}
+            </div>
+        </footer>
+    {{/if}}
+</article>

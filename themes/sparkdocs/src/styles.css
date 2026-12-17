@@ -1,0 +1,215 @@
+@import 'tailwindcss';
+@import './prism.css';
+@import './blocks.css';
+
+@plugin '@tailwindcss/typography';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --text-*: initial;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.5rem;
+  --text-base: 1rem;
+  --text-base--line-height: 2rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 2rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2.5rem;
+  --text-3xl: 2rem;
+  --text-3xl--line-height: 2.5rem;
+  --text-4xl: 2.5rem;
+  --text-4xl--line-height: 3rem;
+  --text-5xl: 3rem;
+  --text-5xl--line-height: 3.5rem;
+  --text-6xl: 3.75rem;
+  --text-6xl--line-height: 1;
+  --text-7xl: 4.5rem;
+  --text-7xl--line-height: 1;
+  --text-8xl: 6rem;
+  --text-8xl--line-height: 1;
+  --text-9xl: 8rem;
+  --text-9xl--line-height: 1;
+
+  /* Font families */
+  --font-display: var(--font-family-inter);
+  --font-headings: var(--font-display);
+  --font-body: var(--font-family-gentium-book-plus);
+  --font-sans: var(--font-body);
+  --font-serif: var(--font-body);
+  --font-mono: var(--font-family-geist-mono);
+  /* Container max-width */
+  --container-8xl: 88rem;
+}
+
+:root {
+  --font-stack-system-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol';
+  --font-stack-system-serif: ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif;
+  --font-stack-system-mono: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  --font-family-system-sans: var(--font-stack-system-sans);
+  --font-family-system-serif: var(--font-stack-system-serif);
+  --font-family-inter: 'Inter', var(--font-stack-system-sans);
+  --font-family-geist: 'Geist', var(--font-stack-system-sans);
+  --font-family-geist-mono: 'Geist Mono', var(--font-stack-system-mono);
+  --font-family-special-gothic: 'Special Gothic', var(--font-stack-system-sans);
+  --font-family-ibm-plex-sans: 'IBM Plex Sans', var(--font-stack-system-sans);
+  --font-family-ibm-plex-serif: 'IBM Plex Serif', var(--font-stack-system-serif);
+  --font-family-ibm-plex-mono: 'IBM Plex Mono', var(--font-stack-system-mono);
+  --font-family-instrument-serif: 'Instrument Serif', var(--font-stack-system-serif);
+  --font-family-instrument-sans: 'Instrument Sans', var(--font-stack-system-sans);
+  --font-family-gentium-book-plus: 'Gentium Book Plus', var(--font-stack-system-serif);
+  --font-family-playfair-display: 'Playfair Display', var(--font-stack-system-serif);
+  --font-display: var(--font-family-inter);
+  --font-headings: var(--font-display);
+  --font-body: var(--font-family-gentium-book-plus);
+  --radius: 0.625rem;
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(38.666% 0.00004 271.152 / 0.991);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --brand: oklch(0.623 0.214 259.815);
+  --highlight: oklch(0.852 0.199 91.936);
+}
+
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+  --brand: oklch(0.707 0.165 254.624);
+  --highlight: oklch(0.852 0.199 91.936);
+}
+
+@layer base {
+  [inert] ::-webkit-scrollbar {
+    display: none;
+  }
+
+  html {
+    font-size: 16px;
+  }
+
+  body {
+    background-color: var(--background);
+    font-family: var(--font-body);
+    color: var(--foreground);
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+    font-weight: 700;
+  }
+}
+
+@layer components {
+  /* Enhanced prose styles for documentation */
+  .prose {
+    @apply max-w-none prose-slate dark:text-slate-400 dark:prose-invert;
+
+    /* Headings */
+    @apply prose-headings:scroll-mt-28 prose-headings:font-display prose-headings:font-normal lg:prose-headings:scroll-mt-34;
+
+    /* Lead text */
+    @apply prose-lead:text-slate-500 dark:prose-lead:text-slate-400;
+
+    /* Links */
+    @apply prose-a:font-semibold dark:prose-a:text-sky-400;
+
+    /* Link underline effect */
+    @apply dark:[--tw-prose-background:var(--color-slate-900)] prose-a:no-underline;
+    @apply prose-a:shadow-[inset_0_-2px_0_0_var(--tw-prose-background,#fff),inset_0_calc(-1*(var(--tw-prose-underline-size,4px)+2px))_0_0_var(--tw-prose-underline,theme(colors.sky.300))];
+    @apply prose-a:hover:[--tw-prose-underline-size:6px];
+    @apply dark:prose-a:shadow-[inset_0_calc(-1*var(--tw-prose-underline-size,2px))_0_0_var(--tw-prose-underline,theme(colors.sky.800))];
+    @apply dark:prose-a:hover:[--tw-prose-underline-size:6px];
+
+    /* Pre/code blocks */
+    @apply prose-pre:rounded-xl prose-pre:bg-slate-900 prose-pre:shadow-lg;
+    @apply dark:prose-pre:bg-slate-800/60 dark:prose-pre:shadow-none dark:prose-pre:ring-1 dark:prose-pre:ring-slate-300/10;
+
+    /* Horizontal rules */
+    @apply dark:prose-hr:border-slate-800;
+  }
+
+  /* Table of Contents Styling */
+  .toc-container ol,
+  .toc-container ul {
+    @apply list-none;
+  }
+
+  .toc-container > ol > li,
+  .toc-container > ul > li {
+    @apply mb-3;
+  }
+
+  .toc-container a {
+    @apply text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300 no-underline;
+  }
+
+  .toc-container a.active {
+    @apply text-sky-500 font-medium;
+  }
+
+  /* Nested TOC items (H3s under H2s) */
+  .toc-container ol ol,
+  .toc-container ul ul {
+    @apply mt-2 space-y-3 pl-5 text-slate-500 dark:text-slate-400;
+  }
+}
