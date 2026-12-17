@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
-import { chooseZipPublishing, createFirstPage, createUnprotectedSite, gotoDashboard, uniqueName } from './support';
+
+import { expect, test, chooseZipPublishing, openPageSettings, saveFromHeader, createFirstPage, createUnprotectedSite, gotoDashboard, uniqueName } from './support';
 
 test('exports a ZIP with a 404 page, robots.txt, a sitemap and a redirect stub', async ({ page }) => {
   const pageTitle = uniqueName('SEO Home');
@@ -14,20 +14,22 @@ test('exports a ZIP with a 404 page, robots.txt, a sitemap and a redirect stub',
   await page.goto(`/#/sites/${siteId}/settings`);
   await expect(page.getByRole('heading', { name: 'Site details' })).toBeVisible();
   await page.getByLabel('Base URL', { exact: true }).fill('https://user.github.io/repo');
-  await page.getByRole('button', { name: 'Save Settings' }).click();
-  await expect(page.getByText('Site settings saved successfully!')).toBeVisible();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Site settings saved.')).toBeVisible();
 
-  // Describe the page and give it an old address, then save through the header control.
+  // Describe the page and give it an old address; a local site autosaves the edits.
   await page.goto(`/#/sites/${siteId}/edit`);
   await page.getByRole('link', { name: pageTitle }).first().click();
   await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(pageTitle);
+  await openPageSettings(page);
+  const sharing = page.getByRole('button', { name: 'Search and sharing' });
+  if ((await sharing.getAttribute('aria-expanded')) !== 'true') await sharing.click();
   await page.getByLabel('Description').fill('A page about SEO');
   await page.getByLabel('Redirect from').fill('/old/seo-home');
-  const saveButton = page.locator('header').first().locator('button:not([aria-label])');
-  await expect(saveButton).toBeEnabled();
-  await saveButton.click();
-  await expect(saveButton.locator('svg.text-green-500')).toBeVisible({ timeout: 15000 });
+  await saveFromHeader(page);
 
+  // Publishing the site is offered from the Pages screen.
+  await page.goto(`/#/sites/${siteId}/pages`);
   await page.getByRole('button', { name: 'Publish site' }).click();
   const dialog = page.getByRole('dialog', { name: 'Publish site' });
   await chooseZipPublishing(dialog);

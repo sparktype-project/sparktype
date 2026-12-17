@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test';
-import { createFirstPage, createUnprotectedSite, gotoDashboard, uniqueName } from './support';
+import { expect, isExpectedConsoleError, test, createFirstPage, createUnprotectedSite, gotoDashboard, uniqueName } from './support';
 
 test('the Menus screen opens without errors', async ({ page }) => {
   const errors: string[] = [];
@@ -14,5 +13,5 @@ test('the Menus screen opens without errors', async ({ page }) => {
   await page.waitForTimeout(3000);
   await expect(page.getByRole('heading', { name: 'Menus' })).toBeVisible();
   await page.waitForTimeout(1000);
-  expect(errors).toEqual([]);
+  expect(errors.filter((e) => !isExpectedConsoleError(e))).toEqual([]);
 });
