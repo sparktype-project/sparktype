@@ -8,6 +8,7 @@ import { bundleSourceFiles } from './builder/source.builder';
 import { generateMetadataFiles } from './builder/metadata.builder';
 import { generateHtmlPages } from './builder/page.builder';
 import { addNotFoundPage } from './builder/notFound.builder';
+import { generateHeadersFile } from './builder/headers.builder';
 import { generateRedirectFiles } from './builder/redirect.builder';
 import { createPublicSiteSnapshot } from './builder/publication';
 
@@ -61,10 +62,11 @@ export async function buildSiteBundle(siteData: LocalSiteData, now: number = Dat
         throw new Error(`Asset bundling failed: ${error}`);
     }
 
-    // 6. Generate metadata files (RSS, sitemap, robots.txt) and redirects.
+    // 6. Generate metadata files (RSS, sitemap, robots.txt), redirects and headers.
     try {
         generateMetadataFiles(bundle, publicSiteData);
         generateRedirectFiles(bundle, publicSiteData);
+        generateHeadersFile(bundle);
         console.log(`[SiteBuilder] Metadata files generated`);
     } catch (error) {
         console.error(`[SiteBuilder] Failed to generate metadata:`, error);

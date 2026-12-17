@@ -11,6 +11,7 @@ import {
   ORIGINALS_FOLDER,
   SIGNUM_FOLDER,
 } from '../backup/backupFormat';
+import { importSiteFromZip } from '../siteBackup.service';
 import { flattenStructure } from '../fileTree.service';
 import type { AuthenticationResult, SiteAuthConfig } from '../webauthn.service';
 import { createRemoteFetcher, type RemoteFetcher } from './remoteFetcher';
@@ -25,17 +26,28 @@ const MAX_CONCURRENT_REQUESTS = 6;
 const HTML_SNIFF_BYTES = 1024;
 const NOT_A_SITE = "This address isn't a Sparktype site. Check the address and try again.";
 
-function normalizeSiteUrl(siteUrl: string): string {
-  const typed = siteUrl.trim();
-  let normalized: URL;
+const NOT_A_BACKUP = "This file isn't a Sparktype backup. Check the address and try again.";
+/** The start of every zip file; an empty archive begins differently. */
+const ZIP_SIGNATURES = [[0x50, 0x4b, 0x03, 0x04], [0x50, 0x4b, 0x05, 0x06]];
 
+/** Parses a typed web address; one without a scheme is read as https. */
+function parseWebAddress(siteUrl: string): URL {
+  const typed = siteUrl.trim();
   try {
-    normalized = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`);
-    if (!/^https?:$/.test(normalized.protocol)) throw new Error('Not a web address');
+    const parsed = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`);
+    if (!/^https?:$/.test(parsed.protocol)) throw new Error('Not a web address');
+    return parsed;
   } catch {
     throw new Error('Invalid site URL. Please provide a valid Sparktype site URL.');
   }
+}
 
+function isBackupAddress(address: URL): boolean {
+  return address.pathname.toLowerCase().endsWith('.zip');
+}
+
+function normalizeSiteUrl(address: URL): string {
+  const normalized = new URL(address);
   normalized.search = '';
   normalized.hash = '';
 
@@ -177,6 +189,42 @@ function parseImagePaths(mediaManifestContent: string): string[] | null {
   }
 }
 
+function startsWithZipSignature(data: ArrayBuffer): boolean {
+  const head = new Uint8Array(data, 0, Math.min(4, data.byteLength));
+  return ZIP_SIGNATURES.some((signature) => head.length === 4 && signature.every((byte, i) => head[i] === byte));
+}
+
+/**
+ * Imports a backup .zip from its address. The archive is validated by the same
+ * importer as a backup opened from a file. Backups are public downloads, so no
+ * secrets come back, and a protected site's backup needs no passkey, as with a file.
+ */
+async function importBackupFromUrl(address: URL): Promise<ImportResult> {
+  try {
+    const response = await createRemoteFetcher()(address.toString());
+    if (!response.ok) {
+      throw new Error(`Failed to fetch the backup: ${response.status} ${response.statusText}`);
+    }
+    const data = await response.arrayBuffer();
+    // Anything without a zip signature is a page or another file, never a damaged backup.
+    if (!startsWithZipSignature(data)) throw new Error(NOT_A_BACKUP);
+
+    let archive: JSZip | null = null;
+    try {
+      archive = await JSZip.loadAsync(data);
+    } catch {
+      // A damaged archive: importSiteFromZip explains why below.
+    }
+    if (archive && !archive.file(`${SIGNUM_FOLDER}/${MANIFEST_FILE}`)) throw new Error(NOT_A_BACKUP);
+
+    const fileName = decodeURIComponent(address.pathname.split('/').pop() || 'backup.zip');
+    const site = await importSiteFromZip(new File([data], fileName, { type: 'application/zip' }));
+    return { ...site, secrets: {} };
+  } catch (error) {
+    throw new Error(`Failed to import site from URL: ${(error as Error).message}`);
+  }
+}
+
 /**
  * Imports a published site from its public `_site` source files. `secrets.json`
  * is never requested: site source files hold no private data.
@@ -185,7 +233,10 @@ export async function importSiteFromUrl(
   siteUrl: string,
   authenticate?: AuthenticateSiteImport
 ): Promise<ImportResult> {
-  const site = createSiteReader(normalizeSiteUrl(siteUrl), createRemoteFetcher());
+  const address = parseWebAddress(siteUrl);
+  if (isBackupAddress(address)) return importBackupFromUrl(address);
+
+  const site = createSiteReader(normalizeSiteUrl(address), createRemoteFetcher());
   const zip = new JSZip();
   const addFile = (path: string, content: string | ArrayBuffer) => {
     zip.file(`${SIGNUM_FOLDER}/${path}`, content);

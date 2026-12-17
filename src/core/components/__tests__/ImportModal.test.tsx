@@ -38,9 +38,9 @@ describe('ImportModal', () => {
     );
 
     expect(screen.queryByLabelText('Branch (optional)')).not.toBeInTheDocument();
-    expect(screen.getByText(/fetch the bundled _site source files/i)).toBeInTheDocument();
+    expect(screen.getByText(/link to a backup \.zip file/i)).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText('Site URL'), 'https://example.com/site/');
+    await user.type(screen.getByLabelText('Site or backup URL'), 'https://example.com/site/');
     await user.click(screen.getByRole('button', { name: 'Import Site' }));
 
     expect(onImport).toHaveBeenCalledWith('https://example.com/site/', undefined);

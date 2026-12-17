@@ -47,7 +47,7 @@ describe('getRedirectFromValues', () => {
 
 describe('isReservedOutput', () => {
   test('covers generated files and the _site tree', () => {
-    for (const path of ['404.html', 'robots.txt', 'sitemap.xml', 'rss.xml', '_redirects', '_site/data/media.json']) {
+    for (const path of ['404.html', 'robots.txt', 'sitemap.xml', 'rss.xml', '_redirects', '_headers', '_site/data/media.json']) {
       expect(isReservedOutput(path)).toBe(true);
     }
     expect(isReservedOutput('about/index.html')).toBe(false);

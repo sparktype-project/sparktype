@@ -49,11 +49,11 @@ export default function ImportModal({ open, onOpenChange, mode, onImport }: Impo
   const title = isGitHub ? 'Import from GitHub' : 'Import from URL';
   const placeholder = isGitHub
     ? 'https://github.com/username/repository'
-    : 'https://example.com/site/';
+    : 'https://example.com';
   const description = isGitHub
     ? 'Enter a GitHub repository URL containing a built Sparktype site. We\'ll look for the _site folder in the repository.'
-    : 'Enter a published Sparktype site URL. We\'ll fetch the bundled _site source files from that site.';
-  const valueLabel = isGitHub ? 'Repository URL' : 'Site URL';
+    : 'Enter the address of a published Sparktype site, or a link to a backup .zip file.';
+  const valueLabel = isGitHub ? 'Repository URL' : 'Site or backup URL';
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>

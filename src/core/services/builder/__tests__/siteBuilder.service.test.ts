@@ -100,6 +100,7 @@ describe('siteBuilder.service', () => {
       '_site/manifest.json': '{"title":"Fixture"}',
       '_site/data/media.json': '{"images":{}}',
       'sitemap.xml': '<urlset />',
+      _headers: '/_site/*\n  Access-Control-Allow-Origin: *\n',
     });
   });
 

@@ -133,6 +133,15 @@ describe('buildPublicTree', () => {
     themeState.huge = false;
   });
 
+  test('uploads _headers like any other built file', async () => {
+    const { snapshot, skipped } = await buildPublicTree(
+      createSite([page('content/home.md', 'Home', { homepage: true }, 'Body')]),
+    );
+
+    expect(skipped).toEqual([]);
+    expect(bodyOf(snapshot.files, '_headers')).toBe('/_site/*\n  Access-Control-Allow-Origin: *\n');
+  });
+
   test('keeps the published page output and omits the draft page entirely', async () => {
     const site = createSite([
       page('content/home.md', 'Home', { homepage: true }, 'PUBLIC-MARKER body'),

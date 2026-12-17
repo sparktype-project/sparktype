@@ -1,7 +1,7 @@
 // src/core/services/seo/redirects.ts
 
 /** Outputs the build writes itself; a redirect stub there would replace or hide them. */
-const RESERVED_OUTPUTS = new Set(['404.html', 'robots.txt', 'sitemap.xml', 'rss.xml', '_redirects']);
+const RESERVED_OUTPUTS = new Set(['404.html', 'robots.txt', 'sitemap.xml', 'rss.xml', '_redirects', '_headers']);
 
 /** True when a build output path is one the generator owns (`_site/` assets included). */
 export function isReservedOutput(outputPath: string): boolean {

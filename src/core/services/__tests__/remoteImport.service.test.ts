@@ -421,6 +421,120 @@ describe('remoteImport.service', () => {
       );
     });
 
+    describe('backup .zip addresses', () => {
+      async function createBackup(options: { secrets?: boolean; manifest?: boolean } = {}): Promise<Uint8Array> {
+        const zip = new JSZip();
+        if (options.manifest !== false) {
+          zip.file('_site/manifest.json', JSON.stringify({ siteId: 'backup-site', title: 'Backup Site' }));
+        }
+        zip.file('_site/content/home.md', stringifyToMarkdown({ title: 'Home', layout: 'page', homepage: true }, 'Hi'));
+        if (options.secrets) {
+          zip.file('_site/secrets.json', JSON.stringify({ publishing: { token: 'secret' } }));
+        }
+        return zip.generateAsync({ type: 'uint8array' });
+      }
+
+      test('imports a backup through the backup importer, keeps the query and makes one request', async () => {
+        const url = 'https://example.com/backups/site.ZIP?x=1';
+        const { urls } = mockRemoteFetch({ [url]: await createBackup() });
+
+        const result = await importSiteFromUrl(url);
+
+        expect(urls).toEqual([url]);
+        expect(result.siteId).toBe('backup-site');
+        expect(result.contentFiles?.map((file) => file.path)).toEqual(['content/home.md']);
+      });
+
+      test('adds https to an address without a scheme', async () => {
+        const { urls } = mockRemoteFetch({ 'https://example.com/site.zip': await createBackup() });
+
+        await importSiteFromUrl('example.com/site.zip');
+
+        expect(urls).toEqual(['https://example.com/site.zip']);
+      });
+
+      test('returns no secrets even when the backup holds a token', async () => {
+        mockRemoteFetch({ 'https://example.com/site.zip': await createBackup({ secrets: true }) });
+
+        const result = await importSiteFromUrl('https://example.com/site.zip');
+
+        expect(result.secrets).toEqual({});
+      });
+
+      test('does not ask a protected backup for passkey authentication', async () => {
+        const zip = new JSZip();
+        zip.file(
+          '_site/manifest.json',
+          JSON.stringify({
+            siteId: 'backup-site',
+            title: 'Backup Site',
+            auth: { publicKey: 'pk', credentialId: 'c', requiresAuth: true, registeredAt: '2025-01-01T00:00:00.000Z' },
+          })
+        );
+        mockRemoteFetch({ 'https://example.com/site.zip': await zip.generateAsync({ type: 'uint8array' }) });
+        const authenticate = vi.fn();
+
+        const result = await importSiteFromUrl('https://example.com/site.zip', authenticate);
+
+        expect(result.siteId).toBe('backup-site');
+        expect(authenticate).not.toHaveBeenCalled();
+      });
+
+      test('reports the status when the file cannot be fetched', async () => {
+        mockRemoteFetch({});
+
+        await expect(importSiteFromUrl('https://example.com/site.zip')).rejects.toThrow(
+          'Failed to import site from URL: Failed to fetch the backup: 404 Not Found'
+        );
+      });
+
+      test.each([
+        ['HTML', () => HOME_PAGE],
+        ['text that is not a zip', () => 'hello'],
+      ])('says it is not a backup when the .zip holds %s', async (_name, body) => {
+        mockRemoteFetch({ 'https://example.com/site.zip': body() });
+
+        await expect(importSiteFromUrl('https://example.com/site.zip')).rejects.toThrow(
+          "Failed to import site from URL: This file isn't a Sparktype backup. Check the address and try again."
+        );
+      });
+
+      test('says it is not a backup when the zip has no Sparktype manifest', async () => {
+        mockRemoteFetch({ 'https://example.com/site.zip': await createBackup({ manifest: false }) });
+
+        await expect(importSiteFromUrl('https://example.com/site.zip')).rejects.toThrow(
+          "This file isn't a Sparktype backup."
+        );
+      });
+
+      test('keeps the specific explanation for a damaged backup', async () => {
+        const zip = new JSZip();
+        zip.file('_site/manifest.json', '{ not json');
+        mockRemoteFetch({ 'https://example.com/site.zip': await zip.generateAsync({ type: 'uint8array' }) });
+
+        await expect(importSiteFromUrl('https://example.com/site.zip')).rejects.toThrow(
+          'Failed to import site from URL: Invalid backup file: manifest.json is not valid JSON'
+        );
+      });
+
+      test('keeps the specific explanation for a truncated archive', async () => {
+        const data = await createBackup();
+        mockRemoteFetch({ 'https://example.com/site.zip': data.slice(0, data.length - 40) });
+
+        await expect(importSiteFromUrl('https://example.com/site.zip')).rejects.toThrow(
+          'Failed to import site from URL: Invalid backup file: the archive could not be read'
+        );
+      });
+
+      test('still treats a path that only mentions zip as a site', async () => {
+        const { urls } = mockRemoteFetch({});
+
+        await expect(importSiteFromUrl('https://example.com/zip/')).rejects.toThrow('404');
+
+        expect(urls).toEqual(['https://example.com/zip/_site/manifest.json']);
+      });
+    });
+
     test('imports the rest of the site when an image is missing', async () => {
       importMediaManifestMock.mockResolvedValue({ success: true, imagesImported: 1, errors: [] });
       const files = createRemoteFiles();
