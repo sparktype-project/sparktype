@@ -9,7 +9,7 @@
  *
  * ```
  * _site/manifest.json                    the site manifest, verbatim
- * _site/secrets.json                     sensitive data (publishing credentials)
+ * _site/secrets.json                     legacy: publishing credentials. Read, never written
  * _site/content/<path>.md                Markdown source, path preserved
  * _site/data/<path>.json                 site data files (categories, collections, ...)
  * _site/data/media.json                  the media index (image metadata + references)

@@ -11,7 +11,9 @@
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
+import JSZip from 'jszip';
 import HomePageDashboard from '../HomePageDashboard';
+import { toast } from 'sonner';
 import { useAppStore } from '@/core/state/useAppStore';
 import { exportSiteBackup } from '@/core/services/siteBackup.service';
 import {
@@ -20,7 +22,9 @@ import {
   getAllImageAssetsForSite,
   getManifestById,
   saveAllImageAssetsForSite,
+  saveSite,
 } from '@/core/services/localFileSystem.service';
+import { loadSiteSecretsFromDb, saveSiteSecretsToDb } from '@/core/services/siteSecrets.service';
 import { createEmptyRegistry, getImageRegistry, saveImageRegistry } from '@/core/services/images/imageRegistry.service';
 import type * as StorageModule from '@/core/services/storage/siteStorage.service';
 import { resetInMemoryBlobStore } from '@/test/support/blobStorageStub';
@@ -73,6 +77,7 @@ vi.mock('@/core/components/ImportModal', () => ({
 
 describe('backup restore through the dashboard', () => {
   beforeEach(async () => {
+    vi.mocked(toast.success).mockClear();
     resetInMemoryBlobStore();
     useAppStore.setState({ sites: [], loadingSites: new Set<string>() });
     await deleteSite(SITE_ID);
@@ -133,5 +138,48 @@ describe('backup restore through the dashboard', () => {
     expect(Object.keys(JSON.parse((await getAllDataFiles(SITE_ID))['data/media.json']).images)).toEqual([
       HERO_PATH,
     ]);
+  });
+
+  describe('publishing secrets', () => {
+    const DEVICE_SECRETS = { publishing: { netlify: { apiToken: 'device-token' } } };
+
+    async function restoreOverSavedSite(backup: Blob) {
+      const site = createSiteFixture('basicSite', { siteId: SITE_ID });
+      await saveSite(site);
+      await saveSiteSecretsToDb(SITE_ID, DEVICE_SECRETS);
+
+      render(
+        <MemoryRouter>
+          <HomePageDashboard />
+        </MemoryRouter>
+      );
+      const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+      fireEvent.change(fileInput, {
+        target: { files: [new File([backup], 'backup.zip', { type: 'application/zip' })] },
+      });
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('imported successfully')), {
+        timeout: 3000,
+      });
+    }
+
+    test('keeps the secrets saved on this device when the backup has none', { timeout: 15000 }, async () => {
+      const backup = await exportSiteBackup(createSiteFixture('basicSite', { siteId: SITE_ID }));
+
+      await restoreOverSavedSite(backup);
+
+      expect(await loadSiteSecretsFromDb(SITE_ID)).toEqual(DEVICE_SECRETS);
+      expect(useAppStore.getState().getSiteById(SITE_ID)?.secrets).toEqual(DEVICE_SECRETS);
+    });
+
+    test('replaces saved secrets with the ones in an older backup', { timeout: 15000 }, async () => {
+      const oldSecrets = { publishing: { github: { accessToken: 'old-backup-token' } } };
+      const zip = await JSZip.loadAsync(await exportSiteBackup(createSiteFixture('basicSite', { siteId: SITE_ID })));
+      zip.file('_site/secrets.json', JSON.stringify(oldSecrets));
+      const backup = await zip.generateAsync({ type: 'blob' });
+
+      await restoreOverSavedSite(backup);
+
+      expect(await loadSiteSecretsFromDb(SITE_ID)).toEqual(oldSecrets);
+    });
   });
 });

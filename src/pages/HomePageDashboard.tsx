@@ -13,6 +13,7 @@ import { importSiteFromZip } from '@/core/services/siteBackup.service';
 import BackupReminderBanner from '@/features/backup/BackupReminderBanner';
 import { useBackupExport } from '@/features/backup/useBackupExport';
 import { restoreImportedImageRegistry } from '@/core/services/backup/backupImport';
+import { loadSiteSecretsFromDb, saveSiteSecretsToDb, type SiteSecrets } from '@/core/services/siteSecrets.service';
 import { MEDIA_INDEX_PATH } from '@/core/services/backup/backupFormat';
 import { importSiteFromGitHub, importSiteFromUrl } from '@/core/services/remoteImport.service';
 import { saveAllImageAssetsForSite, getManifestById } from '@/core/services/localFileSystem.service';
@@ -64,6 +65,11 @@ import { filterRows, type SiteFilter, type SiteRow } from '@/features/sites/site
 /** Shown when a destructive row action is confirmed after the site became a cloud site. */
 const CLOUD_ROW_NOTICE = 'This site is now on Sparktype Cloud. Remove it from its settings.';
 
+/** An import with a missing or empty secrets object supplies no secrets. */
+function hasSecrets(secrets: SiteSecrets | undefined): secrets is SiteSecrets {
+  return !!secrets && Object.keys(secrets).length > 0;
+}
+
 export default function HomePageDashboard() {
   const navigate = useNavigate();
 
@@ -73,7 +79,6 @@ export default function HomePageDashboard() {
   const sites = useAppStore((state: AppStore) => state.sites);
   const getSiteById = useAppStore((state: AppStore) => state.getSiteById);
   const addSite = useAppStore((state: AppStore) => state.addSite);
-  const updateSiteSecrets = useAppStore((state: AppStore) => state.updateSiteSecrets);
   const deleteSiteAndState = useAppStore((state: AppStore) => state.deleteSiteAndState);
   const authenticateForSite = useAppStore((state: AppStore) => state.authenticateForSite);
 
@@ -212,14 +217,23 @@ export default function HomePageDashboard() {
         // an overwrite. Checked against storage, not just the loaded store. The
         // archive is fully validated and parsed in memory first, so nothing is
         // cleared unless the import can actually be written.
+        let previousSecrets: SiteSecrets = {};
         if (await getManifestById(siteId)) {
+          // Read before the delete below, which removes them.
+          previousSecrets = await loadSiteSecretsFromDb(siteId);
           await deleteSiteAndState(siteId);
           clearedPreviousSite = true;
         }
-        await addSite(siteDataToSave);
-        if (siteDataToSave.secrets) {
-          await updateSiteSecrets(siteId, siteDataToSave.secrets);
+        // Backups no longer carry publishing tokens, so a missing or empty set
+        // means "none supplied": keep the ones saved on this device. An older
+        // backup that does carry secrets replaces them.
+        const secrets = hasSecrets(siteDataToSave.secrets) ? siteDataToSave.secrets : previousSecrets;
+        // Written before the site itself, so a failure while saving the site
+        // does not also lose the tokens the delete just removed.
+        if (hasSecrets(secrets)) {
+          await saveSiteSecretsToDb(siteId, secrets);
         }
+        await addSite({ ...siteDataToSave, secrets });
         if (imageAssetsToSave) {
           await saveAllImageAssetsForSite(siteId, imageAssetsToSave);
         }
@@ -239,7 +253,7 @@ export default function HomePageDashboard() {
         toast.error(`Failed to save imported site: ${(error as Error).message}${lossNote}`);
       }
     },
-    [addSite, deleteSiteAndState, updateSiteSecrets],
+    [addSite, deleteSiteAndState],
   );
 
   const handleFileSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {

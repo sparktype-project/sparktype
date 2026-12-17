@@ -192,6 +192,7 @@ describe('site backup round trip', () => {
     await saveAllImageAssetsForSite(site.siteId, ORIGINAL_IMAGES);
 
     const exported = await exportSiteBackup(site);
+    const zip = await JSZip.loadAsync(exported);
     await clearAllStorage();
 
     const imported = await importSiteFromZip(new File([exported], 'backup.zip'));
@@ -226,8 +227,14 @@ describe('site backup round trip', () => {
       'assets/originals/photos/hero.jpg',
     ]);
 
-    // Secrets travel in the archive and are restored with the site.
-    expect(imported.secrets).toEqual(site.secrets);
+    // Publishing tokens stay out of the archive: no secrets file, and no entry
+    // that mentions the token anywhere.
+    expect(zip.file('_site/secrets.json')).toBeNull();
+    for (const entry of Object.values(zip.files)) {
+      if (entry.dir || /\.(jpe?g|png|svg)$/.test(entry.name)) continue;
+      expect(await entry.async('string')).not.toContain('token-1');
+    }
+    expect(imported.secrets).toEqual({});
   });
 
   test('replacing a site clears its previous blobs, registry and data files', async () => {

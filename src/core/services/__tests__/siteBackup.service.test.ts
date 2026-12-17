@@ -287,6 +287,18 @@ describe('importSiteFromZip', () => {
       await expect(importSiteFromZip(file)).rejects.toThrow(/could not be read/);
     });
 
+    test('still restores secrets from an older backup that contains secrets.json', async () => {
+      const secrets = { publishing: { netlify: { apiToken: 'old-token' } } };
+      const zip = createArchive((siteFolder) => {
+        siteFolder.file('manifest.json', JSON.stringify(createMockManifest()));
+        siteFolder.file('secrets.json', JSON.stringify(secrets));
+      });
+
+      const imported = await importArchive(zip);
+
+      expect(imported.secrets).toEqual(secrets);
+    });
+
     test('treats corrupt secrets.json and corrupt media.json the same way', async () => {
       const corruptSecrets = createArchive((siteFolder) => {
         siteFolder.file('manifest.json', JSON.stringify(createMockManifest()));

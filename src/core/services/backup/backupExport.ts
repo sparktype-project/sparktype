@@ -13,7 +13,6 @@ import {
   MANIFEST_FILE,
   MEDIA_INDEX_FILE,
   ORIGINALS_FOLDER,
-  SECRETS_FILE,
   SIGNUM_FOLDER,
   THEMES_FOLDER,
   isSafeRelativePath,
@@ -39,7 +38,6 @@ export async function exportSiteBackup(siteData: LocalSiteData): Promise<Blob> {
   }
 
   signumFolder.file(MANIFEST_FILE, JSON.stringify(siteData.manifest, null, 2));
-  signumFolder.file(SECRETS_FILE, JSON.stringify(siteData.secrets || {}, null, 2));
 
   writeContentFiles(signumFolder, siteData.contentFiles);
   await writeSiteDataFiles(signumFolder, siteData);

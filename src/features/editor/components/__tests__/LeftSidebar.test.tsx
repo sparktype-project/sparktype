@@ -35,7 +35,6 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
 
-const CREDENTIAL_WARNING = /This backup will include your site's authentication credentials/;
 
 function renderSidebar(siteId: string) {
   return render(
@@ -47,7 +46,7 @@ function renderSidebar(siteId: string) {
   );
 }
 
-describe('LeftSidebar export backup gate', () => {
+describe('LeftSidebar export backup', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     storeState.repositionNode = vi.fn();
@@ -63,23 +62,7 @@ describe('LeftSidebar export backup gate', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
   });
 
-  test('warns about exported credentials for a protected site in the browser', async () => {
-    const site = createSiteFixture('basicSite', { siteId: 'protected-browser' });
-    site.manifest.auth = {
-      publicKey: 'pk-1',
-      credentialId: 'cred-1',
-      requiresAuth: true,
-      registeredAt: '2025-01-01T00:00:00.000Z',
-    };
-    storeState.getSiteById = () => site;
-
-    renderSidebar('protected-browser');
-    await userEvent.click(screen.getByRole('button', { name: /export site backup/i }));
-
-    expect(screen.getByText(CREDENTIAL_WARNING)).toBeInTheDocument();
-  });
-
-  test('exports a protected site without prompting for authentication', async () => {
+  test('exports a protected site straight away, with no dialog and no sign-in prompt', async () => {
     const site = createSiteFixture('basicSite', { siteId: 'protected-export' });
     site.manifest.auth = {
       publicKey: 'pk-1',
@@ -97,22 +80,11 @@ describe('LeftSidebar export backup gate', () => {
 
     renderSidebar('protected-export');
     await userEvent.click(screen.getByRole('button', { name: /export site backup/i }));
-    await userEvent.click(screen.getByRole('button', { name: 'I Understand, Export Backup' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
 
     await vi.waitFor(() => {
       expect(downloadSiteBackupMock).toHaveBeenCalledWith(site);
     });
     expect(authenticateForSiteMock).not.toHaveBeenCalled();
-  });
-
-  test('exports an unprotected site without the credentials warning', () => {
-    const site = createSiteFixture('basicSite', { siteId: 'unprotected-site' });
-    storeState.getSiteById = () => site;
-
-    renderSidebar('unprotected-site');
-
-    expect(screen.getByRole('button', { name: /export site backup/i })).toBeInTheDocument();
-    expect(screen.queryByText(CREDENTIAL_WARNING)).not.toBeInTheDocument();
-    expect(screen.queryByText('Keep this backup secure:')).not.toBeInTheDocument();
   });
 });

@@ -17,8 +17,7 @@ import TagGroupsManager from '@/features/editor/components/TagGroupsManager';
 import CreateCollectionDialog from '@/features/editor/components/CreateCollectionDialog';
 import CreateTagGroupDialog from '@/features/editor/components/CreateTagGroupDialog';
 // import CreateCollectionPageDialog from '@/features/editor/components/CreateCollectionPageDialog';
-import { FilePlus, GripVertical, Archive, CirclePlus, Shield, AlertTriangle } from 'lucide-react';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/core/components/ui/alert-dialog';
+import { FilePlus, GripVertical, Archive, CirclePlus } from 'lucide-react';
 import {
   DndContext,
   type DragEndEvent,
@@ -36,7 +35,6 @@ import { flattenTree, type FlattenedNode } from '@/core/services/fileTree.servic
 import { arrayMove } from '@dnd-kit/sortable';
 import { toast } from 'sonner';
 import { downloadSiteBackup } from '@/core/services/backup/downloadSiteBackup';
-import { hasStoredEditProtection } from '@/core/services/authPolicy.service';
 
 interface DndProjection {
   parentId: string | null;
@@ -326,51 +324,10 @@ export default function LeftSidebar() {
         </div>
 
         <div className=" border-t p-2 space-y-1 mt-auto">
-          {site && hasStoredEditProtection(site.manifest) ? (
-            <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <Button variant="ghost" className="w-full justify-start gap-2" disabled={isExporting}>
-                  <Archive className="h-4 w-4" />
-                  {isExporting ? 'Preparing...' : 'Export site backup'}
-                </Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle className="flex items-center gap-2">
-                    <Shield className="h-5 w-5 text-amber-500" />
-                    Export protected site backup
-                  </AlertDialogTitle>
-                  <AlertDialogDescription className="space-y-3">
-                    <p>
-                      This backup will include your site's authentication credentials and publishing secrets.
-                    </p>
-                    <div className="bg-amber-50 border border-amber-200 rounded-md p-3 flex items-start gap-2">
-                      <AlertTriangle className="h-4 w-4 text-amber-600 mt-0.5" />
-                      <div className="text-sm text-amber-800">
-                        <p className="font-medium">Keep this backup secure:</p>
-                        <ul className="mt-1 space-y-1 text-xs">
-                          <li>• Contains credentials that can access your site</li>
-                          <li>• Store in a secure location</li>
-                          <li>• Don't share with others</li>
-                        </ul>
-                      </div>
-                    </div>
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={handleExportBackup}>
-                    I Understand, Export Backup
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-          ) : (
-            <Button variant="ghost" onClick={handleExportBackup} className="w-full justify-start gap-2" disabled={isExporting}>
-              <Archive className="h-4 w-4" />
-              {isExporting ? 'Preparing...' : 'Export site backup'}
-            </Button>
-          )}
+          <Button variant="ghost" onClick={handleExportBackup} className="w-full justify-start gap-2" disabled={isExporting}>
+            <Archive className="h-4 w-4" />
+            {isExporting ? 'Preparing...' : 'Export site backup'}
+          </Button>
         </div>
       </div>
 
