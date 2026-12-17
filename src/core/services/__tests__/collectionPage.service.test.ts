@@ -109,4 +109,29 @@ describe('isSlugTaken', () => {
     expect(isSlugTaken(site, 'about')).toBe(false);
     expect(isSlugTaken({ contentFiles: undefined }, 'news')).toBe(false);
   });
+
+  test('is true for an old collection page address even when no file has that slug', () => {
+    const legacySite = {
+      manifest: {
+        siteId: 's1',
+        structure: [
+          {
+            type: 'page',
+            title: 'Blog',
+            slug: 'blog',
+            path: 'content/blog.md',
+            children: [],
+          },
+        ],
+        collections: [
+          { id: 'news', name: 'News', contentPath: 'content/news', defaultItemLayout: 'post' },
+        ],
+      },
+      contentFiles: [file('content/blog.md', { collection: 'news' })],
+    } as unknown as LocalSiteData;
+
+    expect(isSlugTaken(legacySite, 'news')).toBe(true);
+    expect(isSlugTaken(legacySite, 'blog')).toBe(true);
+    expect(isSlugTaken(legacySite, 'about')).toBe(false);
+  });
 });

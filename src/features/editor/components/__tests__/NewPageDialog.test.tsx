@@ -169,6 +169,31 @@ describe('NewPageDialog collection pages', () => {
     expect(screen.getByRole('button', { name: 'Create page' })).toBeDisabled();
   });
 
+  test('treats an old collection page address as taken', async () => {
+    storeState.getSiteById = () => ({
+      contentFiles: [
+        {
+          path: 'content/blog.md',
+          slug: 'blog',
+          frontmatter: { title: 'Blog', layout: 'page', collection: 'news' },
+        },
+      ],
+      manifest: {
+        collections: [{ id: 'news', name: 'News', contentPath: 'content/news', defaultItemLayout: 'post' }],
+        structure: [
+          { type: 'page', title: 'Blog', slug: 'blog', path: 'content/blog.md', children: [] },
+        ],
+      },
+    });
+    renderDialog();
+    await userEvent.click(screen.getByRole('radio', { name: 'Collection page' }));
+
+    expect(
+      screen.getByText('A page at /news already exists. Choose another address.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create page' })).toBeDisabled();
+  });
+
   test('cleans the typed address before checking and saving it', async () => {
     createCollectionPage.mockResolvedValue({
       ok: true,

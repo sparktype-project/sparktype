@@ -166,6 +166,34 @@ describe('createCollectionPage', () => {
     expect(file?.frontmatter.title).toBe('News page');
   });
 
+  test('refuses an address an old collection page owns', async () => {
+    const store = createTestAppStore();
+    const site = newsSite('cp-legacy-address');
+    site.manifest.structure.push({
+      type: 'page',
+      title: 'Blog',
+      slug: 'blog',
+      path: 'content/blog.md',
+      navOrder: 1,
+      children: [],
+    });
+    site.contentFiles!.push({
+      path: 'content/blog.md',
+      slug: 'blog',
+      frontmatter: { title: 'Blog', layout: 'page', collection: 'news' },
+      content: 'Old collection page',
+    });
+    await store.getState().addSite(site);
+
+    const result = await store.getState().createCollectionPage('cp-legacy-address', {
+      collectionId: 'news',
+    });
+
+    expect(result).toEqual({ ok: false, reason: 'address-taken' });
+    const after = store.getState().getSiteById('cp-legacy-address')!;
+    expect(after.contentFiles?.some((file) => file.path === 'content/news.md')).toBe(false);
+  });
+
   test('refuses an unknown collection', async () => {
     const store = await storeWithSite('cp-unknown');
     const before = store.getState().getSiteById('cp-unknown')!;

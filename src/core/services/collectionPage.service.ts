@@ -1,5 +1,6 @@
 import type { LocalSiteData, MarkdownFrontmatter, StructureNode } from '@/core/types';
 import { slugify } from '@/core/libraries/utils';
+import { getPageAddress } from '@/core/services/pageAddress.service';
 
 export interface PageListing {
   collectionIds: string[];
@@ -74,7 +75,34 @@ export function cleanPageAddress(value: string): string | null {
   return slugify(trimmed);
 }
 
-/** Whether any content file already uses the slug (the shared page address rule). */
-export function isSlugTaken(site: Pick<LocalSiteData, 'contentFiles'>, slug: string): boolean {
-  return (site.contentFiles ?? []).some((file) => file.slug === slug);
+/**
+ * Whether any page already owns the slug: either a content file has that slug, or a page
+ * carrying the old `collection` field has that address (a legacy collection page's address
+ * is its collection id, not its slug).
+ */
+export function isSlugTaken(
+  site: Pick<LocalSiteData, 'contentFiles'> & Partial<Pick<LocalSiteData, 'manifest'>>,
+  slug: string,
+): boolean {
+  if ((site.contentFiles ?? []).some((file) => file.slug === slug)) return true;
+
+  const manifest = site.manifest;
+  if (!manifest) return false;
+  const files = new Map((site.contentFiles ?? []).map((file) => [file.path, file]));
+  const matchesLegacyAddress = (nodes: StructureNode[]): boolean => {
+    for (const node of nodes) {
+      if (node.type === 'page') {
+        const frontmatter = files.get(node.path)?.frontmatter;
+        if (frontmatter?.collection) {
+          const address = getPageAddress(node, { manifest, contentFiles: site.contentFiles });
+          const owner = address === '/' ? '' : address.replace(/^\/+/, '').replace(/\/+$/, '');
+          if (owner === slug) return true;
+        }
+      }
+      if (node.children?.length && matchesLegacyAddress(node.children)) return true;
+    }
+    return false;
+  };
+
+  return matchesLegacyAddress(manifest.structure ?? []);
 }

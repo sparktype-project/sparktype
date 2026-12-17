@@ -151,7 +151,7 @@ export default function NewPageDialog({ siteId, children, onComplete, open, onOp
   const addressTaken =
     kind === 'collection' &&
     effectiveAddress !== '' &&
-    isSlugTaken({ contentFiles: site?.contentFiles }, effectiveAddress);
+    isSlugTaken({ manifest: site?.manifest, contentFiles: site?.contentFiles }, effectiveAddress);
   const collectionInvalid =
     kind === 'collection' &&
     (collections.length === 0 ||
@@ -203,7 +203,7 @@ export default function NewPageDialog({ siteId, children, onComplete, open, onOp
     const slug = slugify(title);
     const filePath = `content/${slug}.md`;
 
-    if (isSlugTaken({ contentFiles: site?.contentFiles }, slug)) {
+    if (isSlugTaken({ manifest: site?.manifest, contentFiles: site?.contentFiles }, slug)) {
       toast.error(`A page with the slug "${slug}" already exists.`);
       setIsSubmitting(false);
       return;
