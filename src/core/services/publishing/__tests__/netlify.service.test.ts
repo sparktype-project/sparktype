@@ -10,6 +10,7 @@ vi.mock('@/core/services/siteBuilder.service', () => ({
 vi.mock('@/core/state/useAppStore', () => ({
   useAppStore: { getState: () => ({ updateManifest: updateManifestMock }) },
 }));
+import { buildSiteBundle } from '@/core/services/siteBuilder.service';
 import { NetlifyProvider } from '../netlify.service';
 
 const API = 'https://api.netlify.com/api/v1';
@@ -173,6 +174,19 @@ describe('NetlifyProvider', () => {
 
     expect(result).toEqual({ success: false, message: 'Build script returned non-zero exit code' });
     expect(log.filter((line) => line.includes(':')).at(-1)).toBe('finalise:started');
+  });
+
+  test('a file name with # fails before any request, so no site is created', async () => {
+    vi.mocked(buildSiteBundle).mockResolvedValueOnce({ 'index.html': 'x', 'blog/a#b.html': 'y' } as never);
+    const log: string[] = [];
+    const fetchMock = stubNetlify(log);
+
+    const result = await deploy({ apiToken: 'tok' }, log);
+
+    expect(result.success).toBe(false);
+    expect(result.message).toContain('blog/a#b.html');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(updateManifestMock).not.toHaveBeenCalled();
   });
 
   test('a missing token fails before any request', async () => {

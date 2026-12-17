@@ -11,8 +11,11 @@
 const API_BASE = 'https://api.netlify.com/api/v1';
 const MAX_ATTEMPTS = 5;
 const BACKOFF_BASE_MS = 1_000;
+/** Netlify's rate limit window is a minute, so no wait needs to be longer. */
+const MAX_RETRY_AFTER_MS = 60_000;
 
 const TOKEN_REJECTED_MESSAGE = "Netlify didn't accept this API token. Check it in Publishing settings.";
+const NAME_TAKEN_MESSAGE = 'That site name is already taken on Netlify. Choose another name in Publishing settings.';
 
 export interface NetlifyDeploy {
   id: string;
@@ -64,15 +67,17 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 const backoff = (attempt: number) => BACKOFF_BASE_MS * 2 ** (attempt - 1);
 
-/** Seconds or an HTTP date; anything else falls back to the usual backoff. */
+/**
+ * Seconds or an HTTP date, at most a minute. A missing header falls back to the usual backoff;
+ * one that can't be read waits the full minute.
+ */
 function retryAfterMs(header: string | null, attempt: number): number {
-  if (header) {
-    const seconds = Number(header);
-    if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1_000;
-    const date = Date.parse(header);
-    if (!Number.isNaN(date)) return Math.max(0, date - Date.now());
-  }
-  return backoff(attempt);
+  if (!header) return backoff(attempt);
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1_000, MAX_RETRY_AFTER_MS);
+  const date = Date.parse(header);
+  if (!Number.isNaN(date)) return Math.min(Math.max(0, date - Date.now()), MAX_RETRY_AFTER_MS);
+  return MAX_RETRY_AFTER_MS;
 }
 
 /** Netlify's error bodies are usually `{"code":…,"message":"…"}`. */
@@ -87,10 +92,12 @@ async function errorFrom(response: Response): Promise<NetlifyApiError> {
   } catch {
     // Not JSON: keep the text as it is.
   }
-  return new NetlifyApiError(
-    response.status,
-    detail ? `Netlify returned an error (${response.status}): ${detail}` : `Netlify returned an error (${response.status}).`,
-  );
+  const base = detail
+    ? `Netlify returned an error (${response.status}): ${detail.replace(/[.\s]+$/, '')}`
+    : `Netlify returned an error (${response.status})`;
+  // A request Netlify refused (other than for rate limits) usually means a setting is wrong.
+  const clientError = response.status >= 400 && response.status < 500 && response.status !== 429;
+  return new NetlifyApiError(response.status, clientError ? `${base}. Check your Publishing settings and try again.` : `${base}.`);
 }
 
 /** Escapes each segment of a site path for the upload URL, keeping the slashes. */
@@ -126,6 +133,9 @@ export class NetlifyApiClient {
       body: JSON.stringify(cleaned ? { name: cleaned } : {}),
       contentType: 'application/json',
       idempotent: false,
+    }).catch((error: unknown) => {
+      if (error instanceof NetlifyApiError && error.status === 422) throw new NetlifyApiError(422, NAME_TAKEN_MESSAGE);
+      throw error;
     });
     const site = (await response.json()) as { id: string; name: string };
     return { id: site.id, name: site.name };

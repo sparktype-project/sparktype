@@ -27,7 +27,8 @@ interface DigestFile {
   bytes: Uint8Array;
 }
 
-function checkPaths(paths: Iterable<string>): void {
+/** Netlify can't take `#` or `?` in a path. Exported so the provider can check before creating a site. */
+export function checkPaths(paths: Iterable<string>): void {
   for (const path of paths) {
     if (path.includes('#') || path.includes('?')) {
       throw new Error(`Netlify doesn't accept # or ? in file names. Rename "${path}" and publish again.`);
@@ -41,8 +42,9 @@ async function sha1Hex(bytes: Uint8Array): Promise<string> {
   if (!subtle) {
     throw new Error('Publishing to Netlify needs a secure connection. Open Sparktype over HTTPS and try again.');
   }
-  const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-  const digest = await subtle.digest('SHA-1', data);
+  // Digest the view itself: copying a 10MB image just to hash it doubles its memory.
+  // Site files are never backed by a SharedArrayBuffer, so the view is a valid BufferSource.
+  const digest = await subtle.digest('SHA-1', bytes as Uint8Array<ArrayBuffer>);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
@@ -110,6 +112,7 @@ export async function deployFiles(
     return file;
   });
 
+  // The spacing paces first attempts only; the client's retries wait at least 1s on their own.
   const gate = createStartGate(UPLOAD_SPACING_MS);
   let failed = false;
   await forEachWithConcurrency(uploads, UPLOAD_CONCURRENCY, async (file) => {

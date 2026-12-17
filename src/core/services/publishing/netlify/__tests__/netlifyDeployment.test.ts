@@ -135,7 +135,7 @@ describe('deployFiles', () => {
 
   test('polls every 2 seconds', async () => {
     const times: number[] = [];
-    const fake = new FakeNetlify([{ state: 'preparing' }, { state: 'preparing' }, { state: 'preparing' }, { state: 'ready' }]);
+    const fake = new FakeNetlify([{ state: 'preparing' }]);
     fake.getDeploy.mockImplementation(async () => {
       times.push(Date.now());
       return { id: 'd1', state: times.length < 3 ? 'preparing' : 'ready', required: [] };
@@ -205,7 +205,7 @@ describe('deployFiles', () => {
     expect(error?.message).toBe('Netlify upload failed');
     // The other workers are still waiting their turn; let them run.
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(fake.uploadFile.mock.calls.length).toBeLessThan(20);
+    expect(fake.uploadFile.mock.calls.length).toBeLessThanOrEqual(6);
   });
 
   test('rejects when Netlify asks for a file the site does not have', async () => {
@@ -213,8 +213,18 @@ describe('deployFiles', () => {
 
     const { error } = await settle(deployFiles(fake.client, 'site-1', files({ 'x.html': 'x' })));
 
-    expect(error).toBeInstanceOf(Error);
+    expect(error?.message).toBe(`Netlify asked for a file this site doesn't have (${sha1('ghost')}). Publish again.`);
     expect(fake.getDeploy).not.toHaveBeenCalled();
+  });
+
+  test('hashes only the bytes inside a view', async () => {
+    const whole = new Uint8Array([9, 9, 1, 2, 3, 9, 9]);
+    const view = whole.subarray(2, 5);
+    const fake = new FakeNetlify([{ state: 'ready' }]);
+
+    await settle(deployFiles(fake.client, 'site-1', files({ 'a.bin': view })));
+
+    expect(fake.digests[0]).toEqual({ '/a.bin': sha1(new Uint8Array([1, 2, 3])) });
   });
 
   test.each(['blog/a#b.html', 'search?q.html'])('rejects %s before any request and names it', async (path) => {

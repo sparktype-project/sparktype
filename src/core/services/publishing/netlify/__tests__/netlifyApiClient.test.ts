@@ -133,11 +133,57 @@ describe('NetlifyApiClient', () => {
       expect(calls).toHaveLength(1);
     });
 
-    test('other 4xx responses reject with Netlify\'s message and are not retried', async () => {
-      const calls = stubFetch(json({ code: 422, message: 'Name already taken' }, 422));
+    test('a taken site name (422 from createSite) says what to do', async () => {
+      const calls = stubFetch(json({ code: 422, errors: { subdomain: ['must be unique'] } }, 422));
 
-      await expect(new NetlifyApiClient('tok').createSite('taken')).rejects.toThrow('Name already taken');
+      await expect(new NetlifyApiClient('tok').createSite('taken')).rejects.toThrow(
+        'That site name is already taken on Netlify. Choose another name in Publishing settings.',
+      );
       expect(calls).toHaveLength(1);
+    });
+
+    test("other 4xx responses carry Netlify's message, point to settings and are not retried", async () => {
+      const calls = stubFetch(json({ code: 404, message: 'Not Found.' }, 404));
+
+      const error = await new NetlifyApiClient('tok').createDeploy('gone', {}).catch((e: Error) => e);
+
+      expect((error as Error).message).toBe(
+        'Netlify returned an error (404): Not Found. Check your Publishing settings and try again.',
+      );
+      expect(calls).toHaveLength(1);
+    });
+
+    test('a 422 outside createSite keeps the general message', async () => {
+      stubFetch(json({ code: 422, message: 'Invalid file' }, 422));
+
+      await expect(new NetlifyApiClient('tok').uploadFile('d1', 'a.txt', 'a')).rejects.toThrow(
+        'Netlify returned an error (422): Invalid file. Check your Publishing settings and try again.',
+      );
+    });
+
+    test.each([
+      ['a huge number', '3600'],
+      ['an unreadable value', 'soon'],
+    ])('caps a Retry-After of %s at 60 seconds', async (_label, header) => {
+      const calls = stubFetch(json({}, 429, { 'Retry-After': header }), json({}));
+
+      const upload = new NetlifyApiClient('tok').uploadFile('d1', 'a.txt', 'a');
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(calls).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await upload;
+
+      expect(calls).toHaveLength(2);
+    });
+
+    test('caps a far-future Retry-After date at 60 seconds', async () => {
+      const calls = stubFetch(json({}, 429, { 'Retry-After': new Date(Date.now() + 3_600_000).toUTCString() }), json({}));
+
+      const upload = new NetlifyApiClient('tok').uploadFile('d1', 'a.txt', 'a');
+      await vi.advanceTimersByTimeAsync(60_000);
+      await upload;
+
+      expect(calls).toHaveLength(2);
     });
 
     test('429 waits for Retry-After, then retries', async () => {

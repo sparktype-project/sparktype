@@ -3,7 +3,7 @@ import type { DeployOptions, PublishingResult, ValidationResult, PublishingConfi
 import { createStepReporter } from './progress';
 import type { LocalSiteData } from '@/core/types';
 import { NetlifyApiClient } from './netlify/netlifyApiClient';
-import { deployFiles } from './netlify/netlifyDeployment';
+import { checkPaths, deployFiles } from './netlify/netlifyDeployment';
 
 export interface NetlifyConfig {
   apiToken: string;
@@ -33,6 +33,8 @@ export class NetlifyProvider extends BaseProvider {
 
       progress.start('build');
       const files = await this.generateSiteFiles(site);
+      // Before any request, so a bad file name never creates a Netlify site.
+      checkPaths(files.keys());
       progress.complete('build');
 
       progress.start('upload');
