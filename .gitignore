@@ -31,3 +31,6 @@ tsconfig.tsbuildinfo
 
 # Scratch and review workspaces
 .superpowers/
+
+# Wrangler local state
+.wrangler/
