@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { Fragment, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -17,6 +17,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/core/libraries/utils';
+import { useAppStore } from '@/core/state/useAppStore';
+import { getCollections } from '@/core/services/collections.service';
 
 interface SiteSidebarProps {
   siteId: string;
@@ -51,6 +53,9 @@ export function SiteSidebar({ siteId, pathname }: SiteSidebarProps) {
     if (!inSettings) return;
     settingsNav.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
   }, [inSettings, pathname]);
+  // Hooks come before the settings branch below, so the order never changes.
+  const manifest = useAppStore((state) => state.getSiteById(siteId)?.manifest);
+  const collections = useMemo(() => (manifest ? getCollections(manifest) : []), [manifest]);
   const startsInSettings = (segment: string) => pathname === `${settingsBase}/${segment}` || pathname.startsWith(`${settingsBase}/${segment}/`);
 
   const renderEntry = ({ to, label, icon: Icon, isActive }: Entry) => (
@@ -130,19 +135,43 @@ export function SiteSidebar({ siteId, pathname }: SiteSidebarProps) {
     );
   }
 
+  const openCollection = collections.find((c) => pathname === `${base}/collections/${c.id}` || pathname.startsWith(`${base}/collections/${c.id}/`));
   const main: Entry[] = [
     { to: `${base}/pages`, label: 'Pages', icon: FileText, isActive: starts('pages') || starts('edit') },
     { to: `${base}/menus`, label: 'Menus', icon: ListTree, isActive: starts('menus') },
-    { to: `${base}/collections`, label: 'Collections', icon: Layers, isActive: starts('collections') },
+    { to: `${base}/collections`, label: 'Collections', icon: Layers, isActive: starts('collections') && !openCollection },
     { to: `${base}/taggroups`, label: 'Tags', icon: Tags, isActive: starts('taggroups') },
   ];
+  const collectionsIndex = 2;
   const settings: Entry = { to: settingsBase, label: 'Settings', icon: Settings, isActive: false };
 
   return (
     <aside className={asideClass}>
       {backRow('/', 'Sites')}
       <nav aria-label="Site" className="flex w-full items-center justify-around gap-1 px-2 md:flex-1 md:flex-col md:items-stretch md:justify-start md:px-0 md:py-3">
-        {main.map(renderEntry)}
+        {main.map((entry, index) => (
+          <Fragment key={entry.to}>
+            {renderEntry(entry)}
+            {index === collectionsIndex && collections.length > 0 && (
+              <ul aria-label="Collections" className="ml-4 hidden max-h-64 flex-col gap-0.5 overflow-y-auto border-l pl-2 md:flex">
+                {collections.map((c) => (
+                  <li key={c.id}>
+                    <Link
+                      to={`${base}/collections/${c.id}`}
+                      aria-current={openCollection?.id === c.id ? 'page' : undefined}
+                      className={cn(
+                        'block truncate rounded-md px-2.5 py-1 text-sm transition-colors',
+                        openCollection?.id === c.id ? 'bg-accent font-medium text-accent-foreground' : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
+                      )}
+                    >
+                      {c.name}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Fragment>
+        ))}
         <div className="md:mt-auto">{renderEntry(settings)}</div>
       </nav>
     </aside>

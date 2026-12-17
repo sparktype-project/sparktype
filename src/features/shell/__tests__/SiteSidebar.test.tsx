@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SiteSidebar } from '../SiteSidebar';
+import { useAppStore } from '@/core/state/useAppStore';
 
 function renderSidebar(pathname: string) {
   return render(<MemoryRouter><SiteSidebar siteId="s1" pathname={pathname} /></MemoryRouter>);
@@ -99,5 +100,45 @@ describe('SiteSidebar in settings', () => {
     const nav = screen.getByRole('navigation', { name: 'Settings' });
     const active = within(nav).getAllByRole('link').filter((l) => l.getAttribute('aria-current') === 'page');
     expect(active.map((l) => l.textContent)).toEqual([current]);
+  });
+});
+
+describe('SiteSidebar collections', () => {
+  const collection = (id: string, name: string) => ({ id, name, contentPath: `content/${id}/`, defaultItemLayout: 'blog-post' });
+  beforeEach(() => {
+    useAppStore.setState({
+      sites: [{ siteId: 's1', manifest: { title: 'S', collections: [collection('news', 'News'), collection('events', 'Events')] }, contentFiles: [] }],
+    } as never);
+  });
+  afterEach(() => { useAppStore.setState({ sites: [] } as never); });
+
+  test('lists each collection under the Collections entry, linking to its page', () => {
+    renderSidebar('/sites/s1/pages');
+    const nav = screen.getByRole('navigation', { name: 'Site' });
+    const links = within(nav).getAllByRole('link');
+    expect(links.map((l) => l.textContent)).toEqual(['Pages', 'Menus', 'Collections', 'News', 'Events', 'Tags', 'Settings']);
+    expect(screen.getByRole('link', { name: 'News' })).toHaveAttribute('href', '/sites/s1/collections/news');
+    expect(screen.getByRole('link', { name: 'Events' })).toHaveAttribute('href', '/sites/s1/collections/events');
+  });
+
+  test('marks the open collection as current, and Collections itself only on the list', () => {
+    const { unmount } = renderSidebar('/sites/s1/collections/news');
+    let nav = screen.getByRole('navigation', { name: 'Site' });
+    expect(within(nav).getAllByRole('link').filter((l) => l.getAttribute('aria-current') === 'page').map((l) => l.textContent)).toEqual(['News']);
+    unmount();
+    renderSidebar('/sites/s1/collections');
+    nav = screen.getByRole('navigation', { name: 'Site' });
+    expect(within(nav).getAllByRole('link').filter((l) => l.getAttribute('aria-current') === 'page').map((l) => l.textContent)).toEqual(['Collections']);
+  });
+
+  test('the collection links are desktop only, since the bottom bar has no room', () => {
+    renderSidebar('/sites/s1/pages');
+    expect(screen.getByRole('link', { name: 'News' }).closest('ul')?.className).toMatch(/(^|\s)hidden(\s|$)/);
+  });
+
+  test('a site with no collections shows no children', () => {
+    useAppStore.setState({ sites: [{ siteId: 's1', manifest: { title: 'S', collections: [] }, contentFiles: [] }] } as never);
+    renderSidebar('/sites/s1/pages');
+    expect(within(screen.getByRole('navigation', { name: 'Site' })).getAllByRole('link')).toHaveLength(5);
   });
 });
