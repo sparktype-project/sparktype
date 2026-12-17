@@ -242,6 +242,8 @@ describe('remoteImport.service', () => {
       delay?: (url: string) => number;
       /** What the host sends for a file it doesn't have. A 404 when omitted. */
       fallback?: string;
+      /** The status and text sent for a file it doesn't have. 404 Not Found when omitted. */
+      missing?: { status: number; statusText: string };
     }
 
     function mockRemoteFetch(files: Record<string, string | Uint8Array>, options: FetchOptions = {}) {
@@ -258,7 +260,8 @@ describe('remoteImport.service', () => {
 
           const file = files[url] ?? options.fallback;
           if (file === undefined) {
-            return new Response('Not found', { status: 404, statusText: 'Not Found' });
+            const { status, statusText } = options.missing ?? { status: 404, statusText: 'Not Found' };
+            return new Response('Not found', { status, statusText });
           }
           return new Response(file, { status: 200, statusText: 'OK' });
         })
@@ -349,11 +352,19 @@ describe('remoteImport.service', () => {
       ).rejects.toThrow('Failed to import site from URL: Denied');
     });
 
-    test('fails when _site manifest is missing', async () => {
-      mockRemoteFetch({});
+    test.each([404, 410])('says the address is not a Sparktype site when the manifest is a %s', async (status) => {
+      mockRemoteFetch({}, { missing: { status, statusText: '' } });
+
+      const error = await importSiteFromUrl(baseUrl).catch((e: Error) => e);
+
+      expect((error as Error).message).toBe("This address isn't a Sparktype site. Check the address and try again.");
+    });
+
+    test('keeps the status for other manifest fetch failures', async () => {
+      mockRemoteFetch({}, { missing: { status: 500, statusText: 'Server Error' } });
 
       await expect(importSiteFromUrl(baseUrl)).rejects.toThrow(
-        'Failed to import site from URL: Failed to fetch _site/manifest.json: 404 Not Found'
+        'Failed to import site from URL: Failed to fetch _site/manifest.json: 500 Server Error'
       );
     });
 
@@ -398,7 +409,7 @@ describe('remoteImport.service', () => {
     ])('fetches %s as %s', async (typed, base) => {
       const { urls } = mockRemoteFetch({});
 
-      await expect(importSiteFromUrl(typed)).rejects.toThrow('404');
+      await expect(importSiteFromUrl(typed)).rejects.toThrow("This address isn't a Sparktype site");
 
       expect(urls).toEqual([`${base}_site/manifest.json`]);
     });
@@ -417,7 +428,7 @@ describe('remoteImport.service', () => {
       mockRemoteFetch({}, { fallback: body });
 
       await expect(importSiteFromUrl(baseUrl)).rejects.toThrow(
-        "Failed to import site from URL: This address isn't a Sparktype site. Check the address and try again."
+        "This address isn't a Sparktype site. Check the address and try again."
       );
     });
 
@@ -470,6 +481,19 @@ describe('remoteImport.service', () => {
         expect(result.secrets).toEqual({});
       });
 
+      test('a malformed secrets.json does not fail the import, because secrets are discarded', async () => {
+        const zip = new JSZip();
+        zip.file('_site/manifest.json', JSON.stringify({ siteId: 'backup-site', title: 'Backup Site' }));
+        zip.file('_site/content/home.md', stringifyToMarkdown({ title: 'Home', layout: 'page', homepage: true }, 'Hi'));
+        zip.file('_site/secrets.json', '{ "publishing": { "netlify": { "apiToken": "tok-SECRET" ');
+        mockRemoteFetch({ 'https://example.com/site.zip': await zip.generateAsync({ type: 'uint8array' }) });
+
+        const result = await importSiteFromUrl('https://example.com/site.zip');
+
+        expect(result.siteId).toBe('backup-site');
+        expect(result.secrets).toEqual({});
+      });
+
       test('does not ask a protected backup for passkey authentication', async () => {
         const zip = new JSZip();
         zip.file(
@@ -504,7 +528,7 @@ describe('remoteImport.service', () => {
         mockRemoteFetch({ 'https://example.com/site.zip': body() });
 
         await expect(importSiteFromUrl('https://example.com/site.zip')).rejects.toThrow(
-          "Failed to import site from URL: This file isn't a Sparktype backup. Check the address and try again."
+          "This file isn't a Sparktype backup. Check the address and try again."
         );
       });
 
@@ -538,7 +562,7 @@ describe('remoteImport.service', () => {
       test('still treats a path that only mentions zip as a site', async () => {
         const { urls } = mockRemoteFetch({});
 
-        await expect(importSiteFromUrl('https://example.com/zip/')).rejects.toThrow('404');
+        await expect(importSiteFromUrl('https://example.com/zip/')).rejects.toThrow("This address isn't a Sparktype site");
 
         expect(urls).toEqual(['https://example.com/zip/_site/manifest.json']);
       });

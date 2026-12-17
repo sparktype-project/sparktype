@@ -69,7 +69,10 @@ export function validateManifest(value: unknown): Manifest {
  * `zip.folder(SIGNUM_FOLDER)` cannot prove the folder exists — JSZip creates a
  * folder on demand — so the manifest entry itself is the presence check.
  */
-export async function readBackupHeader(zip: JSZip): Promise<BackupArchiveHeader> {
+export async function readBackupHeader(
+  zip: JSZip,
+  options: { ignoreSecrets?: boolean } = {},
+): Promise<BackupArchiveHeader> {
   const manifestEntry = zip.file(`${SIGNUM_FOLDER}/${MANIFEST_FILE}`);
   if (!manifestEntry) {
     throw new Error(`Invalid backup file: ${SIGNUM_FOLDER}/${MANIFEST_FILE} is missing.`);
@@ -78,7 +81,8 @@ export async function readBackupHeader(zip: JSZip): Promise<BackupArchiveHeader>
 
   const secretsEntry = zip.file(`${SIGNUM_FOLDER}/${SECRETS_FILE}`);
   let secrets: SiteSecrets = {};
-  if (secretsEntry) {
+  // A caller that discards the secrets has no use for a damaged file, so it isn't read.
+  if (secretsEntry && !options.ignoreSecrets) {
     const parsedSecrets = parseJsonEntry(await secretsEntry.async('string'), SECRETS_FILE);
     if (typeof parsedSecrets !== 'object' || parsedSecrets === null || Array.isArray(parsedSecrets)) {
       throw new Error(`Invalid backup file: ${SECRETS_FILE} must be a JSON object.`);

@@ -272,6 +272,56 @@ describe('NetlifyApiClient', () => {
       expect(calls).toHaveLength(5);
     });
 
+    describe('error copy', () => {
+      const TROUBLE = 'Netlify is having trouble right now. Try again in a few minutes.';
+      const html = (status: number) =>
+        new Response('<html><body><h1>502 Bad Gateway</h1></body></html>', { status, headers: { 'Content-Type': 'text/html' } });
+
+      test('an HTML 502 after retries gives the fixed copy and no markup', async () => {
+        stubFetch(html(502));
+
+        const settled = new NetlifyApiClient('tok').uploadFile('d1', 'a.txt', 'a').catch((error: Error) => error);
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+        expect((await settled as Error).message).toBe(TROUBLE);
+      });
+
+      test('a 5xx that is not retried gives the fixed copy', async () => {
+        stubFetch(json({ message: 'Internal error' }, 500));
+
+        const settled = new NetlifyApiClient('tok').createDeploy('site-1', {}).catch((error: Error) => error);
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+        expect((await settled as Error).message).toBe(TROUBLE);
+      });
+
+      test('an exhausted 429 gives the fixed copy', async () => {
+        stubFetch(json({ message: 'Too many requests' }, 429, { 'Retry-After': '1' }));
+
+        const settled = new NetlifyApiClient('tok').uploadFile('d1', 'a.txt', 'a').catch((error: Error) => error);
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+        expect((await settled as Error).message).toBe(TROUBLE);
+      });
+
+      test("a JSON 4xx still includes Netlify's message", async () => {
+        stubFetch(json({ message: 'Site not found' }, 404));
+
+        const error = (await new NetlifyApiClient('tok').getDeploy('s1', 'd1').catch((e: Error) => e)) as Error;
+
+        expect(error.message).toBe('Netlify returned an error (404): Site not found. Check your Publishing settings and try again.');
+      });
+
+      test('a non-JSON 4xx never shows the body', async () => {
+        stubFetch(html(403));
+
+        const error = (await new NetlifyApiClient('tok').getDeploy('s1', 'd1').catch((e: Error) => e)) as Error;
+
+        expect(error.message).not.toContain('<');
+        expect(error.message).toBe('Netlify returned an error (403). Check your Publishing settings and try again.');
+      });
+    });
+
     test.each([
       ['createSite', (client: NetlifyApiClient) => client.createSite('blog')],
       ['createDeploy', (client: NetlifyApiClient) => client.createDeploy('site-1', {})],
@@ -313,6 +363,7 @@ describe('sanitizeSiteName', () => {
     ['My Blog!', 'my-blog'],
     ['  --Hello   World--  ', 'hello-world'],
     ['a'.repeat(80), 'a'.repeat(63)],
+    [`${'a'.repeat(62)}-bbb`, 'a'.repeat(62)],
     ['!!!', ''],
   ])('%s becomes %s', (input, output) => {
     expect(sanitizeSiteName(input)).toBe(output);

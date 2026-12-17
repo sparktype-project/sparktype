@@ -13,7 +13,7 @@ import { importSiteFromZip } from '@/core/services/siteBackup.service';
 import BackupReminderBanner from '@/features/backup/BackupReminderBanner';
 import { useBackupExport } from '@/features/backup/useBackupExport';
 import { restoreImportedImageRegistry } from '@/core/services/backup/backupImport';
-import { loadSiteSecretsFromDb, saveSiteSecretsToDb, type SiteSecrets } from '@/core/services/siteSecrets.service';
+import { loadSiteSecretsFromDb, mergeImportedSecrets, saveSiteSecretsToDb, type SiteSecrets } from '@/core/services/siteSecrets.service';
 import { MEDIA_INDEX_PATH } from '@/core/services/backup/backupFormat';
 import { importSiteFromGitHub, importSiteFromUrl, type ImportResult } from '@/core/services/remoteImport.service';
 import { saveAllImageAssetsForSite, getManifestById } from '@/core/services/localFileSystem.service';
@@ -65,7 +65,6 @@ import { filterRows, type SiteFilter, type SiteRow } from '@/features/sites/site
 /** Shown when a destructive row action is confirmed after the site became a cloud site. */
 const CLOUD_ROW_NOTICE = 'This site is now on Sparktype Cloud. Remove it from its settings.';
 
-/** An import with a missing or empty secrets object supplies no secrets. */
 function hasSecrets(secrets: SiteSecrets | undefined): secrets is SiteSecrets {
   return !!secrets && Object.keys(secrets).length > 0;
 }
@@ -229,10 +228,10 @@ export default function HomePageDashboard() {
           await deleteSiteAndState(siteId);
           clearedPreviousSite = true;
         }
-        // Backups no longer carry publishing tokens, so a missing or empty set
-        // means "none supplied": keep the ones saved on this device. An older
-        // backup that does carry secrets replaces them.
-        const secrets = hasSecrets(siteDataToSave.secrets) ? siteDataToSave.secrets : previousSecrets;
+        // Backups no longer carry publishing tokens. An older one may carry some:
+        // each provider takes the backup's token only if it has one, so a backup
+        // never wipes a token saved on this device.
+        const secrets = mergeImportedSecrets(previousSecrets, siteDataToSave.secrets);
         // Written before the site itself, so a failure while saving the site
         // does not also lose the tokens the delete just removed.
         if (hasSecrets(secrets)) {
@@ -314,7 +313,7 @@ export default function HomePageDashboard() {
       }
     } catch (error) {
       console.error('Error during GitHub import:', error);
-      toast.error(`GitHub import failed: ${(error as Error).message}`);
+      toast.error((error as Error).message);
     } finally {
       setIsImporting(false);
     }
@@ -334,7 +333,7 @@ export default function HomePageDashboard() {
       }
     } catch (error) {
       console.error('Error during URL import:', error);
-      toast.error(`URL import failed: ${(error as Error).message}`);
+      toast.error((error as Error).message);
     } finally {
       setIsImporting(false);
     }

@@ -15,6 +15,7 @@ const BACKOFF_BASE_MS = 1_000;
 const MAX_RETRY_AFTER_MS = 60_000;
 
 const TOKEN_REJECTED_MESSAGE = "Netlify didn't accept this API token. Check it in Publishing settings.";
+const NETLIFY_TROUBLE_MESSAGE = 'Netlify is having trouble right now. Try again in a few minutes.';
 const NAME_TAKEN_MESSAGE = 'That site name is already taken on Netlify. Choose another name in Publishing settings.';
 
 export interface NetlifyDeploy {
@@ -43,8 +44,8 @@ export function sanitizeSiteName(name: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9-]/g, '-')
     .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '')
-    .substring(0, 63);
+    .substring(0, 63)
+    .replace(/^-+|-+$/g, '');
 }
 
 interface RawDeploy {
@@ -80,24 +81,25 @@ function retryAfterMs(header: string | null, attempt: number): number {
   return MAX_RETRY_AFTER_MS;
 }
 
-/** Netlify's error bodies are usually `{"code":…,"message":"…"}`. */
+/** Netlify's error bodies are usually `{"code":…,"message":"…"}`. Anything else is never shown. */
 async function errorFrom(response: Response): Promise<NetlifyApiError> {
-  if (response.status === 401) return new NetlifyApiError(401, TOKEN_REJECTED_MESSAGE);
-  const text = await response.text().catch(() => '');
-  let detail = text.trim();
+  const { status } = response;
+  if (status === 401) return new NetlifyApiError(401, TOKEN_REJECTED_MESSAGE);
+  // Server errors and rate limits that outlasted the retries: nothing the person can fix.
+  if (status >= 500 || status === 429) return new NetlifyApiError(status, NETLIFY_TROUBLE_MESSAGE);
+
+  let detail = '';
   try {
-    const parsed = JSON.parse(text) as { message?: unknown; error?: unknown };
-    const message = parsed.message ?? parsed.error;
-    if (typeof message === 'string' && message) detail = message;
+    const parsed = JSON.parse(await response.text()) as { message?: unknown; error?: unknown } | null;
+    const message = parsed?.message ?? parsed?.error;
+    if (typeof message === 'string') detail = message.trim().slice(0, 200);
   } catch {
-    // Not JSON: keep the text as it is.
+    // Not JSON, or unreadable: show the status only.
   }
   const base = detail
-    ? `Netlify returned an error (${response.status}): ${detail.replace(/[.\s]+$/, '')}`
-    : `Netlify returned an error (${response.status})`;
-  // A request Netlify refused (other than for rate limits) usually means a setting is wrong.
-  const clientError = response.status >= 400 && response.status < 500 && response.status !== 429;
-  return new NetlifyApiError(response.status, clientError ? `${base}. Check your Publishing settings and try again.` : `${base}.`);
+    ? `Netlify returned an error (${status}): ${detail.replace(/[.\s]+$/, '')}`
+    : `Netlify returned an error (${status})`;
+  return new NetlifyApiError(status, `${base}. Check your Publishing settings and try again.`);
 }
 
 /** Escapes each segment of a site path for the upload URL, keeping the slashes. */

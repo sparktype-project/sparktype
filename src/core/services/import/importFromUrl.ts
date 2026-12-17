@@ -26,6 +26,19 @@ const HTML_SNIFF_BYTES = 1024;
 const NOT_A_SITE = "This address isn't a Sparktype site. Check the address and try again.";
 
 const NOT_A_BACKUP = "This file isn't a Sparktype backup. Check the address and try again.";
+
+/** Errors that are already one plain sentence and need no "Failed to import" lead-in. */
+const PLAIN_MESSAGES = new Set([NOT_A_SITE, NOT_A_BACKUP]);
+
+/** A 404 or 410: the host doesn't have the file. */
+class MissingFileError extends Error {}
+
+function prefixed(error: unknown): Error {
+  const message = (error as Error).message;
+  if (PLAIN_MESSAGES.has(message)) return new Error(message);
+  return new Error(`Failed to import site from URL: ${message}`);
+}
+
 /** The start of every zip file; an empty archive begins differently. */
 const ZIP_SIGNATURES = [[0x50, 0x4b, 0x03, 0x04], [0x50, 0x4b, 0x05, 0x06]];
 
@@ -90,7 +103,8 @@ function createSiteReader(siteBaseUrl: string, fetchRemote: RemoteFetcher) {
 
   const assertOk = (response: Response, errorMessage: string) => {
     if (!response.ok) {
-      throw new Error(`${errorMessage}: ${response.status} ${response.statusText}`);
+      const message = `${errorMessage}: ${response.status} ${response.statusText}`.trim();
+      throw response.status === 404 || response.status === 410 ? new MissingFileError(message) : new Error(message);
     }
   };
 
@@ -176,10 +190,12 @@ async function importBackupFromUrl(address: URL): Promise<ImportResult> {
     }
     if (archive && !archive.file(`${SIGNUM_FOLDER}/${MANIFEST_FILE}`)) throw new Error(NOT_A_BACKUP);
 
-    const site = await importSiteFromZip(new File([data], 'backup.zip', { type: 'application/zip' }));
+    const site = await importSiteFromZip(new File([data], 'backup.zip', { type: 'application/zip' }), {
+      ignoreSecrets: true,
+    });
     return { ...site, secrets: {} };
   } catch (error) {
-    throw new Error(`Failed to import site from URL: ${(error as Error).message}`);
+    throw prefixed(error);
   }
 }
 
@@ -201,7 +217,11 @@ export async function importSiteFromUrl(
   };
 
   try {
-    const manifestContent = await site.requiredText(MANIFEST_FILE, 'Failed to fetch _site/manifest.json');
+    const manifestContent = await site.requiredText(MANIFEST_FILE, 'Failed to fetch _site/manifest.json').catch((error) => {
+      // A host with no manifest at all is the usual sign of a wrong address.
+      if (error instanceof MissingFileError) throw new Error(NOT_A_SITE);
+      throw error;
+    });
     const manifest = parseSiteManifest(manifestContent);
     addFile(MANIFEST_FILE, manifestContent);
 
@@ -310,6 +330,6 @@ export async function importSiteFromUrl(
     const result = await processSiteZip(zipData);
     return withMissingImages(result, imagePaths);
   } catch (error) {
-    throw new Error(`Failed to import site from URL: ${(error as Error).message}`);
+    throw prefixed(error);
   }
 }

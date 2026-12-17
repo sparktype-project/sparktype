@@ -179,16 +179,45 @@ describe('backup restore through the dashboard', () => {
       expect(useAppStore.getState().getSiteById(SITE_ID)?.secrets).toEqual(DEVICE_SECRETS);
     });
 
-    test('replaces saved secrets with the ones in an older backup', { timeout: 15000 }, async () => {
-      const oldSecrets = { publishing: { github: { accessToken: 'old-backup-token' } } };
+    async function backupWithSecrets(secrets: unknown): Promise<Blob> {
       const zip = await JSZip.loadAsync(await exportSiteBackup(createSiteFixture('basicSite', { siteId: SITE_ID })));
-      zip.file('_site/secrets.json', JSON.stringify(oldSecrets));
-      const backup = await zip.generateAsync({ type: 'blob' });
+      zip.file('_site/secrets.json', JSON.stringify(secrets));
+      return zip.generateAsync({ type: 'blob' });
+    }
+
+    test('adds the GitHub token from an older backup and keeps the device Netlify token', { timeout: 15000 }, async () => {
+      const backup = await backupWithSecrets({ publishing: { github: { accessToken: 'old-backup-token' } } });
+      const merged = {
+        publishing: { netlify: { apiToken: 'device-token' }, github: { accessToken: 'old-backup-token' } },
+      };
 
       await restoreOverSavedSite(backup);
 
-      expect(await loadSiteSecretsFromDb(SITE_ID)).toEqual(oldSecrets);
-      expect(useAppStore.getState().getSiteById(SITE_ID)?.secrets).toEqual(oldSecrets);
+      expect(await loadSiteSecretsFromDb(SITE_ID)).toEqual(merged);
+      expect(useAppStore.getState().getSiteById(SITE_ID)?.secrets).toEqual(merged);
+    });
+
+    test('keeps the device secrets entirely when the backup only has legacy proxySettings', { timeout: 15000 }, async () => {
+      const backup = await backupWithSecrets({
+        publishing: { netlify: { proxySettings: { proxyUrl: 'https://old.example.com' } } },
+      });
+
+      await restoreOverSavedSite(backup);
+
+      expect(await loadSiteSecretsFromDb(SITE_ID)).toEqual(DEVICE_SECRETS);
+      expect(useAppStore.getState().getSiteById(SITE_ID)?.secrets).toEqual(DEVICE_SECRETS);
+    });
+
+    test('replaces the device Netlify token with one from the backup, dropping proxySettings', { timeout: 15000 }, async () => {
+      const backup = await backupWithSecrets({
+        publishing: { netlify: { apiToken: 'backup-token', proxySettings: { proxyUrl: 'https://old.example.com' } } },
+      });
+      const expected = { publishing: { netlify: { apiToken: 'backup-token' } } };
+
+      await restoreOverSavedSite(backup);
+
+      expect(await loadSiteSecretsFromDb(SITE_ID)).toEqual(expected);
+      expect(useAppStore.getState().getSiteById(SITE_ID)?.secrets).toEqual(expected);
     });
 
     test('a retry after a failed save still carries the device secrets, in storage and in memory', { timeout: 15000 }, async () => {

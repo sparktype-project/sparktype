@@ -168,6 +168,18 @@ describe('deployFiles', () => {
     expect(fake.uploadFile).not.toHaveBeenCalled();
   });
 
+  test.each([
+    ['uses the error_message', { errorMessage: 'Blocked by policy' }, 'Blocked by policy'],
+    ['falls back to the no-message copy', {}, 'Netlify reported an error with this deploy.'],
+  ])('a rejected deploy fails at once and %s', async (_name, extra, expected) => {
+    const fake = new FakeNetlify([{ state: 'preparing' }, { state: 'rejected', ...extra }]);
+
+    const { error } = await settle(deployFiles(fake.client, 'site-1', files({ 'x.html': 'x' })));
+
+    expect(error?.message).toBe(expected);
+    expect(error?.message).not.toBe(TIMEOUT_MESSAGE);
+  });
+
   test("rejects with Netlify's error_message when processing fails", async () => {
     const fake = new FakeNetlify([
       { state: 'prepared', required: [sha1('x')] },

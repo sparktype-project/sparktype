@@ -50,3 +50,28 @@ export async function saveSiteSecretsToDb(siteId: string, secrets: SiteSecrets):
 export async function deleteSiteSecretsFromDb(siteId: string): Promise<void> {
   await removeMetadata('siteSecrets', siteId);
 }
+
+const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
+/**
+ * Combines the secrets saved on this device with those from an imported backup.
+ * Each publishing provider takes the backup's entry only when it holds a token;
+ * otherwise the device keeps its own. Legacy `proxySettings` are dropped. Other
+ * imported secrets replace the device's.
+ */
+export function mergeImportedSecrets(device: SiteSecrets, imported: SiteSecrets | undefined): SiteSecrets {
+  const { publishing: importedPublishing, ...importedOther } = imported ?? {};
+  const { publishing: devicePublishing, ...deviceOther } = device;
+  const merged: SiteSecrets = { ...deviceOther, ...importedOther };
+
+  // Only the token field is taken from the backup: the rest of an entry is legacy.
+  const netlifyToken = importedPublishing?.netlify?.apiToken;
+  const githubToken = importedPublishing?.github?.accessToken;
+  const netlify = nonEmpty(netlifyToken) ? { apiToken: netlifyToken } : devicePublishing?.netlify;
+  const github = nonEmpty(githubToken) ? { accessToken: githubToken } : devicePublishing?.github;
+
+  if (netlify || github) {
+    merged.publishing = { ...(netlify && { netlify }), ...(github && { github }) };
+  }
+  return merged;
+}

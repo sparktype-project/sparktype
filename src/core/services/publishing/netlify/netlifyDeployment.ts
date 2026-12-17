@@ -63,7 +63,7 @@ async function buildDigest(files: Map<string, string | Uint8Array>) {
   return { digest, byHash };
 }
 
-/** Polls every 2 seconds until `done` accepts the deploy. `error` rejects; 10 minutes times out. */
+/** Polls every 2 seconds until `done` accepts the deploy. `error` and `rejected` fail; 10 minutes times out. */
 async function waitFor(
   client: NetlifyApiClient,
   siteId: string,
@@ -73,7 +73,7 @@ async function waitFor(
   const deadline = Date.now() + STAGE_TIMEOUT_MS;
   let current = deploy;
   for (;;) {
-    if (current.state === 'error') {
+    if (current.state === 'error' || current.state === 'rejected') {
       throw new Error(current.errorMessage || 'Netlify reported an error with this deploy.');
     }
     if (done(current.state)) return current;

@@ -44,9 +44,12 @@ interface ArchiveEntry {
  * header is validated before any entry is extracted, and a damaged archive
  * throws rather than restoring a partial site.
  */
-export async function importSiteFromZip(zipFile: File): Promise<ImportedSiteData> {
+export async function importSiteFromZip(
+  zipFile: File,
+  options: { ignoreSecrets?: boolean } = {},
+): Promise<ImportedSiteData> {
   const zip = await loadBackupArchive(zipFile);
-  const { manifest, secrets, mediaIndex } = await readBackupHeader(zip);
+  const { manifest, secrets, mediaIndex } = await readBackupHeader(zip, options);
 
   const [contentFiles, themeFiles, layoutFiles, dataFiles, imageAssetsToSave] = await Promise.all([
     readContentFiles(zip),
