@@ -79,6 +79,7 @@ describe('PagesListPage', () => {
           node('content/news.md', 'News'),
           node('content/mixed.md', 'Mixed'),
           node('content/missing.md', 'Missing'),
+          node('content/unchosen.md', 'Unchosen'),
         ],
         collections: [
           { id: 'news', name: 'News', contentPath: 'content/news', defaultItemLayout: 'post' },
@@ -101,6 +102,10 @@ describe('PagesListPage', () => {
           slug: 'missing', path: 'content/missing.md', content: '',
           frontmatter: { title: 'Missing', layout: 'list', layoutConfig: { collectionId: 'gone', layout: 'post' } },
         },
+        {
+          slug: 'unchosen', path: 'content/unchosen.md', content: '',
+          frontmatter: { title: 'Unchosen', layout: 'page', displayCollection: true },
+        },
         ...Array.from({ length: 12 }, (_, i) => file(`content/news/item-${i}.md`, { layout: 'post' })),
         file('content/events/one.md', { layout: 'post' }),
       ],
@@ -116,6 +121,10 @@ describe('PagesListPage', () => {
 
     const missingRow = screen.getByRole('link', { name: 'Missing' }).closest('tr')!;
     expect(within(missingRow).getByText('Collection missing')).toBeInTheDocument();
+
+    const unchosenRow = screen.getByRole('link', { name: 'Unchosen' }).closest('tr')!;
+    expect(within(unchosenRow).getByText('No collection chosen')).toBeInTheDocument();
+    expect(within(unchosenRow).queryByText('Collection missing')).not.toBeInTheDocument();
   });
 
   test('a status chip narrows the table and All brings everything back', async () => {

@@ -115,7 +115,9 @@ export default function PagesListPage() {
                         <span className="mt-1 flex items-center gap-1 text-xs font-normal text-muted-foreground">
                           <LayoutGrid className="h-3 w-3 shrink-0" aria-label="Collection page" />
                           {row.lists.names.length === 0 ? (
-                            <span>Collection missing</span>
+                            <span>
+                              {row.lists.hasCollectionId ? 'Collection missing' : 'No collection chosen'}
+                            </span>
                           ) : (
                             <span>
                               {`Lists ${row.lists.names[0]}${

@@ -69,6 +69,7 @@ describe('getPageListRows lists', () => {
         node('content/news.md', 'News'),
         node('content/mixed.md', 'Mixed'),
         node('content/missing.md', 'Missing'),
+        node('content/unchosen.md', 'Unchosen'),
       ],
       collections: [
         { id: 'news', name: 'News', contentPath: 'content/news', defaultItemLayout: 'post' },
@@ -80,6 +81,7 @@ describe('getPageListRows lists', () => {
       file('content/news.md', { layout: 'list', layoutConfig: { collectionId: 'news', layout: 'post' } }),
       file('content/mixed.md', { layout: 'list', collection: 'news', layoutConfig: { collectionId: 'events', layout: 'post' } }),
       file('content/missing.md', { layout: 'list', layoutConfig: { collectionId: 'gone', layout: 'post' } }),
+      file('content/unchosen.md', { layout: 'page', displayCollection: true }),
       file('content/news/a.md'),
       file('content/news/b.md'),
       file('content/events/e.md'),
@@ -94,12 +96,16 @@ describe('getPageListRows lists', () => {
   });
 
   test('a listing carries the existing collection names and summed item count', () => {
-    expect(byPath('content/news.md').lists).toEqual({ names: ['News'], itemCount: 2 });
-    expect(byPath('content/mixed.md').lists).toEqual({ names: ['News', 'Events'], itemCount: 3 });
+    expect(byPath('content/news.md').lists).toEqual({ names: ['News'], itemCount: 2, hasCollectionId: true });
+    expect(byPath('content/mixed.md').lists).toEqual({ names: ['News', 'Events'], itemCount: 3, hasCollectionId: true });
   });
 
   test('a listing whose collection is missing has no names and no items', () => {
-    expect(byPath('content/missing.md').lists).toEqual({ names: [], itemCount: 0 });
+    expect(byPath('content/missing.md').lists).toEqual({ names: [], itemCount: 0, hasCollectionId: true });
+  });
+
+  test('a half-set-up listing with no collection chosen has no names and no collection id', () => {
+    expect(byPath('content/unchosen.md').lists).toEqual({ names: [], itemCount: 0, hasCollectionId: false });
   });
 });
 

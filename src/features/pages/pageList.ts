@@ -17,7 +17,7 @@ export interface PageListRow {
   /** The built site's header menu shows this page. */
   inMenu: boolean;
   /** For a listing, the existing collections it lists and their combined item count. */
-  lists: { names: string[]; itemCount: number } | null;
+  lists: { names: string[]; itemCount: number; hasCollectionId: boolean } | null;
 }
 
 type SiteInput = Pick<LocalSiteData, 'manifest' | 'contentFiles'>;
@@ -47,6 +47,7 @@ export function getPageListRows(site: SiteInput, now: number): PageListRow[] {
         (total, collection) => total + getCollectionContent(site, collection.id).length,
         0,
       ),
+      hasCollectionId: listing.collectionIds.length > 0,
     };
   };
   return getMenuRows(site, now).map((row) => {
