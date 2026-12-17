@@ -176,7 +176,7 @@ describe('row kinds', () => {
         downloadLocalCopy: true,
         moveToCloud: false,
         export: false,
-        delete: false,
+        delete: true,
         takeOnline: false,
         takeOffline: true,
       },
@@ -206,7 +206,7 @@ describe('row kinds', () => {
           downloadLocalCopy: false,
           moveToCloud: false,
           export: false,
-          delete: false,
+          delete: true,
           takeOnline: false,
           takeOffline: true,
         },
@@ -234,7 +234,7 @@ describe('row kinds', () => {
         downloadLocalCopy: true,
         moveToCloud: false,
         export: false,
-        delete: false,
+        delete: true,
       },
     });
     expect(rows[0].address).toBeUndefined();

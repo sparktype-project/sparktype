@@ -1,6 +1,6 @@
 /**
- * Confirm deleting a site stored in this browser. Only local sites reach this dialog: a cloud
- * site is removed from Sparktype Cloud in its settings, not from the sites list.
+ * Confirm deleting a site. `scope` says where it is removed from: this browser only (a local
+ * site), Sparktype Cloud only (a cloud site with no copy on this device) or both.
  *
  * Export is offered beside the confirmation so the person can keep a copy first. Nothing claims
  * that the site has been exported.
@@ -18,10 +18,21 @@ import {
   AlertDialogTitle,
 } from '@/core/components/ui/alert-dialog';
 
+export type DeleteSiteScope = 'device' | 'cloud' | 'cloud-and-device';
+
+const SCOPE_COPY: Record<DeleteSiteScope, string> = {
+  device: "This removes the site from this browser. It can't be undone.",
+  cloud: "This deletes the site from Sparktype Cloud. Its address stops working. It can't be undone.",
+  'cloud-and-device':
+    "This deletes the site from Sparktype Cloud and from this device. Its address stops working. It can't be undone.",
+};
+
 interface DeleteSiteDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   siteName: string;
+  /** Where the site is removed from. Defaults to this browser. */
+  scope?: DeleteSiteScope;
   onConfirm(): void | Promise<void>;
   onExport?(): void;
 }
@@ -30,6 +41,7 @@ export function DeleteSiteDialog({
   open,
   onOpenChange,
   siteName,
+  scope = 'device',
   onConfirm,
   onExport,
 }: DeleteSiteDialogProps) {
@@ -38,9 +50,7 @@ export function DeleteSiteDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {siteName}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            This removes the site from this browser. It can&apos;t be undone.
-          </AlertDialogDescription>
+          <AlertDialogDescription>{SCOPE_COPY[scope]}</AlertDialogDescription>
         </AlertDialogHeader>
 
         <AlertDialogFooter>

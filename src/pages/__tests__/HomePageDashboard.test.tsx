@@ -51,6 +51,10 @@ const h = vi.hoisted(() => {
     toastLocalCopyReady: vi.fn(),
     toastSiteDeleted: vi.fn(),
     toastDeleteFailed: vi.fn(),
+    toastCloudDeleteFailed: vi.fn(),
+    toastDeviceCopyKept: vi.fn(),
+    deleteCloudSite: vi.fn(),
+    downloadRemoteSite: vi.fn(),
   };
 });
 
@@ -103,6 +107,8 @@ vi.mock('@/features/sites/siteToasts', () => ({
   toastLocalCopyReady: h.toastLocalCopyReady,
   toastSiteDeleted: h.toastSiteDeleted,
   toastDeleteFailed: h.toastDeleteFailed,
+  toastCloudDeleteFailed: h.toastCloudDeleteFailed,
+  toastDeviceCopyKept: h.toastDeviceCopyKept,
 }));
 
 vi.mock('sonner', () => ({ toast: h.toast }));
@@ -224,22 +230,30 @@ vi.mock('@/features/sites/MoveToCloudDialog', () => ({
     ) : null,
 }));
 
+vi.mock('@/features/sites/deleteCloudSite', () => ({
+  deleteCloudSite: h.deleteCloudSite,
+  DeviceCopyNotDeletedError: class DeviceCopyNotDeletedError extends Error {},
+}));
+vi.mock('@/features/sites/downloadRemoteSite', () => ({ downloadRemoteSite: h.downloadRemoteSite }));
+
 vi.mock('@/features/sites/DeleteSiteDialog', () => ({
   DeleteSiteDialog: ({
     open,
     siteName,
+    scope,
     onConfirm,
     onExport,
     onOpenChange,
   }: {
     open: boolean;
     siteName: string;
+    scope?: string;
     onConfirm(): void;
     onExport?(): void;
     onOpenChange(open: boolean): void;
   }) =>
     open ? (
-      <div data-testid="delete-dialog" data-name={siteName}>
+      <div data-testid="delete-dialog" data-name={siteName} data-scope={scope}>
         <button type="button" onClick={onConfirm}>
           Confirm delete
         </button>
@@ -293,7 +307,7 @@ function cloudRow(over: Partial<SiteRow> = {}): SiteRow {
       downloadLocalCopy: true,
       moveToCloud: false,
       export: false,
-      delete: false,
+      delete: true,
       takeOnline: false,
       takeOffline: true,
     },
@@ -318,7 +332,7 @@ function remoteOnlyRow(over: Partial<SiteRow> = {}): SiteRow {
       downloadLocalCopy: false,
       moveToCloud: false,
       export: false,
-      delete: false,
+      delete: true,
       takeOnline: false,
       takeOffline: true,
     },
@@ -392,6 +406,10 @@ describe('HomePageDashboard', () => {
     h.toastLocalCopyReady.mockReset();
     h.toastSiteDeleted.mockReset();
     h.toastDeleteFailed.mockReset();
+    h.toastCloudDeleteFailed.mockReset();
+    h.toastDeviceCopyKept.mockReset();
+    h.deleteCloudSite.mockReset().mockResolvedValue(undefined);
+    h.downloadRemoteSite.mockReset().mockResolvedValue('local-9');
 
     window.history.replaceState({}, '', '/');
     localStorage.clear();
@@ -966,7 +984,7 @@ describe('HomePageDashboard', () => {
     expect(h.toastSiteDeleted).toHaveBeenCalledWith('Garden log');
   });
 
-  test('a delete confirmed after the site became a cloud site deletes nothing', async () => {
+  test('a delete confirmed after what it removes changed deletes nothing', async () => {
     const user = userEvent.setup();
     setRows([localRow()]);
     const { rerender } = renderPage();
@@ -987,14 +1005,15 @@ describe('HomePageDashboard', () => {
 
     await waitFor(() =>
       expect(h.toast.error).toHaveBeenCalledWith(
-        'This site is now on Sparktype Cloud. Remove it from its settings.',
+        'This site changed while the dialog was open. Open Delete again to see what it removes.',
       ),
     );
     expect(h.appState.deleteSiteAndState).not.toHaveBeenCalled();
+    expect(h.deleteCloudSite).not.toHaveBeenCalled();
     expect(h.toastSiteDeleted).not.toHaveBeenCalled();
   });
 
-  test('Export from a delete dialog opened on a local site exports nothing once it is a cloud site', async () => {
+  test('Export from a delete dialog opened on a local site exports the copy on this device once it is a cloud site', async () => {
     const user = userEvent.setup();
     setRows([localRow()]);
     const { rerender } = renderPage();
@@ -1011,9 +1030,136 @@ describe('HomePageDashboard', () => {
 
     await user.click(screen.getByRole('button', { name: 'Export site' }));
 
+    await waitFor(() => expect(h.exportBackup).toHaveBeenCalledWith('local-1'));
+  });
+
+  async function openDelete(user: ReturnType<typeof userEvent.setup>, name: string) {
+    await user.click(screen.getByRole('button', { name: `Actions for ${name}` }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete site' }));
+  }
+
+  test('a local site is deleted from this device only', async () => {
+    const user = userEvent.setup();
+    setRows([localRow()]);
+    renderPage();
+
+    await openDelete(user, 'Garden log');
+
+    expect(screen.getByTestId('delete-dialog')).toHaveAttribute('data-scope', 'device');
+  });
+
+  test('deleting a cloud site with a copy on this device removes both', async () => {
+    const user = userEvent.setup();
+    setRows([cloudRow()]);
+    renderPage();
+
+    await openDelete(user, 'Harbour Cafe');
+    expect(screen.getByTestId('delete-dialog')).toHaveAttribute('data-scope', 'cloud-and-device');
+    await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
+
+    await waitFor(() =>
+      expect(h.deleteCloudSite).toHaveBeenCalledWith({ remoteSiteId: 'remote-1', localSiteId: 'local-1' }),
+    );
+    expect(h.toastSiteDeleted).toHaveBeenCalledWith('Harbour Cafe');
+    expect(h.appState.deleteSiteAndState).not.toHaveBeenCalled();
+  });
+
+  test('deleting a cloud site that is not on this device removes the cloud copy only', async () => {
+    const user = userEvent.setup();
+    setRows([remoteOnlyRow()]);
+    renderPage();
+
+    await openDelete(user, 'Away site');
+    expect(screen.getByTestId('delete-dialog')).toHaveAttribute('data-scope', 'cloud');
+    await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
+
+    await waitFor(() =>
+      expect(h.deleteCloudSite).toHaveBeenCalledWith({ remoteSiteId: 'remote-2', localSiteId: undefined }),
+    );
+    expect(h.toastSiteDeleted).toHaveBeenCalledWith('Away site');
+  });
+
+  test('a refused cloud delete says nothing was changed', async () => {
+    const user = userEvent.setup();
+    h.deleteCloudSite.mockRejectedValue(new Error('network'));
+    setRows([cloudRow()]);
+    renderPage();
+
+    await openDelete(user, 'Harbour Cafe');
+    await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
+
+    await waitFor(() => expect(h.toastCloudDeleteFailed).toHaveBeenCalledWith('Harbour Cafe'));
+    expect(h.toastSiteDeleted).not.toHaveBeenCalled();
+  });
+
+  test('a device copy that will not delete is reported after the cloud copy is gone', async () => {
+    const user = userEvent.setup();
+    const { DeviceCopyNotDeletedError } = await import('@/features/sites/deleteCloudSite');
+    h.deleteCloudSite.mockRejectedValue(new DeviceCopyNotDeletedError(new Error('disk')));
+    setRows([cloudRow()]);
+    renderPage();
+
+    await openDelete(user, 'Harbour Cafe');
+    await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
+
+    await waitFor(() => expect(h.toastDeviceCopyKept).toHaveBeenCalledWith('Harbour Cafe'));
+    expect(h.toastCloudDeleteFailed).not.toHaveBeenCalled();
+    expect(h.toastSiteDeleted).not.toHaveBeenCalled();
+  });
+
+  test('Export on a cloud site with a copy on this device exports that copy', async () => {
+    const user = userEvent.setup();
+    setRows([cloudRow()]);
+    renderPage();
+
+    await openDelete(user, 'Harbour Cafe');
+    await user.click(screen.getByRole('button', { name: 'Export site' }));
+
+    await waitFor(() => expect(h.exportBackup).toHaveBeenCalledWith('local-1'));
+    expect(h.downloadRemoteSite).not.toHaveBeenCalled();
+  });
+
+  test('Export on a cloud site that is not on this device downloads it first, and the delete then removes both copies', async () => {
+    const user = userEvent.setup();
+    setRows([remoteOnlyRow()]);
+    const { rerender } = renderPage();
+
+    await openDelete(user, 'Away site');
+    await user.click(screen.getByRole('button', { name: 'Export site' }));
+
+    await waitFor(() => expect(h.exportBackup).toHaveBeenCalledWith('local-9'));
+    expect(h.downloadRemoteSite).toHaveBeenCalledWith('remote-2');
+    expect(screen.getByTestId('delete-dialog')).toHaveAttribute('data-scope', 'cloud-and-device');
+
+    // The download makes the site a cloud site with a copy on this device.
+    setRows([
+      cloudRow({ key: 'cloud:remote-2', localSiteId: 'local-9', remoteSiteId: 'remote-2', name: 'Away site' }),
+    ]);
+    rerender(
+      <MemoryRouter>
+        <HomePageDashboard />
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
+
+    await waitFor(() =>
+      expect(h.deleteCloudSite).toHaveBeenCalledWith({ remoteSiteId: 'remote-2', localSiteId: 'local-9' }),
+    );
+    expect(h.toast.error).not.toHaveBeenCalled();
+  });
+
+  test('a download that fails before export says so and exports nothing', async () => {
+    const user = userEvent.setup();
+    h.downloadRemoteSite.mockRejectedValue(new Error('network'));
+    setRows([remoteOnlyRow()]);
+    renderPage();
+
+    await openDelete(user, 'Away site');
+    await user.click(screen.getByRole('button', { name: 'Export site' }));
+
     await waitFor(() =>
       expect(h.toast.error).toHaveBeenCalledWith(
-        'This site is now on Sparktype Cloud. Remove it from its settings.',
+        "Couldn't download Away site to export it. Check your connection and try again.",
       ),
     );
     expect(h.exportBackup).not.toHaveBeenCalled();

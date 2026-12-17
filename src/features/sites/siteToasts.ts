@@ -20,3 +20,11 @@ export function toastDeleteFailed(name: string): void {
 export function toastSiteDeleted(name: string): void {
   toast.success(`Site "${name}" has been deleted.`);
 }
+
+export function toastCloudDeleteFailed(name: string): void {
+  toast.error(`Couldn't delete "${name}" from Sparktype Cloud. Nothing was changed.`);
+}
+
+export function toastDeviceCopyKept(name: string): void {
+  toast.error(`"${name}" is deleted from Sparktype Cloud, but the copy on this device could not be removed.`);
+}

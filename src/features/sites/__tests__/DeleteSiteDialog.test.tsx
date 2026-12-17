@@ -7,10 +7,12 @@ function renderDialog({
   onConfirm = vi.fn(),
   onExport,
   onOpenChange = vi.fn(),
+  scope,
 }: {
   onConfirm?: () => void | Promise<void>;
   onExport?: () => void;
   onOpenChange?: (open: boolean) => void;
+  scope?: 'device' | 'cloud' | 'cloud-and-device';
 } = {}) {
   render(
     <DeleteSiteDialog
@@ -19,6 +21,7 @@ function renderDialog({
       siteName="Harbour Cafe"
       onConfirm={onConfirm}
       onExport={onExport}
+      scope={scope}
     />,
   );
 
@@ -32,6 +35,26 @@ describe('DeleteSiteDialog', () => {
     expect(screen.getByText('Delete Harbour Cafe?')).toBeInTheDocument();
     expect(
       screen.getByText("This removes the site from this browser. It can't be undone."),
+    ).toBeInTheDocument();
+  });
+
+  test('a cloud site with a copy on this device says both are removed', () => {
+    renderDialog({ scope: 'cloud-and-device' });
+
+    expect(
+      screen.getByText(
+        "This deletes the site from Sparktype Cloud and from this device. Its address stops working. It can't be undone.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test('a cloud site with no copy on this device says only the cloud copy is removed', () => {
+    renderDialog({ scope: 'cloud' });
+
+    expect(
+      screen.getByText(
+        "This deletes the site from Sparktype Cloud. Its address stops working. It can't be undone.",
+      ),
     ).toBeInTheDocument();
   });
 

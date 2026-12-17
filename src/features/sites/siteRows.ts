@@ -216,8 +216,8 @@ function cloudActions(
     downloadLocalCopy: hasLocalCopy,
     moveToCloud: false,
     export: false,
-    // Removing a cloud site is a confirmed action in site settings, never a row action.
-    delete: false,
+    // Deleting a cloud site removes it everywhere, including a site with no copy on this device.
+    delete: true,
     takeOnline: status?.label === 'Offline',
     takeOffline: status?.label === 'Online' || status?.label === 'Going online',
   };

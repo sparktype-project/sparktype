@@ -14,7 +14,7 @@ const localActions: SiteRowActions = {
 };
 const cloudActions: SiteRowActions = {
   open: true, visit: true, settings: true, downloadLocalCopy: true,
-  moveToCloud: false, export: false, delete: false, takeOnline: false, takeOffline: true,
+  moveToCloud: false, export: false, delete: true, takeOnline: false, takeOffline: true,
 };
 
 const localRow = (over: Partial<SiteRow> = {}): SiteRow => ({
@@ -151,7 +151,7 @@ describe('SiteCard', () => {
     renderCard(cloudRow());
     await openMenu('Harbour Cafe');
     expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-      'Edit site', 'Visit site', 'Site settings', 'Take site offline', 'Download a local copy',
+      'Edit site', 'Visit site', 'Site settings', 'Take site offline', 'Download a local copy', 'Delete site',
     ]);
   });
 
@@ -167,6 +167,14 @@ describe('SiteCard', () => {
     await openMenu('Garden log');
     await userEvent.click(screen.getByRole('menuitem', { name: 'Delete site' }));
     expect(h.onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  test('Delete site on a cloud site calls back with that row', async () => {
+    const row = cloudRow();
+    const h = renderCard(row);
+    await openMenu('Harbour Cafe');
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete site' }));
+    expect(h.onDelete).toHaveBeenCalledWith(row);
   });
 
   test('a long name is clamped and kept whole in its title', () => {
