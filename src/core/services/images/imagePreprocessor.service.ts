@@ -115,8 +115,6 @@ export class ImagePreprocessorService {
    */
   async preprocessImages(siteData: LocalSiteData, isExport: boolean, forIframe?: boolean): Promise<void> {
     const context = getRenderContext(isExport, forIframe);
-    console.log('[ImagePreprocessor] Starting image preprocessing...');
-    console.log(`[ImagePreprocessor] Context: ${context}, Site data contains ${siteData.contentFiles?.length || 0} content files`);
 
     const imageService = getActiveImageService(siteData.manifest);
 
@@ -125,7 +123,6 @@ export class ImagePreprocessorService {
 
     // Get all image references from content
     const allImageRefs = this.extractImageReferences(siteData);
-    console.log(`[ImagePreprocessor] Found ${allImageRefs.length} image references`);
 
     // Get current content paths to identify removed content
     const currentContentPaths = new Set(siteData.contentFiles?.map(file => buildProcessedImageKey(siteData.siteId, file.path)) || []);
@@ -135,7 +132,6 @@ export class ImagePreprocessorService {
     // OR if the context has changed (export vs preview)
     for (const contentKey of this.processedImages.keys()) {
       if (!currentContentPaths.has(contentKey)) {
-        console.log(`[ImagePreprocessor] Removing processed images for deleted content: ${contentKey}`);
         this.processedImages.delete(contentKey);
       } else {
         // Check if context changed for existing content
@@ -145,7 +141,6 @@ export class ImagePreprocessorService {
 
         // If context is undefined (old cache) or different from current, clear cache
         if (firstField && (existingContext === undefined || existingContext !== context)) {
-          console.log(`[ImagePreprocessor] Context changed for ${contentKey} (${existingContext || 'undefined'} -> ${context}), clearing cache`);
           this.processedImages.delete(contentKey);
         }
       }
@@ -166,7 +161,6 @@ export class ImagePreprocessorService {
       );
     }
 
-    console.log('[ImagePreprocessor] Image preprocessing complete');
   }
 
   /**
@@ -255,28 +249,23 @@ export class ImagePreprocessorService {
     for (const contentFile of siteData.contentFiles) {
       const layoutPath = contentFile.frontmatter.layout || 'page';
 
-      console.log(`[ImagePreprocessor] Scanning ${contentFile.path} frontmatter`);
 
       // Check frontmatter for image fields
       for (const [fieldName, value] of Object.entries(contentFile.frontmatter)) {
-        console.log(`[ImagePreprocessor] Checking field '${fieldName}', type: ${typeof value}`);
 
         if (this.isImageRef(value)) {
-          console.log(`[ImagePreprocessor] ✓ Found image reference in field '${fieldName}'`);
           imageRefs.push({
             imageRef: value as ImageRef,
             fieldName,
             layoutPath,
             contentPath: contentFile.path
           });
-        } else {
-          console.log(`[ImagePreprocessor] ✗ Value in field '${fieldName}' is not an ImageRef`);
         }
       }
 
       // Extract markdown images from content body
       if (contentFile.content) {
-        const markdownImageRefs = this.extractMarkdownImages(contentFile.content, contentFile.path);
+        const markdownImageRefs = this.extractMarkdownImages(contentFile.content);
         imageRefs.push(...markdownImageRefs.map((ref, index) => ({
           imageRef: ref,
           fieldName: `markdown_image_${index}`,
@@ -288,7 +277,6 @@ export class ImagePreprocessorService {
 
     // Add manifest-level images (logo, favicon)
     if (siteData.manifest.logo) {
-      console.log('[ImagePreprocessor] Found manifest logo');
       imageRefs.push({
         imageRef: siteData.manifest.logo,
         fieldName: 'logo',
@@ -298,7 +286,6 @@ export class ImagePreprocessorService {
     }
 
     if (siteData.manifest.favicon) {
-      console.log('[ImagePreprocessor] Found manifest favicon');
       imageRefs.push({
         imageRef: siteData.manifest.favicon,
         fieldName: 'favicon',
@@ -314,7 +301,7 @@ export class ImagePreprocessorService {
    * Extracts image references from markdown content.
    * Matches markdown image syntax: ![alt](assets/originals/image.jpg) or ![alt](assets/images/image.jpg)
    */
-  private extractMarkdownImages(content: string, contentPath: string): ImageRef[] {
+  private extractMarkdownImages(content: string): ImageRef[] {
     const imageRefs: ImageRef[] = [];
 
     // Regex to match markdown images with sparktype asset paths
@@ -323,7 +310,6 @@ export class ImagePreprocessorService {
     let match;
     while ((match = markdownImageRegex.exec(content)) !== null) {
       const [, alt, src] = match;
-      console.log(`[ImagePreprocessor] Found markdown image in ${contentPath}: ${src}`);
 
       imageRefs.push({
         serviceId: 'local',
@@ -375,7 +361,6 @@ export class ImagePreprocessorService {
     const sourceSignature = buildImageRefSignature(imageRef);
 
     if (fieldData._sourceSignature && fieldData._sourceSignature !== sourceSignature) {
-      console.log(`[ImagePreprocessor] Source changed for ${fieldName} in ${contentPath}, refreshing cached presets`);
       contentData[fieldName] = {};
     }
 
@@ -392,7 +377,6 @@ export class ImagePreprocessorService {
     for (const presetName of presetsToGenerate) {
       // Skip if already processed
       if (contentData[fieldName][presetName]) {
-        console.log(`[ImagePreprocessor] Skipping already processed ${fieldName} with preset '${presetName}'`);
         continue;
       }
 
@@ -426,12 +410,6 @@ export class ImagePreprocessorService {
 
         // Store the processed URL with preset name as key
         contentData[fieldName][presetName] = processedUrl;
-
-        // Truncate data URLs for logging to prevent console spam
-        const logUrl = processedUrl.startsWith('data:')
-          ? `${processedUrl.substring(0, 50)}... [${processedUrl.length} chars]`
-          : processedUrl;
-        console.log(`[ImagePreprocessor] Processed ${fieldName} with preset '${presetName}' (${resolvedPreset.width || 'auto'}x${resolvedPreset.height || 'auto'}): ${logUrl}`);
 
       } catch (error) {
         console.error(`[ImagePreprocessor] Failed to process image for field '${fieldName}' with preset '${presetName}':`, error);
@@ -569,12 +547,6 @@ export class ImagePreprocessorService {
       };
     }
 
-    console.log(`[ImagePreprocessor] Resolved preset '${presetName}':`, {
-      core: corePreset ? `${'width' in corePreset ? corePreset.width : 'auto'}x${'height' in corePreset ? corePreset.height : 'auto'}` : 'none',
-      theme: themePreset ? `${themePreset.width || 'auto'}x${themePreset.height || 'auto'}` : 'none',
-      layout: layoutPreset ? `${layoutPreset.width || 'auto'}x${layoutPreset.height || 'auto'}` : 'none',
-      final: `${preset.width || 'auto'}x${preset.height || 'auto'}`
-    });
 
     return preset;
   }
@@ -592,10 +564,6 @@ export class ImagePreprocessorService {
       typeof value.serviceId === 'string' &&
       typeof value.src === 'string'
     );
-
-    if (!isValid && value && typeof value === 'object') {
-      console.log(`[ImagePreprocessor] isImageRef failed - object keys:`, Object.keys(value));
-    }
 
     return isValid;
   }

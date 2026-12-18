@@ -37,7 +37,6 @@ export async function render(
     resolution: PageResolutionResult,
     options: RenderOptions
 ): Promise<string> {
-    console.log('[Render Service] Using unified markdown renderer');
     clearAssetContentCache();
     
     if (resolution.type === PageType.NotFound) {
@@ -64,9 +63,7 @@ export async function render(
     }
 
     // 2.5. Pre-process all images based on manifest presets
-    console.log('[Render Service] Pre-processing images...');
     await imagePreprocessor.preprocessImages(synchronizedSiteData, options.isExport, options.forIframe);
-    console.log('[Render Service] Image pre-processing complete');
 
     // 2.6. Populate collection items and pagination for list layout types
     const { resolution: enrichedResolution, itemLayoutId } = enrichListLayoutResolution(
@@ -88,8 +85,6 @@ export async function render(
 
     // Markdown source for this page; empty content skips the whole HTML pipeline.
     const markdownContent = enrichedResolution.contentFile.content || '';
-    console.log('[Render Service] Raw markdown content:', markdownContent);
-    console.log('[Render Service] Content contains directive:', markdownContent.includes('::collection_view'));
     
     let processedContent: string;
     if (markdownContent.trim()) {
@@ -105,7 +100,6 @@ export async function render(
             imageService,
             options,
         });
-        console.log('[Render Service] After remark processing:', processedContent.substring(0, 500));
 
         // Post-process HTML to convert collection directives. This must happen before
         // sanitization: the expanded items are page content and have to cross the security
@@ -117,7 +111,6 @@ export async function render(
           options,
           enrichedResolution.contentFile
         );
-        console.log('[Render Service] After directive processing:', processedContent.substring(0, 500));
 
         processedContent = replaceCloudinaryHostedVideos(processedContent, synchronizedSiteData.manifest);
 
@@ -128,7 +121,6 @@ export async function render(
         // Nothing that injects HTML may be added after this point except the image URL
         // rewrite below, which only substitutes URLs.
         processedContent = sanitizeHtml(processedContent);
-        console.log('[Render Service] After security sanitization');
         
         // Calculate current page path for relative asset paths
         const currentPageNode = {
@@ -153,17 +145,12 @@ export async function render(
         // paths that survive being written to disk.
         if (!options.isExport) {
           // For preview: convert asset paths to blob URLs or data URLs
-          console.log('[Render Service] Processing images for preview, content before:', processedContent.substring(0, 500));
           processedContent = await postProcessSparkTypeImages(processedContent, synchronizedSiteData, imageService, options.forIframe);
-          console.log('[Render Service] Content after image processing:', processedContent.substring(0, 500));
         } else {
           // For export: convert asset paths to relative paths
-          console.log('[Render Service] Processing images for export, content before:', processedContent.substring(0, 500));
           processedContent = await postProcessSparkTypeImagesForExport(processedContent, synchronizedSiteData, imageService, currentPagePath);
-          console.log('[Render Service] Content after export image processing:', processedContent.substring(0, 500));
         }
         
-        console.log('[Render Service] Processed markdown content, length:', processedContent.length);
     } else {
         processedContent = '';
     }
@@ -177,7 +164,6 @@ export async function render(
     const bodyHtml = renderTemplate(bodyTemplateSource, contentContext);
 
     // 6. Use nested layout rendering (Jekyll-style inheritance)
-    console.log(`[Render Service] Starting nested layout rendering for: ${enrichedResolution.layoutPath}`);
 
     const fullContext = { ...baseContext, ...contentContext };
     const finalHtml = await renderLayoutHierarchy(
@@ -187,6 +173,5 @@ export async function render(
         bodyHtml
     );
 
-    console.log(`[Render Service] Nested layout rendering complete`);
     return finalHtml;
 }

@@ -126,11 +126,9 @@ export async function cropAndResizeImage(
 ): Promise<Blob> {
   const { width, height, crop = 'scale', gravity = 'center' } = options;
   
-  console.log(`[ImageManipulation] cropAndResizeImage called with: ${width}x${height}, crop: ${crop}, gravity: ${gravity}`);
   
   // If no dimensions specified, return original
   if (!width && !height) {
-    console.log(`[ImageManipulation] No dimensions specified, returning original`);
     return sourceBlob;
   }
   
@@ -145,7 +143,6 @@ export async function cropAndResizeImage(
     const targetHeight = height || Math.round((width! * sourceHeight) / sourceWidth);
     
     // Calculate crop/resize parameters
-    console.log(`[ImageManipulation] Source: ${sourceWidth}x${sourceHeight}, Target: ${targetWidth}x${targetHeight}`);
     const cropParams = calculateCropDimensions(
       sourceWidth,
       sourceHeight,
@@ -154,7 +151,6 @@ export async function cropAndResizeImage(
       crop,
       gravity
     );
-    console.log(`[ImageManipulation] Crop params:`, cropParams);
     
     // Create canvas and context
     const canvas = document.createElement('canvas');
@@ -176,7 +172,6 @@ export async function cropAndResizeImage(
       throw new Error(`Invalid canvas dimensions: ${canvasWidth}x${canvasHeight}`);
     }
 
-    console.log(`[ImageManipulation] Canvas dimensions set to: ${canvasWidth}x${canvasHeight}`);
     
     // Enable image smoothing for better quality
     ctx.imageSmoothingEnabled = true;
@@ -195,7 +190,6 @@ export async function cropAndResizeImage(
       throw new Error(`Invalid draw dimensions: source ${srcWidth}x${srcHeight}, dest ${destWidth}x${destHeight}`);
     }
 
-    console.log(`[ImageManipulation] Drawing image: source(${sourceX},${sourceY},${srcWidth},${srcHeight}) -> dest(${destX},${destY},${destWidth},${destHeight})`);
 
     // Draw the cropped/resized image
     ctx.drawImage(
@@ -221,7 +215,6 @@ export async function cropAndResizeImage(
         (blob) => {
           clearTimeout(timeout);
           if (blob) {
-            console.log(`[ImageManipulation] Canvas to blob complete: ${sourceBlob.size} -> ${blob.size} bytes`);
             resolve(blob);
           } else {
             reject(new Error('Failed to convert canvas to blob'));

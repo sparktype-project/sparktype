@@ -177,7 +177,6 @@ class LocalImageService implements ImageService {
    * @returns {Promise<string>} A promise that resolves to the displayable URL or relative path.
    */
   public async getDisplayUrl(manifest: Manifest, ref: ImageRef, options: ImageTransformOptions, isExport: boolean, forIframe?: boolean, skipDerivatives?: boolean): Promise<string> {
-    console.log(`[LocalImageService] getDisplayUrl called - skipDerivatives: ${skipDerivatives}, isExport: ${isExport}, forIframe: ${forIframe}, options:`, options);
     // SVGs are returned directly without processing.
     if (ref.src.toLowerCase().endsWith('.svg')) {
       if (isExport) {
@@ -200,7 +199,6 @@ class LocalImageService implements ImageService {
 
     // If skipDerivatives is true, return original image directly for fast preview
     if (skipDerivatives) {
-      console.log(`[LocalImageService] Skipping derivative generation, returning original image: ${ref.src}`);
       const sourceBlob = await this.getSourceBlob(manifest.siteId, ref.src);
 
       if (forIframe) {
@@ -214,7 +212,6 @@ class LocalImageService implements ImageService {
       } else {
         // For preview in web browsers, return blob URL for better performance
         const blobUrl = URL.createObjectURL(sourceBlob);
-        console.log(`[LocalImageService] Original image blob URL created: ${blobUrl}`);
         return blobUrl;
       }
     }
@@ -234,14 +231,12 @@ class LocalImageService implements ImageService {
 
     const finalBlob = await this.getOrProcessDerivative(manifest.siteId, ref.src, cacheKey, options, isExport);
     
-    console.log(`[LocalImageService] getDisplayUrl - isExport: ${isExport}, forIframe: ${forIframe}, cacheKey: ${cacheKey}, blobSize: ${finalBlob.size}`);
     
     if (isExport) {
       // For export, derivatives go to _site/assets/derivatives/
       return `/_site/assets/derivatives/${derivativeFilename}`;
     } else if (forIframe) {
       // For iframe contexts, use data URLs
-      console.log(`[LocalImageService] Creating data URL for iframe: ${cacheKey}`);
       return new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result as string);
@@ -251,7 +246,6 @@ class LocalImageService implements ImageService {
     } else {
       // For preview in web browsers, return blob URL for better performance
       const blobUrl = URL.createObjectURL(finalBlob);
-      console.log(`[LocalImageService] Preview blob URL created: ${blobUrl}`);
       return blobUrl;
     }
   }
@@ -278,61 +272,41 @@ class LocalImageService implements ImageService {
    * @returns {Promise<Blob>} A promise that resolves to the final derivative blob.
    */
   private async getOrProcessDerivative(siteId: string, srcPath: string, cacheKey: string, options: ImageTransformOptions, isExport: boolean): Promise<Blob> {
-    console.log(`[LocalImageService] getOrProcessDerivative called - siteId: ${siteId}, srcPath: ${srcPath}, cacheKey: ${cacheKey}, options:`, options);
 
     // 1. Check persistent cache (IndexedDB) first.
-    console.log(`[LocalImageService] Looking for cached derivative: ${cacheKey}`);
-    const cacheStartTime = Date.now();
     const cachedBlob = await getCachedDerivative(cacheKey);
-    const cacheEndTime = Date.now();
 
     if (cachedBlob) {
-      console.log(`[LocalImageService] Found cached derivative in ${cacheEndTime - cacheStartTime}ms: ${cacheKey}, size: ${cachedBlob.size}`);
       return cachedBlob;
-    } else {
-      console.log(`[LocalImageService] No cached derivative found after ${cacheEndTime - cacheStartTime}ms, will generate: ${cacheKey}`);
     }
 
     // 2. Check if this exact derivative is already being processed.
     if (processingPromises.has(cacheKey)) {
-      console.log(`[LocalImageService] Derivative already being processed, waiting for existing promise: ${cacheKey}`);
       return processingPromises.get(cacheKey)!;
     }
 
     // 3. If not, create and store a new processing promise.
-    console.log(`[LocalImageService] Starting new derivative processing: ${cacheKey}`);
     const processingPromise = (async (): Promise<Blob> => {
       try {
-        console.log(`[LocalImageService] Getting source blob for: ${srcPath}`);
-        const sourceBlobStartTime = Date.now();
         const sourceBlob = await this.getSourceBlob(siteId, srcPath);
-        const sourceBlobEndTime = Date.now();
-        console.log(`[LocalImageService] Source blob retrieved in ${sourceBlobEndTime - sourceBlobStartTime}ms, size: ${sourceBlob.size}`);
         const sourceDimensions = await getImageDimensionsFromBlob(sourceBlob);
 
-        console.log(`[ImageService] Processing new derivative: ${cacheKey}`);
-        console.log(`[ImageService] Source dimensions: ${sourceDimensions.width}x${sourceDimensions.height}`);
         
         // Prevent upscaling by capping requested dimensions at the source's dimensions.
         const { width, height, crop } = options;
         const targetWidth = width ? Math.min(width, sourceDimensions.width) : undefined;
         const targetHeight = height ? Math.min(height, sourceDimensions.height) : undefined;
 
-        console.log(`[ImageService] Target dimensions: ${targetWidth}x${targetHeight}, crop: ${crop}`);
 
         // Use canvas-based cropping for precise control
         let processedBlob: Blob;
         try {
-          console.log(`[LocalImageService] Starting canvas processing for ${cacheKey}...`);
-          const canvasStartTime = Date.now();
           processedBlob = await cropAndResizeImage(sourceBlob, {
             width: targetWidth,
             height: targetHeight,
             crop,
             gravity: options.gravity
           });
-          const canvasEndTime = Date.now();
-          console.log(`[LocalImageService] Canvas processing complete in ${canvasEndTime - canvasStartTime}ms: ${sourceBlob.size} -> ${processedBlob.size} bytes`);
         } catch (canvasError) {
           console.error(`[LocalImageService] Canvas processing failed, falling back to compression only:`, canvasError);
           // Fallback to compression-only if canvas processing fails
@@ -346,17 +320,12 @@ class LocalImageService implements ImageService {
             ...(crop === 'fit' ? { maxWidth: targetWidth, maxHeight: targetHeight } : {})
           };
 
-          console.log(`[LocalImageService] Starting fallback compression...`);
-          const compressionStartTime = Date.now();
           processedBlob = await imageCompression(sourceBlob as File, compressionOptions);
-          const compressionEndTime = Date.now();
-          console.log(`[LocalImageService] Fallback compression complete in ${compressionEndTime - compressionStartTime}ms`);
         }
 
         // Apply additional compression if the result is still large
         let finalBlob = processedBlob;
         if (processedBlob.size > 1.5 * 1024 * 1024) { // > 1.5MB
-          console.log(`[ImageService] Applying additional compression to large derivative`);
           
           const compressionOptions: CompressionOptions = {
             maxSizeMB: 1.5,
@@ -384,7 +353,6 @@ class LocalImageService implements ImageService {
             // Extract derivative path from cache key (format: siteId/assets/derivatives/filename)
             const derivativePath = cacheKey.substring(siteId.length + 1);
             await addDerivativeToRegistry(siteId, srcPath, derivativePath);
-            console.log(`[LocalImageService] Registered derivative in registry: ${srcPath} -> ${derivativePath}`);
           } catch (error) {
             console.warn(`[LocalImageService] Failed to register derivative in registry: ${srcPath}`, error);
             // Don't fail derivative creation if registry update fails
@@ -472,7 +440,6 @@ class LocalImageService implements ImageService {
 
         // Skip if this looks like a derivative image (has transform parameters in filename)
         if (derivativePattern.test(filename)) {
-          console.log(`[LocalImageService] Skipping derivative image from originals export: ${ref.src}`);
           continue;
         }
 
@@ -482,7 +449,6 @@ class LocalImageService implements ImageService {
             // Export originals to _site/assets/originals/
             const exportPath = `_site/assets/originals/${filename}`;
             exportableMap.set(exportPath, sourceBlob);
-            console.log(`[LocalImageService] Added source image: ${exportPath}`);
           } else {
             const error = `Source image not found: ${ref.src}`;
             console.warn(`[LocalImageService] ${error}`);
@@ -500,12 +466,10 @@ class LocalImageService implements ImageService {
     // based on layout manifests and site configuration. No need to pre-generate
     // hardcoded transforms here - we rely on the preprocessor to handle all
     // necessary derivatives according to the actual presets used by the site.
-    console.log(`[LocalImageService] Skipping hardcoded pre-generation - relying on imagePreprocessor for all derivatives`);
     
     // 3. Add all of this site's existing derivatives from the cache to the export map.
     try {
       const derivativeKeys = await getAllCacheKeys(siteId);
-      console.log(`[LocalImageService] Found ${derivativeKeys.length} cached derivative keys`);
 
       for (const key of derivativeKeys) {
         // Extract the path after siteId/ (should be assets/derivatives/filename)
@@ -516,7 +480,6 @@ class LocalImageService implements ImageService {
             const derivativeBlob = await getCachedDerivative(key);
             if (derivativeBlob) {
               exportableMap.set(bundlePath, derivativeBlob);
-              console.log(`[LocalImageService] Added cached derivative: ${bundlePath}`);
             } else {
               console.warn(`[LocalImageService] Derivative blob is null for key: ${key}`);
             }
@@ -541,13 +504,8 @@ class LocalImageService implements ImageService {
     
     console.log(`[LocalImageService] Export completed: ${exportableAssets.length} assets, ${totalSizeMB}MB total, ${errors.length} errors`);
     
-    // Log asset breakdown for debugging large bundles
     if (totalSize > 5 * 1024 * 1024) { // > 5MB
-      console.warn(`[LocalImageService] Large bundle detected (${totalSizeMB}MB). Asset breakdown:`);
-      exportableAssets.forEach(asset => {
-        const sizeMB = (asset.data.size / 1024 / 1024).toFixed(2);
-        console.log(`  - ${asset.path}: ${sizeMB}MB`);
-      });
+      console.warn(`[LocalImageService] Large bundle detected (${totalSizeMB}MB).`);
     }
     
     if (errors.length > 0) {
