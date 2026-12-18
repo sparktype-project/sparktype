@@ -31,6 +31,10 @@
     "test:e2e": "playwright test",
     "test:e2e:headed": "playwright test --headed",
     "test:all": "npm run test && npm run test:e2e",
+    "bench:fixture": "node scripts/bench/generateFixture.mjs",
+    "bench": "playwright test --config playwright.bench.config.ts",
+    "bench:report": "node scripts/bench/report.mjs",
+    "bench:profile": "node scripts/bench/analyzeProfile.mjs",
     "ci:install": "npm ci --prefer-offline --no-audit",
     "ci:build": "npm run build"
   },
@@ -163,6 +167,7 @@
     "jsdom": "^29.1.1",
     "process": "^0.11.10",
     "rollup": "npm:@rollup/wasm-node@^4.60.3",
+    "sharp": "^0.35.6",
     "tailwindcss": "^4.1.11",
     "tw-animate-css": "^1.3.6",
     "typescript": "~5.8.3",
