@@ -123,6 +123,19 @@ export async function applySnapshotToLocal(
   return runExclusiveForSite(site.siteId, async () => write());
 }
 
+function ownValue<T>(record: Record<string, T> | undefined, key: string): T | undefined {
+  return record && Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
+}
+
+function setOwn<T>(record: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(record, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
 /** Re-adds local content, layout, theme and data files that `siteToSourceTree` skipped. */
 function restoreSkippedCollections(
   site: Omit<LocalSiteData, 'secrets'>,
@@ -157,11 +170,11 @@ function restoreSkippedCollections(
         site.themeFiles.push(kept);
       }
     } else if (origin.kind === 'data') {
-      const kept = previous.dataFiles?.[origin.key];
+      const kept = ownValue(previous.dataFiles, origin.key);
       if (kept === undefined) continue;
       site.dataFiles ??= {};
       if (!Object.prototype.hasOwnProperty.call(site.dataFiles, origin.key)) {
-        site.dataFiles[origin.key] = kept;
+        setOwn(site.dataFiles, origin.key, kept);
       }
     } else if (origin.kind === 'customTheme') {
       // Key is `<themeName>/<filePath>`; a key with no folder or no file part cannot be restored.
@@ -170,13 +183,18 @@ function restoreSkippedCollections(
 
       const themeName = origin.key.slice(0, slash);
       const filePath = origin.key.slice(slash + 1);
-      const kept = previous.customThemes?.[themeName]?.[filePath];
+      const previousTheme = ownValue(previous.customThemes, themeName);
+      const kept = ownValue(previousTheme, filePath);
       if (kept === undefined) continue;
 
       site.customThemes ??= {};
-      site.customThemes[themeName] ??= {};
-      if (!Object.prototype.hasOwnProperty.call(site.customThemes[themeName], filePath)) {
-        site.customThemes[themeName][filePath] = kept;
+      let themeFiles = ownValue(site.customThemes, themeName);
+      if (!themeFiles) {
+        themeFiles = {};
+        setOwn(site.customThemes, themeName, themeFiles);
+      }
+      if (!Object.prototype.hasOwnProperty.call(themeFiles, filePath)) {
+        setOwn(themeFiles, filePath, kept);
       }
     }
     // Images are preserved by not pruning them above; their bytes were never written by the
@@ -188,7 +206,7 @@ function blobsFromBytes(images: Record<string, Uint8Array>): Record<string, Blob
   const blobs: Record<string, Blob> = {};
 
   for (const [path, bytes] of Object.entries(images)) {
-    blobs[path] = new Blob([bytes]);
+    setOwn(blobs, path, new Blob([bytes]));
   }
 
   return blobs;

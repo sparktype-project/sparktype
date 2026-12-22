@@ -82,6 +82,21 @@ const MANIFEST_PATH = 'manifest.json';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+/** Own-property read: synced path segments must never resolve through a prototype. */
+function ownValue<T>(record: Record<string, T> | undefined, key: string): T | undefined {
+  return record && Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
+}
+
+/** Own data-property write: even a `__proto__` key stays an ordinary own property. */
+function setOwn<T>(record: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(record, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
 export async function siteToSourceTree(
   site: LocalSiteData,
   images: Record<string, Blob>
@@ -203,7 +218,7 @@ export function sourceTreeToSite(
     }
 
     if (path.startsWith(IMAGES_PREFIX)) {
-      images[path.slice(IMAGES_PREFIX.length)] = bytes;
+      setOwn(images, path.slice(IMAGES_PREFIX.length), bytes);
       continue;
     }
 
@@ -215,8 +230,12 @@ export function sourceTreeToSite(
 
       const themeName = rest.slice(0, slash);
       const filePath = rest.slice(slash + 1);
-      customThemes[themeName] ??= {};
-      customThemes[themeName][filePath] = themeFileContent(filePath, bytes);
+      let themeFiles = ownValue(customThemes, themeName);
+      if (!themeFiles) {
+        themeFiles = {};
+        setOwn(customThemes, themeName, themeFiles);
+      }
+      setOwn(themeFiles, filePath, themeFileContent(filePath, bytes));
       continue;
     }
 
@@ -232,7 +251,7 @@ export function sourceTreeToSite(
     } else {
       // `data/...` and any path without a known folder stay raw data files, keyed by their
       // tree path so a non-prefixed key survives the round trip.
-      dataFiles[path] = content;
+      setOwn(dataFiles, path, content);
     }
   }
 
@@ -308,7 +327,7 @@ function fileExtension(filePath: string): string {
 }
 
 function themeFileMimeType(filePath: string): string {
-  return FILE_MIME_TYPES[fileExtension(filePath)] ?? 'application/octet-stream';
+  return ownValue(FILE_MIME_TYPES, fileExtension(filePath)) ?? 'application/octet-stream';
 }
 
 /**
@@ -420,7 +439,7 @@ function sortJsonValue(value: unknown): unknown {
         continue;
       }
 
-      sorted[key] = sortJsonValue(source[key]);
+      setOwn(sorted, key, sortJsonValue(source[key]));
     }
 
     return sorted;

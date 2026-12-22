@@ -16,6 +16,21 @@ import { readMetadata, removeMetadata, writeMetadata } from '@/core/services/sto
  */
 type AssetBundle = Record<string, string | Blob>;
 
+/** Own-property read: a theme or file key must never resolve to a built-in property. */
+function ownValue<T>(record: Record<string, T> | null | undefined, key: string): T | undefined {
+  return record && Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
+}
+
+/** Own data-property write: a `__proto__` key stays an ordinary key. */
+function setOwn<T>(record: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(record, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
 // ============================================================================
 // BLOCK STORAGE
 // ============================================================================
@@ -74,7 +89,7 @@ export async function getAllCustomBlockFiles(siteId: string): Promise<Record<str
 export function saveCustomThemeBundle(siteId: string, themeName: string, files: AssetBundle): Promise<void> {
   return runExclusiveForSite(siteId, async () => {
     const siteStorage = await readMetadata<Record<string, AssetBundle>>('customThemeFiles', siteId) || {};
-    siteStorage[themeName] = files;
+    setOwn(siteStorage, themeName, files);
     await writeMetadata('customThemeFiles', siteId, siteStorage);
 
     emitSiteChange(siteId, 'site');
@@ -111,7 +126,7 @@ export async function replaceCustomThemesWithinLock(
  */
 export async function getCustomThemeFileContent(siteId: string, themeName: string, filePath: string): Promise<string | null> {
   const siteStorage = await readMetadata<Record<string, AssetBundle>>('customThemeFiles', siteId);
-  const fileContent = siteStorage?.[themeName]?.[filePath];
+  const fileContent = ownValue(ownValue(siteStorage, themeName), filePath);
 
   if (typeof fileContent === 'string') return fileContent;
   if (fileContent instanceof Blob) return fileContent.text();
@@ -124,7 +139,7 @@ export async function getCustomThemeFileContent(siteId: string, themeName: strin
  */
 export async function getCustomThemeFileBlob(siteId: string, themeName: string, filePath: string): Promise<Blob | null> {
   const siteStorage = await readMetadata<Record<string, AssetBundle>>('customThemeFiles', siteId);
-  const fileContent = siteStorage?.[themeName]?.[filePath];
+  const fileContent = ownValue(ownValue(siteStorage, themeName), filePath);
 
   if (fileContent instanceof Blob) return fileContent;
   if (typeof fileContent === 'string') return new Blob([fileContent]);
@@ -169,7 +184,7 @@ export function deleteCustomTheme(siteId: string, themeName: string): Promise<vo
  */
 export async function getAllCustomThemeFiles(siteId: string, themeName: string): Promise<AssetBundle> {
   const siteStorage = await readMetadata<Record<string, AssetBundle>>('customThemeFiles', siteId);
-  return siteStorage?.[themeName] || {};
+  return ownValue(siteStorage, themeName) || {};
 }
 
 // ============================================================================

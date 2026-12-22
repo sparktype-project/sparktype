@@ -163,9 +163,13 @@ export async function publicSnapshotHash(
 ): Promise<string> {
   const publicSite = createPublicSiteSnapshot(site);
   const activeThemeName = publicSite.manifest.theme?.name;
-  const activeThemeFiles = activeThemeName
-    ? publicSite.customThemes?.[activeThemeName]
-    : undefined;
+  const customThemeMap = publicSite.customThemes;
+  const activeThemeFiles =
+    activeThemeName &&
+    customThemeMap &&
+    Object.prototype.hasOwnProperty.call(customThemeMap, activeThemeName)
+      ? customThemeMap[activeThemeName]
+      : undefined;
   const customThemes =
     activeThemeName && activeThemeFiles ? { [activeThemeName]: activeThemeFiles } : undefined;
 

@@ -223,6 +223,16 @@ function sameEntry(a: TreeEntry | undefined, b: TreeEntry | undefined): boolean 
   return a.hash === b.hash && a.size === b.size;
 }
 
+/** Assign without invoking a `__proto__` setter for a path that happens to be named like one. */
+function setEntry(index: TreeIndex, path: string, entry: TreeEntry): void {
+  Object.defineProperty(index, path, {
+    value: entry,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
 function sameIndex(a: TreeIndex, b: TreeIndex): boolean {
   const aKeys = Object.keys(a);
   const bKeys = Object.keys(b);
@@ -259,7 +269,7 @@ function baseAfter(target: TreeIndex, previous: TreeIndex, keepPaths: string[]):
 
   for (const keepPath of keepPaths) {
     const entry = entryAt(previous, keepPath);
-    if (entry) next[keepPath] = entry;
+    if (entry) setEntry(next, keepPath, entry);
     else delete next[keepPath];
   }
 
@@ -278,7 +288,7 @@ function keepLocalEntry(
   const localBytes = local.files.get(path);
 
   if (localEntry && localBytes) {
-    index[path] = localEntry;
+    setEntry(index, path, localEntry);
     files.set(path, localBytes);
   } else {
     delete index[path];
@@ -300,7 +310,12 @@ function sortJsonValue(value: unknown): unknown {
     const sorted: Record<string, unknown> = {};
     for (const key of Object.keys(source).sort()) {
       if (source[key] === undefined) continue;
-      sorted[key] = sortJsonValue(source[key]);
+      Object.defineProperty(sorted, key, {
+        value: sortJsonValue(source[key]),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
     return sorted;
   }
@@ -770,7 +785,7 @@ class SyncEngineInstance implements SyncEngine {
       const bytes = source.files.get(path);
 
       if (entry && bytes) {
-        index[path] = entry;
+        setEntry(index, path, entry);
         files.set(path, bytes);
       } else {
         delete index[path];
@@ -1523,7 +1538,7 @@ class SyncEngineInstance implements SyncEngine {
 
     const index: TreeIndex = {};
     for (const [path, bytes] of fileData) {
-      index[path] = { hash: await sha256Hex(bytes), size: bytes.length };
+      setEntry(index, path, { hash: await sha256Hex(bytes), size: bytes.length });
     }
 
     return { index, files: fileData, conflicts: conflicted };

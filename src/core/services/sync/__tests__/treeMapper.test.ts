@@ -600,6 +600,47 @@ describe('custom (uploaded) themes', () => {
   });
 });
 
+describe('pulled path maps do not touch built-ins', () => {
+  it('a pulled custom-themes/constructor/assign cannot mutate Object.assign or prototypes', async () => {
+    const originalAssign = Object.assign;
+    const base = createSiteFixture('basicSite');
+    const { snapshot } = await siteToSourceTree(base, {});
+    const files = new Map(snapshot.files);
+    files.set('custom-themes/constructor/assign', bytes('not a function'));
+    files.set('custom-themes/constructor/available.txt', bytes('pulled text'));
+    files.set('custom-themes/__proto__/polluted', bytes('polluted'));
+    files.set('data/__proto__', bytes('not data'));
+    files.set('__proto__', bytes('not a file'));
+    files.set('images/__proto__', new Uint8Array([1, 2, 3]));
+
+    try {
+      const { site, images } = sourceTreeToSite(files);
+
+      expect(Object.assign).toBe(originalAssign);
+      expect((Object.prototype as unknown as Record<string, unknown>).polluted).toBeUndefined();
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+      expect(Object.getPrototypeOf(site.dataFiles)).toBe(Object.prototype);
+      expect(Object.getPrototypeOf(images)).toBe(Object.prototype);
+
+      const themes = site.customThemes as Record<string, Record<string, unknown>>;
+      expect(Object.prototype.hasOwnProperty.call(themes, 'constructor')).toBe(true);
+      const constructorTheme = Object.getOwnPropertyDescriptor(themes, 'constructor')?.value as Record<
+        string,
+        unknown
+      >;
+      expect(Object.prototype.hasOwnProperty.call(constructorTheme, 'assign')).toBe(true);
+      expect(constructorTheme['available.txt']).toBe('pulled text');
+      expect(Object.prototype.hasOwnProperty.call(themes, '__proto__')).toBe(true);
+      expect(themes['__proto__'].polluted).toBeInstanceOf(Blob);
+      expect(Object.prototype.hasOwnProperty.call(images, '__proto__')).toBe(true);
+      expect(Array.from(images['__proto__'])).toEqual([1, 2, 3]);
+    } finally {
+      Object.assign = originalAssign;
+      delete (Object.prototype as unknown as Record<string, unknown>).polluted;
+    }
+  });
+});
+
 describe('normalizeTreePath', () => {
   it('returns the NFC form of a path', () => {
     expect(normalizeTreePath('Cafe\u0301.md')).toBe('Caf\u00e9.md');
