@@ -25,6 +25,7 @@ import { SitesLayout } from './features/sites/SitesLayout';
 const HomePageDashboard = lazy(() => import('./pages/HomePageDashboard')); // app/sites/page.tsx
 const AccountPage = lazy(() => import('./pages/AccountPage'));             // account
 const RestoreAccountPage = lazy(() => import('./pages/RestoreAccountPage')); // the deletion email's link
+const InvitePage = lazy(() => import('./features/sharing/InvitePage')); // an editor invitation email's link
 
 // Site-Specific Layouts and Pages
 const SiteLayout = lazy(() => import('./pages/sites/SiteLayout'));             // app/sites/[siteId]/layout.tsx
@@ -43,6 +44,7 @@ const HeaderFooterSettingsPage = lazy(() => import('@/pages/sites/settings/Heade
 const ImageSettingsPage = lazy(() => import('@/pages/sites/settings/MediaPage'));       // app/sites/[siteId]/settings/images/page.tsx
 const PublishingSettingsPage = lazy(() => import('@/pages/sites/settings/PublishingPage')); // app/sites/[siteId]/settings/publishing/page.tsx
 const SecuritySettingsPage = lazy(() => import('@/pages/sites/settings/SecurityPage')); // app/sites/[siteId]/settings/security/page.tsx
+const PeopleSettingsPage = lazy(() => import('@/pages/sites/settings/PeoplePage')); // app/sites/[siteId]/settings/people/page.tsx
 const ViewSitePage = lazy(() => import('@/pages/sites/view/ViewSitePage'));                     // app/sites/[siteId]/view/[[...slug]]/page.tsx
 const PublishPageFlow = lazy(() => import('@/features/publishing/PublishPageFlow'));
 const PublishSiteFlow = lazy(() => import('@/features/publishing/PublishSiteFlow'));
@@ -164,6 +166,8 @@ export default function App() {
           <Route path="/account" element={<AuthGuard><AccountPage /></AuthGuard>} />
           {/* Public: a pending deletion refuses every session, and the token is the credential. */}
           <Route path="/restore" element={<RestoreAccountPage />} />
+          {/* Public: the invitation page signs the person in or up before accepting. */}
+          <Route path="/invite/:id" element={<InvitePage />} />
           <Route path="/sites/:siteId" element={<SiteLayout />}>
 
           <Route index element={<RedirectToPages />} />
@@ -196,6 +200,7 @@ export default function App() {
               <Route path="images" element={<ImageSettingsPage />} />
               <Route path="publishing" element={<PublishingSettingsPage />} />
               <Route path="security" element={<SecuritySettingsPage />} />
+              <Route path="people" element={<PeopleSettingsPage />} />
               <Route path="sync" element={<Navigate to="../publishing" replace />} />
             </Route>
           </Route>

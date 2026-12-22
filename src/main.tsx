@@ -7,6 +7,7 @@ import { HashRouter } from 'react-router-dom';
 import App from './App';
 import './globals.css';
 import { restoreHashUrl } from './features/sync/restoreLink';
+import { inviteHashUrl } from './features/sharing/inviteLink';
 
 // Error Boundary to catch any rendering errors at the very top level.
 import ErrorBoundary from './core/components/ErrorBoundary'; 
@@ -27,6 +28,10 @@ if (!rootElement) {
 // so move it there before the router reads the URL.
 const restoreUrl = restoreHashUrl(window.location);
 if (restoreUrl) window.history.replaceState({}, '', restoreUrl);
+
+// An invitation email links to `/invite/<id>`, before the hash. Move it into the hash the same way.
+const inviteUrl = inviteHashUrl(window.location);
+if (inviteUrl) window.history.replaceState({}, '', inviteUrl);
 
 ReactDOM.createRoot(rootElement).render(
   <React.StrictMode>

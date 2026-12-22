@@ -940,6 +940,71 @@ describe('SignInDialog', () => {
       screen.queryByRole('heading', { name: 'Sparktype Cloud is coming soon' }),
     ).not.toBeInTheDocument();
   });
+
+  test('an invitation can create an account in invite mode, returning to the invitation', async () => {
+    publicConfig.signUp = 'invite';
+    accountState.status = 'signed-out';
+    auth.signUp.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    const returnTo = 'https://app.example/#/invite/invite-1';
+    renderDialog({ allowSignUp: true, returnTo });
+
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.queryByText(/Cloud hosting and sync are invite only/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Create an account' }));
+
+    expect(screen.getByRole('heading', { name: 'Create your account' })).toBeInTheDocument();
+    await primeCaptcha(user);
+    await user.type(screen.getByLabelText('Email'), 'invited@example.com');
+    await user.type(screen.getByLabelText('Password'), 'longenough');
+    await tickTerms(user);
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    await waitFor(() =>
+      expect(auth.signUp).toHaveBeenCalledWith(
+        expect.objectContaining({
+          email: 'invited@example.com',
+          callbackURL: returnTo,
+          acceptTerms: true,
+        }),
+      ),
+    );
+  });
+
+  test('an invitation can open the create-account form directly in invite mode', () => {
+    publicConfig.signUp = 'invite';
+    accountState.status = 'signed-out';
+    renderDialog({
+      allowSignUp: true,
+      initialScreen: 'create-account',
+      returnTo: 'https://app.example/#/invite/invite-1',
+    });
+
+    expect(screen.getByRole('heading', { name: 'Create your account' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeInTheDocument();
+  });
+
+  test('a magic link from an invitation returns to the invitation', async () => {
+    publicConfig.signUp = 'invite';
+    accountState.status = 'signed-out';
+    auth.sendMagicLink.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    const returnTo = 'https://app.example/#/invite/invite-1';
+    renderDialog({ allowSignUp: true, returnTo });
+
+    await user.type(screen.getByLabelText('Email'), 'invited@example.com');
+    await primeCaptcha(user);
+    await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
+
+    await waitFor(() =>
+      expect(auth.sendMagicLink).toHaveBeenCalledWith(
+        expect.objectContaining({
+          email: 'invited@example.com',
+          callbackURL: returnTo,
+        }),
+      ),
+    );
+  });
 });
 
 describe('requestMagicLink', () => {

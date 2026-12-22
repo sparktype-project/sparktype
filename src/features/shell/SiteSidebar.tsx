@@ -14,6 +14,7 @@ import {
   Settings,
   Shield,
   Tags,
+  Users,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/core/libraries/utils';
@@ -115,6 +116,7 @@ export function SiteSidebar({ siteId, pathname }: SiteSidebarProps) {
         title: 'Publishing and access',
         entries: [
           { to: `${settingsBase}/publishing`, label: 'Publishing', icon: CloudUpload, isActive: startsInSettings('publishing') },
+          { to: `${settingsBase}/people`, label: 'People', icon: Users, isActive: startsInSettings('people') },
           { to: `${settingsBase}/security`, label: 'Security', icon: Shield, isActive: startsInSettings('security') },
         ],
       },

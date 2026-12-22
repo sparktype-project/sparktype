@@ -73,11 +73,11 @@ describe('SiteSidebar in settings', () => {
       'General', 'Appearance', 'Publishing and access',
     ]);
     const links = within(nav).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual(['Site details', 'Media', 'Theme', 'Colours and fonts', 'Header and footer', 'Publishing', 'Security']);
+    expect(links.map((l) => l.textContent)).toEqual(['Site details', 'Media', 'Theme', 'Colours and fonts', 'Header and footer', 'Publishing', 'People', 'Security']);
     expect(links.map((l) => l.getAttribute('href'))).toEqual([
       '/sites/s1/settings', '/sites/s1/settings/images', '/sites/s1/settings/theme',
       '/sites/s1/settings/colours', '/sites/s1/settings/header-footer',
-      '/sites/s1/settings/publishing', '/sites/s1/settings/security',
+      '/sites/s1/settings/publishing', '/sites/s1/settings/people', '/sites/s1/settings/security',
     ]);
   });
 
@@ -94,6 +94,7 @@ describe('SiteSidebar in settings', () => {
     ['/sites/s1/settings/colours', 'Colours and fonts'],
     ['/sites/s1/settings/header-footer', 'Header and footer'],
     ['/sites/s1/settings/publishing', 'Publishing'],
+    ['/sites/s1/settings/people', 'People'],
     ['/sites/s1/settings/security', 'Security'],
   ])('%s marks %s as the current entry, and only it', (pathname, current) => {
     renderSidebar(pathname);

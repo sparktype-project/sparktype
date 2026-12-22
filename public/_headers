@@ -27,3 +27,11 @@
 /restore/*
   ! Referrer-Policy
   Referrer-Policy: no-referrer
+
+/invite
+  ! Referrer-Policy
+  Referrer-Policy: no-referrer
+
+/invite/*
+  ! Referrer-Policy
+  Referrer-Policy: no-referrer

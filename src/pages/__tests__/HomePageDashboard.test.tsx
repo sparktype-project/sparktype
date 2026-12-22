@@ -198,6 +198,10 @@ vi.mock('@/features/sites/OpenCloudSiteDialog', () => ({
     ) : null,
 }));
 
+vi.mock('@/features/sharing/PendingInvites', () => ({
+  PendingInvites: () => <div data-testid="pending-invites" />,
+}));
+
 vi.mock('@/features/sites/MoveToCloudDialog', () => ({
   MoveToCloudDialog: ({
     open,
@@ -413,6 +417,12 @@ describe('HomePageDashboard', () => {
 
     window.history.replaceState({}, '', '/');
     localStorage.clear();
+  });
+
+  test('shows pending invitations on the sites page', () => {
+    renderPage();
+
+    expect(screen.getByTestId('pending-invites')).toBeInTheDocument();
   });
 
   test('signed out with no sites shows the empty state and a sign-in row', async () => {

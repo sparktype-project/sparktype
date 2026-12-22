@@ -42,6 +42,7 @@ import { OpenCloudSiteDialog } from '@/features/sites/OpenCloudSiteDialog';
 import { MoveToCloudDialog, type MoveToCloudDialogInitial } from '@/features/sites/MoveToCloudDialog';
 import type { MoveResumeRequest } from '@/features/sites/useSignInResume';
 import { DeleteSiteDialog, type DeleteSiteScope } from '@/features/sites/DeleteSiteDialog';
+import { PendingInvites } from '@/features/sharing/PendingInvites';
 import { BillingBanner, useFixBilling } from '@/features/sites/BillingBanner';
 import { useTakeSiteOffline } from '@/features/sites/TakeSiteOfflineDialog';
 import { sitePublishPath } from '@/features/publishing/routes';
@@ -695,6 +696,8 @@ export default function HomePageDashboard() {
                 </Button>
               </div>
             ) : null}
+
+            <PendingInvites />
 
             {body}
           </div>

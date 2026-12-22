@@ -164,6 +164,12 @@ interface SignInDialogProps {
   mode?: 'sign-in' | 'verify-email';
   /** Opened from an "I have an invite" action: go straight to the sign-in form in invite mode. */
   openToSignIn?: boolean;
+  /** The invitation page admits a new account while sign-up is invite-only. */
+  allowSignUp?: boolean;
+  /** Which form to open on, when the caller has a preference. */
+  initialScreen?: 'sign-in' | 'create-account';
+  /** Where verification and magic-link emails return, when not this page's origin. */
+  returnTo?: string;
   onSent?: (email: string, context?: { forgotPassword?: boolean }) => void;
   onSignedIn?: () => void;
   onClose?: () => void;
@@ -177,6 +183,9 @@ export function SignInDialog({
   initialState,
   mode = 'sign-in',
   openToSignIn = false,
+  allowSignUp = false,
+  initialScreen,
+  returnTo,
   onSent,
   onSignedIn,
   onClose,
@@ -186,11 +195,13 @@ export function SignInDialog({
   const accountStatus = useAccountStore.getState().status;
   const signedIn = accountStatus === 'signed-in';
 
+  const signUpAllowed = !inviteMode || allowSignUp;
   const startScreen = (): SignInScreen => {
     if (mode === 'verify-email') return 'verify-needed';
     if (initialState === 'verification-expired') return 'verification-expired';
     if (initialState === 'expired' || initialState === 'expired-forgot') return 'expired';
-    if (inviteMode && !signedIn && !openToSignIn) return 'coming-soon';
+    if (inviteMode && !signedIn && !openToSignIn && !allowSignUp) return 'coming-soon';
+    if (initialScreen === 'create-account' && signUpAllowed) return 'create-account';
     return 'sign-in';
   };
 
@@ -215,7 +226,9 @@ export function SignInDialog({
   /** The optional marketing checkbox: always unticked until the person chooses. */
   const [marketing, setMarketing] = useState(false);
   /** The callback and purpose of the last magic link, so Resend keeps the same destination. */
-  const [magicLinkCallback, setMagicLinkCallback] = useState(() => window.location.origin);
+  const [magicLinkCallback, setMagicLinkCallback] = useState(
+    () => returnTo ?? window.location.origin,
+  );
   const [magicLinkForgot, setMagicLinkForgot] = useState(false);
   /** The purge date from a pending-deletion refusal; the screen names the day. */
   const [purgeAt, setPurgeAt] = useState<string | null>(null);
@@ -264,7 +277,7 @@ export function SignInDialog({
     setPasswordStep(false);
     setAcceptedTerms(false);
     setMarketing(false);
-    setMagicLinkCallback(window.location.origin);
+    setMagicLinkCallback(returnTo ?? window.location.origin);
     setMagicLinkForgot(false);
     setPurgeAt(null);
     resetCooldown();
@@ -285,12 +298,23 @@ export function SignInDialog({
     setPasswordStep(false);
     setAcceptedTerms(false);
     setMarketing(false);
-    setMagicLinkCallback(window.location.origin);
+    setMagicLinkCallback(returnTo ?? window.location.origin);
     setMagicLinkForgot(false);
     setPurgeAt(null);
     resetCooldown();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialState, initialEmail, mode, inviteMode, signedIn, openToSignIn]);
+  }, [
+    open,
+    initialState,
+    initialEmail,
+    mode,
+    inviteMode,
+    signedIn,
+    openToSignIn,
+    allowSignUp,
+    initialScreen,
+    returnTo,
+  ]);
 
   // A throttle with a Retry-After ends when the countdown does; without one it stays until
   // the person changes the email or password.
@@ -479,7 +503,7 @@ export function SignInDialog({
         email: address,
         password,
         name: address.split('@')[0] || address,
-        callbackURL: window.location.origin,
+        callbackURL: returnTo ?? window.location.origin,
         captchaToken,
         acceptTerms: true,
         marketing,
@@ -553,7 +577,7 @@ export function SignInDialog({
     // origin callback so the stored intent can resume.
     const callbackURL = options.forgotPassword
       ? buildAccountCallbackUrl(window.location.origin, { forgot: true })
-      : window.location.origin;
+      : (returnTo ?? window.location.origin);
     await sendMagicLink(address, callbackURL, options);
   };
 
@@ -805,7 +829,7 @@ export function SignInDialog({
               </>
             )}
 
-            {!inviteMode && (
+            {signUpAllowed && (
               <p className="text-center text-sm text-muted-foreground">
                 New to Sparktype?{' '}
                 <button
@@ -832,7 +856,7 @@ export function SignInDialog({
           </form>
         )}
 
-        {isCreateAccount && !inviteMode && (
+        {isCreateAccount && signUpAllowed && (
           <form onSubmit={submitCreateAccount} className="space-y-4" noValidate>
             {formError && (
               <p
