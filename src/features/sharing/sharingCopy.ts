@@ -16,7 +16,6 @@ export const LEAVE_ERROR = "Couldn't leave the site. Check your connection and t
 /** The service's fixed message for a refusal, or the caller's fallback. */
 export function serviceErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof ServiceError && error.message.trim()) return error.message;
-  if (error instanceof Error && error.message.trim()) return error.message;
   return fallback;
 }
 
