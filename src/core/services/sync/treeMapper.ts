@@ -14,8 +14,10 @@ import type { SourceSnapshot, TreeEntry, TreeFiles } from './types';
  *   store, kept under their own prefix so they never collide with the `themes/` tree files
  * - `images/<image path>` — original image bytes, so they never collide with other trees
  *
- * `LocalSiteData.secrets` is never read. `manifest.auth` and `manifest.settings.imageProviders`
- * are stripped on the way out and restored from the local device on the way in.
+ * `LocalSiteData.secrets` is never read. `manifest.auth`, `manifest.publishingConfig` and
+ * `manifest.settings.imageProviders` are device-local: they are stripped on the way out and
+ * restored from the local device on the way in. A pull always keeps the linked local site's id,
+ * whatever siteId the tree's manifest carries.
  */
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -182,7 +184,10 @@ export function sourceTreeToSite(
   files: TreeFiles,
   previous?: LocalSiteData
 ): { site: Omit<LocalSiteData, 'secrets'>; images: Record<string, Uint8Array> } {
-  const manifest = readManifest(files);
+  const manifest = readManifest(files, !previous);
+  if (previous) {
+    manifest.siteId = previous.siteId;
+  }
   keepLocalDeviceFields(manifest, previous);
 
   const contentFiles: ParsedMarkdownFile[] = [];
@@ -233,7 +238,7 @@ export function sourceTreeToSite(
 
   return {
     site: {
-      siteId: manifest.siteId,
+      siteId: previous?.siteId ?? manifest.siteId,
       manifest,
       contentFiles,
       layoutFiles,
@@ -306,10 +311,36 @@ function themeFileMimeType(filePath: string): string {
   return FILE_MIME_TYPES[fileExtension(filePath)] ?? 'application/octet-stream';
 }
 
+/**
+ * Removes the device-local fields from a parsed manifest object in place: `auth`,
+ * `publishingConfig` and `settings.imageProviders`. Shared by the built tree and the manifest
+ * merge so these fields never travel in a tree or cause a merge conflict.
+ */
+export function stripDeviceLocalManifestFields(manifest: Record<string, unknown>): void {
+  delete manifest.auth;
+  delete manifest.publishingConfig;
+
+  if (
+    typeof manifest.settings === 'object' &&
+    manifest.settings !== null &&
+    !Array.isArray(manifest.settings)
+  ) {
+    const settings = { ...(manifest.settings as Record<string, unknown>) };
+    delete settings.imageProviders;
+
+    if (Object.keys(settings).length > 0) {
+      manifest.settings = settings;
+    } else {
+      delete manifest.settings;
+    }
+  }
+}
+
 function manifestForTree(manifest: Manifest): Manifest {
   const copy: Manifest = { ...manifest, settings: manifest.settings ? { ...manifest.settings } : undefined };
 
   delete copy.auth;
+  delete copy.publishingConfig;
 
   if (copy.settings) {
     delete copy.settings.imageProviders;
@@ -327,6 +358,12 @@ function keepLocalDeviceFields(manifest: Manifest, previous?: LocalSiteData): vo
     delete manifest.auth;
   }
 
+  if (previous?.manifest.publishingConfig) {
+    manifest.publishingConfig = previous.manifest.publishingConfig;
+  } else {
+    delete manifest.publishingConfig;
+  }
+
   const imageProviders = previous?.manifest.settings?.imageProviders;
 
   if (imageProviders) {
@@ -336,7 +373,7 @@ function keepLocalDeviceFields(manifest: Manifest, previous?: LocalSiteData): vo
   }
 }
 
-function readManifest(files: TreeFiles): Manifest {
+function readManifest(files: TreeFiles, requireSiteId = true): Manifest {
   const bytes = files.get(MANIFEST_PATH);
 
   if (!bytes) {
@@ -357,7 +394,7 @@ function readManifest(files: TreeFiles): Manifest {
 
   const { siteId } = parsed as { siteId?: unknown };
 
-  if (typeof siteId !== 'string' || siteId.length === 0) {
+  if (requireSiteId && (typeof siteId !== 'string' || siteId.length === 0)) {
     throw new Error('Source tree manifest.json is missing a siteId');
   }
 

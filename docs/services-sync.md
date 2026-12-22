@@ -8,7 +8,8 @@ How the editor syncs a site to Sparktype Services. Design:
 Each push sends a source tree plus, when the public site changed, a built tree.
 
 - Markdown content, **drafts included**, with frontmatter.
-- The manifest (`manifest.json`), including `publishingConfig`. Target tokens stay in `secrets`.
+- The manifest (`manifest.json`), without the device-local fields below. Target tokens stay in
+  `secrets`.
 - Layout files, theme files, and site data files as stored in `LocalSiteData`.
 - Uploaded (custom) theme bundles from the per-site `customThemeFiles` store, per site, under
   `custom-themes/<themeName>/<filePath>` so they never collide with the `themes/` tree files. Text
@@ -21,12 +22,23 @@ Each push sends a source tree plus, when the public site changed, a built tree.
 ## What never syncs
 
 - `secrets` (API keys, tokens) — never read by the tree mapper.
-- `manifest.auth` and `manifest.settings.imageProviders` — stripped on the way out; each device
-  keeps its own values when a pulled tree is applied.
+- `manifest.auth`, `manifest.publishingConfig` and `manifest.settings.imageProviders` — stripped
+  on the way out; each device keeps its own values when a pulled tree is applied. Publishing
+  settings never leave the device, so a pulled `publishingConfig` is ignored and never causes a
+  conflict. A first open gets the default a new local site gets (no publishing target set).
 - Image derivatives, caches, snapshots, imports and exports — they are rebuilt locally.
 - **Custom block bundles are not synced yet.** Nothing uploads a custom block yet (no import flow
   calls `saveCustomBlockBundle`), so the `customBlockFiles` store has nothing to map. This is a
   known gap for when block upload ships. Uploaded themes are synced (above).
+
+## Pulled data is not trusted
+
+- **Site id.** A pull always writes to the linked local site's id and ignores the `siteId` in the
+  pulled `manifest.json`, even when it is missing or names another site.
+- **First open.** Opening a cloud site for the first time uses the tree's siteId as the new local
+  id. If that id already belongs to a different local site (local-only, or linked to another
+  remote site), opening is refused with a clear message and nothing is changed. A remote site
+  already linked here is reported as already on this device, whatever its tree's manifest says.
 
 ## The built tree
 
@@ -46,11 +58,11 @@ already excluded and are never made public by sync.
   the status reports that the built site was not updated.
 
 Before the tree is mapped, sync strips device-local fields the builder copies into the bundle:
-`manifest.auth` and `manifest.settings.imageProviders` are deleted from the built
-`_site/manifest.json`, and the `providers` block is deleted from the built `_site/data/media.json`
-(its provider id, `imageService` and per-image entries stay). The existing Netlify and GitHub
-publish flows still upload the unsanitised `manifest.json` the builder produces; that is
-pre-existing behaviour outside this branch and is unchanged here.
+`manifest.auth`, `manifest.publishingConfig` and `manifest.settings.imageProviders` are deleted
+from the built `_site/manifest.json`, and the `providers` block is deleted from the built
+`_site/data/media.json` (its provider id, `imageService` and per-image entries stay). The
+existing Netlify and GitHub publish flows still upload the unsanitised `manifest.json` the
+builder produces; that is pre-existing behaviour outside this branch and is unchanged here.
 
 ## Status
 

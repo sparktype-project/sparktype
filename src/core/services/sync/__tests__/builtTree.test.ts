@@ -188,6 +188,10 @@ describe('buildPublicTree', () => {
       requiresAuth: true,
       registeredAt: '2026-12-01T00:00:00Z',
     };
+    site.manifest.publishingConfig = {
+      provider: 'github',
+      github: { owner: 'PUBLISHING-OWNER-MARKER', repo: 'PUBLISHING-REPO-MARKER' },
+    };
     site.manifest.settings = {
       imageService: 'cloudinary',
       imageProviders: {
@@ -205,6 +209,8 @@ describe('buildPublicTree', () => {
     const markers = [
       'AUTH-PUBLIC-KEY-MARKER',
       'AUTH-CREDENTIAL-MARKER',
+      'PUBLISHING-OWNER-MARKER',
+      'PUBLISHING-REPO-MARKER',
       'PROVIDER-CLOUD-MARKER',
       'PROVIDER-KEY-MARKER',
       'SECRET-TOKEN-MARKER',
@@ -221,6 +227,7 @@ describe('buildPublicTree', () => {
     expect(manifest.title).toBe('Built Tree Site');
     expect(manifest.structure).toEqual(site.manifest.structure);
     expect(manifest.auth).toBeUndefined();
+    expect(manifest.publishingConfig).toBeUndefined();
     expect(manifest.settings?.imageProviders).toBeUndefined();
     expect(manifest.settings?.imageService).toBe('cloudinary');
 

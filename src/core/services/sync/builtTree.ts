@@ -15,7 +15,12 @@ import type { LocalSiteData } from '@/core/types';
 import { createPublicSiteSnapshot } from '@/core/services/builder/publication';
 import { buildSiteBundle } from '@/core/services/siteBuilder.service';
 import { sha256Hex } from './hash';
-import { normalizeTreePath, siteToSourceTree, MAX_FILE_BYTES } from './treeMapper';
+import {
+  normalizeTreePath,
+  siteToSourceTree,
+  stripDeviceLocalManifestFields,
+  MAX_FILE_BYTES,
+} from './treeMapper';
 import type { SkippedFile } from './treeMapper';
 import type { SourceSnapshot, TreeFiles, TreeIndex } from './types';
 
@@ -51,26 +56,15 @@ function parseBuiltJson(value: unknown, path: string): Record<string, unknown> {
 /**
  * Removes device-local fields the builder copied verbatim from the manifest.
  *
- * `manifest.auth` (WebAuthn credentials) and `manifest.settings.imageProviders` (provider
- * configuration such as the Cloudinary cloud name and API key) are device-local: the source
- * mapper strips them before they ever reach the service, so the built tree must not publish
- * them either. The builder itself is shared with the existing publish flows and is left alone.
+ * `manifest.auth` (WebAuthn credentials), `manifest.publishingConfig` (publishing targets) and
+ * `manifest.settings.imageProviders` (provider configuration such as the Cloudinary cloud name
+ * and API key) are device-local: the source mapper strips them before they ever reach the
+ * service, so the built tree must not publish them either. The builder itself is shared with the
+ * existing publish flows and is left alone.
  */
 function sanitiseBuiltManifest(value: unknown): string {
   const manifest = parseBuiltJson(value, BUILT_MANIFEST_PATH);
-  delete manifest.auth;
-
-  if (isPlainObject(manifest.settings)) {
-    const settings = { ...manifest.settings };
-    delete settings.imageProviders;
-
-    if (Object.keys(settings).length > 0) {
-      manifest.settings = settings;
-    } else {
-      delete manifest.settings;
-    }
-  }
-
+  stripDeviceLocalManifestFields(manifest);
   return JSON.stringify(manifest, null, 2);
 }
 

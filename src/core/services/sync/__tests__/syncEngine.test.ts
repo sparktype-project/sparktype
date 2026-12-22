@@ -39,6 +39,8 @@ import { buildPublicTree, treeIndexHash } from '@/core/services/sync/builtTree';
 import { ServiceError } from '@/core/services/sync/serviceClient';
 import { pullRevision, pushSnapshot } from '@/core/services/sync/syncOps';
 import { MAX_FILE_BYTES, siteToSourceTree, sourceTreeToSite } from '@/core/services/sync/treeMapper';
+import { sha256Hex } from '@/core/services/sync/hash';
+import type { SourceSnapshot } from '@/core/services/sync/types';
 import { servicesSyncState, pendingRemoteDeletes, type ServicesSyncState } from '@/core/services/sync/syncState';
 import { useServicesSyncStore } from '@/core/services/sync/servicesSyncStore';
 import { gitSyncService } from '@/core/services/publishing/gitSync.service';
@@ -46,7 +48,7 @@ import { buildSiteBundle } from '@/core/services/siteBuilder.service';
 import { useAppStore } from '@/core/state/useAppStore';
 import * as localFileSystem from '@/core/services/localFileSystem.service';
 import { createFakeServiceClient, type FakeServiceClient } from './fakeServiceClient';
-import { createSyncEngine, LocalSiteExistsError, withSiteSyncLock, type EditorHooks, type SyncEngine } from '../syncEngine';
+import { createSyncEngine, LocalSiteExistsError, LocalSiteIdConflictError, withSiteSyncLock, type EditorHooks, type SyncEngine } from '../syncEngine';
 import { notifySiteOpened, registerSyncEngine } from '../engineRegistry';
 import { reportTermsAccepted } from '../termsGate';
 
@@ -374,6 +376,23 @@ async function localContent(siteId: string, path: string): Promise<string | unde
   return files.find((file) => file.path === path)?.content;
 }
 
+/** Replaces selected manifest keys in a source snapshot, as an older or untrusted device could. */
+async function rewriteManifest(
+  snapshot: SourceSnapshot,
+  mutate: (manifest: Record<string, unknown>) => void,
+): Promise<SourceSnapshot> {
+  const files = new Map(snapshot.files);
+  const manifest = JSON.parse(decoder.decode(files.get('manifest.json')!)) as Record<string, unknown>;
+  mutate(manifest);
+  const bytes = new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`);
+  files.set('manifest.json', bytes);
+  const index = {
+    ...snapshot.index,
+    'manifest.json': { hash: await sha256Hex(bytes), size: bytes.length },
+  };
+  return { index, files };
+}
+
 async function connectEngine(
   siteId: string,
   site: LocalSiteData,
@@ -579,20 +598,190 @@ describe('sync engine', () => {
     );
   });
 
-  test('openRemote refuses when the local site already exists', async () => {
+  test('openRemote refuses when the tree site id belongs to a different local site and changes nothing', async () => {
     const fake = createFakeServiceClient();
     const origin = createSiteFixture('basicSite', { siteId: 'existing-local' });
     const remote = fake.addSite('Existing Local');
     const { snapshot } = await siteToSourceTree(origin, {});
     await pushSnapshot(fake, remote.id, { baseRevision: null, source: snapshot });
 
-    await saveSite(createSiteFixture('basicSite', { siteId: 'existing-local', title: 'Kept Local' }));
+    const kept = createSiteFixture('basicSite', { siteId: 'existing-local', title: 'Kept Local' });
+    await saveSite(kept);
+    const keptContent = await localContent('existing-local', 'content/home.md');
 
     const engine = createSyncEngine({ client: fake });
-    await expect(engine.openRemote(remote.id)).rejects.toBeInstanceOf(LocalSiteExistsError);
+    const error = await engine.openRemote(remote.id).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(LocalSiteIdConflictError);
+    expect((error as Error).message).toBe(
+      "This cloud site's data belongs to a different site on this device, so it can't be opened here.",
+    );
 
     await expect(storedState('existing-local')).resolves.toBeNull();
     expect((await getManifestById('existing-local'))?.title).toBe('Kept Local');
+    expect(await localContent('existing-local', 'content/home.md')).toBe(keptContent);
+  });
+
+  test('openRemote treats a remote already linked to a local site as on this device, even if the tree id changed', async () => {
+    const { fake, engine, remoteSiteId } = await connectEngine('already-linked', lineSite('already-linked'));
+    const pulled = await pullRevision(fake, remoteSiteId, 1);
+    const tampered = await rewriteManifest(pulled, (manifest) => {
+      manifest.siteId = 'different-local';
+    });
+    await pushSnapshot(fake, remoteSiteId, { baseRevision: 1, source: tampered });
+
+    const error = await engine.openRemote(remoteSiteId).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(LocalSiteExistsError);
+    expect((error as LocalSiteExistsError).siteId).toBe('already-linked');
+    expect(await getManifestById('different-local')).toBeNull();
+    await expect(storedState('different-local')).resolves.toBeNull();
+    expect(await localContent('already-linked', 'content/home.md')).toBe('alpha\nbeta\ngamma');
+  });
+
+  test('a pull whose manifest has another siteId changes only the linked site', async () => {
+    const { fake, engine, remoteSiteId } = await connectEngine('linked-site', lineSite('linked-site'));
+    const other = createSiteFixture('basicSite', { siteId: 'other-site', title: 'Other Site' });
+    other.contentFiles = [
+      {
+        path: 'content/home.md',
+        slug: 'home',
+        frontmatter: { title: 'Other home', layout: 'page' },
+        content: 'Other site stays put',
+      },
+    ];
+    await saveSite(other);
+
+    const pulled = await pullRevision(fake, remoteSiteId, 1);
+    const { site } = sourceTreeToSite(pulled.files);
+    const home = site.contentFiles?.find((file) => file.path === 'content/home.md');
+    if (!home) throw new Error('missing home');
+    home.content = 'PULLED FROM OTHER SITE';
+    site.manifest = { ...site.manifest, siteId: 'other-site', title: 'Pulled title' };
+    const { snapshot } = await siteToSourceTree(site, {});
+    const { snapshot: builtSnapshot } = await buildPublicTree(site);
+    await pushSnapshot(fake, remoteSiteId, {
+      baseRevision: 1,
+      source: snapshot,
+      built: builtSnapshot,
+    });
+
+    await engine.syncNow('linked-site');
+
+    expect(storedStatus('linked-site')).toBe('synced');
+    expect(useServicesSyncStore.getState().statuses['linked-site']?.conflicts ?? []).toEqual([]);
+    expect((await getManifestById('linked-site'))?.siteId).toBe('linked-site');
+    expect((await getManifestById('linked-site'))?.title).toBe('Pulled title');
+    expect(await localContent('linked-site', 'content/home.md')).toBe('PULLED FROM OTHER SITE');
+
+    expect((await getManifestById('other-site'))?.title).toBe('Other Site');
+    expect(await localContent('other-site', 'content/home.md')).toBe('Other site stays put');
+    await expect(storedState('other-site')).resolves.toBeNull();
+
+    const latest = fake.revisionCount(remoteSiteId);
+    const remoteManifest = await readRemoteFile(fake, remoteSiteId, latest, 'manifest.json');
+    expect(JSON.parse(remoteManifest!).siteId).toBe('linked-site');
+  });
+
+  test('a push strips the device publishingConfig from the source and built trees', async () => {
+    const fake = createFakeServiceClient();
+    const engine = createSyncEngine({ client: fake });
+    const site = createSiteFixture('basicSite', { siteId: 'publishing-strip' });
+    site.manifest.publishingConfig = {
+      provider: 'github',
+      github: { owner: 'device-owner', repo: 'device-repo' },
+    };
+    await saveSite(site);
+
+    await engine.connect('publishing-strip');
+
+    const remote = await fake.getSite('fake-site-1');
+    const revision = fake.getRevision(remote.id, remote.currentRevision!)!;
+    const hashes = [
+      revision.source['manifest.json']?.hash,
+      revision.built?.['_site/manifest.json']?.hash,
+    ].filter((hash): hash is string => Boolean(hash));
+    expect(hashes.length).toBeGreaterThanOrEqual(1);
+    const blobs = await fake.downloadBlobs(remote.id, remote.currentRevision!, hashes);
+    expect(blobs.size).toBeGreaterThanOrEqual(1);
+    for (const bytes of blobs.values()) {
+      const text = decoder.decode(bytes);
+      expect(text).not.toContain('device-owner');
+      expect(JSON.parse(text)).not.toHaveProperty('publishingConfig');
+    }
+    expect(revision.built?.['_site/manifest.json']).toBeDefined();
+  });
+
+  test('a pull ignores a remote publishingConfig, keeps the device one and never conflicts', async () => {
+    const fake = createFakeServiceClient();
+    const remote = fake.addSite('Legacy Publishing');
+    const legacy = createSiteFixture('basicSite', { siteId: 'publishing-legacy', title: 'Legacy Site' });
+    const { snapshot: baseSnapshot } = await siteToSourceTree(legacy, {});
+    const base = await rewriteManifest(baseSnapshot, (manifest) => {
+      manifest.publishingConfig = { provider: 'netlify', netlify: { siteId: 'old-target' } };
+    });
+    await pushSnapshot(fake, remote.id, { baseRevision: null, source: base });
+
+    const local = createSiteFixture('basicSite', { siteId: 'publishing-legacy', title: 'Legacy Site' });
+    local.manifest.publishingConfig = {
+      provider: 'github',
+      github: { owner: 'device-owner', repo: 'device-repo' },
+    };
+    await saveSite(local);
+    await servicesSyncState.save({
+      siteId: 'publishing-legacy',
+      remoteSiteId: remote.id,
+      lastSyncedRevision: 1,
+      baseIndex: base.index,
+      lastBuiltHash: null,
+      lastPublicHash: null,
+      lastBuiltIndex: null,
+      pending: false,
+      status: 'synced',
+      lastError: null,
+      lastSyncedAt: 1,
+    });
+
+    const rev2 = await rewriteManifest(base, (manifest) => {
+      manifest.publishingConfig = { provider: 'netlify', netlify: { siteId: 'remote-target' } };
+    });
+    await pushSnapshot(fake, remote.id, { baseRevision: 1, source: rev2 });
+
+    const engine = createSyncEngine({ client: fake });
+    await engine.syncNow('publishing-legacy');
+
+    expect(storedStatus('publishing-legacy')).toBe('synced');
+    expect(useServicesSyncStore.getState().statuses['publishing-legacy']?.conflicts ?? []).toEqual([]);
+    const state = await servicesSyncState.get('publishing-legacy');
+    expect(state?.status).toBe('synced');
+    expect(state?.pending).toBe(false);
+    expect((await getManifestById('publishing-legacy'))?.publishingConfig).toEqual(
+      local.manifest.publishingConfig,
+    );
+
+    const latest = fake.revisionCount(remote.id);
+    expect(latest).toBeGreaterThan(2);
+    const remoteManifest = await readRemoteFile(fake, remote.id, latest, 'manifest.json');
+    const parsed = JSON.parse(remoteManifest!);
+    expect(parsed).not.toHaveProperty('publishingConfig');
+  });
+
+  test('openRemote ignores a pulled publishingConfig on first open', async () => {
+    const fake = createFakeServiceClient();
+    const origin = createSiteFixture('basicSite', { siteId: 'open-publishing' });
+    const { snapshot } = await siteToSourceTree(origin, {});
+    const withConfig = await rewriteManifest(snapshot, (manifest) => {
+      manifest.publishingConfig = {
+        provider: 'github',
+        github: { owner: 'pulled-owner', repo: 'pulled-repo' },
+      };
+    });
+    const remote = fake.addSite('Open Publishing');
+    await pushSnapshot(fake, remote.id, { baseRevision: null, source: withConfig });
+
+    const engine = createSyncEngine({ client: fake });
+    const result = await engine.openRemote(remote.id);
+
+    expect(result).toEqual({ siteId: 'open-publishing' });
+    expect((await getManifestById('open-publishing'))?.publishingConfig).toBeUndefined();
   });
 
   test('two devices editing different files merge without conflict', async () => {

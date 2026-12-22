@@ -379,4 +379,67 @@ describe('applyTree', () => {
       ['assets/originals/hero.png', 'assets/originals/huge.png', 'assets/originals/logo.svg'],
     );
   });
+
+  test('applySnapshotToLocal ignores a pulled manifest siteId and changes only the linked site', async () => {
+    const linked = createSiteFixture('basicSite', { siteId: 'linked-site', title: 'Linked Before' });
+    await saveSite(linked);
+    const other = createSiteFixture('basicSite', { siteId: 'other-site', title: 'Other Site' });
+    other.contentFiles = [
+      {
+        path: 'content/home.md',
+        slug: 'home',
+        frontmatter: { title: 'Other home', layout: 'page' },
+        content: 'Other site stays put',
+      },
+    ];
+    await saveSite(other);
+
+    const pulled = createSiteFixture('basicSite', { siteId: 'linked-site', title: 'Pulled Title' });
+    pulled.contentFiles = [
+      {
+        path: 'content/home.md',
+        slug: 'home',
+        frontmatter: { title: 'Home', layout: 'page' },
+        content: 'Pulled content',
+      },
+    ];
+    const { snapshot } = await siteToSourceTree(pulled, {});
+    const files = new Map(snapshot.files);
+    const manifest = JSON.parse(decoder.decode(files.get('manifest.json')!));
+    manifest.siteId = 'other-site';
+    files.set('manifest.json', encoder.encode(JSON.stringify(manifest)));
+
+    const applied = await applySnapshotToLocal(files, linked);
+
+    expect(applied.siteId).toBe('linked-site');
+    expect(applied.manifest.siteId).toBe('linked-site');
+    expect(applied.manifest.title).toBe('Pulled Title');
+    expect(applied.contentFiles?.[0]?.content).toBe('Pulled content');
+
+    const otherLoaded = await loadLocalSnapshot('other-site');
+    expect(otherLoaded.site.manifest.title).toBe('Other Site');
+    expect(otherLoaded.site.contentFiles?.[0]?.content).toBe('Other site stays put');
+  });
+
+  test('applySnapshotToLocal keeps the device publishingConfig and drops a pulled one', async () => {
+    const site = createSiteFixture('basicSite', { siteId: 'publishing-site' });
+    site.manifest.publishingConfig = {
+      provider: 'github',
+      github: { owner: 'device-owner', repo: 'device-repo' },
+    };
+    await saveSite(site);
+
+    const previous = await loadLocalSnapshot('publishing-site');
+    const { snapshot } = await siteToSourceTree(site, {});
+    const files = new Map(snapshot.files);
+    const manifest = JSON.parse(decoder.decode(files.get('manifest.json')!));
+    manifest.publishingConfig = { provider: 'netlify', netlify: { siteId: 'pulled-target' } };
+    files.set('manifest.json', encoder.encode(JSON.stringify(manifest)));
+
+    const applied = await applySnapshotToLocal(files, previous.site);
+
+    expect(applied.manifest.publishingConfig).toEqual(site.manifest.publishingConfig);
+    const loaded = await loadLocalSnapshot('publishing-site');
+    expect(loaded.site.manifest.publishingConfig).toEqual(site.manifest.publishingConfig);
+  });
 });

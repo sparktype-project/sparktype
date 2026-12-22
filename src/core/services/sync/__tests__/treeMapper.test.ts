@@ -270,15 +270,82 @@ describe('siteToSourceTree and sourceTreeToSite', () => {
     expect(rebuilt.manifest.settings?.imageProviders).toBeUndefined();
   });
 
-  it('takes the site id from the pulled manifest.json', async () => {
+  it('keeps the linked local site id and ignores a different siteId in the pulled manifest.json', async () => {
     const pulled = createSiteFixture('collectionSite', { siteId: 'remote-site-id' });
     const previous = createSiteFixture('basicSite', { siteId: 'local-site-id' });
 
     const { snapshot } = await siteToSourceTree(pulled, {});
     const { site } = sourceTreeToSite(snapshot.files, previous);
 
-    expect(site.siteId).toBe('remote-site-id');
-    expect(site.manifest.siteId).toBe('remote-site-id');
+    expect(site.siteId).toBe('local-site-id');
+    expect(site.manifest.siteId).toBe('local-site-id');
+    expect(site.manifest.title).toBe(pulled.manifest.title);
+  });
+
+  it('uses the linked local site id even when the pulled manifest has no siteId', async () => {
+    const pulled = createSiteFixture('basicSite', { siteId: 'remote-site-id' });
+    const previous = createSiteFixture('basicSite', { siteId: 'local-site-id' });
+    const { snapshot } = await siteToSourceTree(pulled, {});
+    const files = new Map(snapshot.files);
+    const manifest = JSON.parse(text(files.get('manifest.json')!));
+    delete manifest.siteId;
+    files.set('manifest.json', bytes(JSON.stringify(manifest)));
+
+    const { site } = sourceTreeToSite(files, previous);
+
+    expect(site.siteId).toBe('local-site-id');
+    expect(site.manifest.siteId).toBe('local-site-id');
+  });
+
+  it('strips manifest publishingConfig from the source tree', async () => {
+    const marker = 'PUBLISHING-MARKER-5b1e';
+    const site = createSiteFixture('basicSite');
+    site.manifest.publishingConfig = {
+      provider: 'github',
+      github: { owner: marker, repo: marker },
+    };
+
+    const { snapshot } = await siteToSourceTree(site, {});
+
+    for (const body of snapshot.files.values()) {
+      expect(text(body)).not.toContain(marker);
+    }
+
+    const manifest = JSON.parse(text(snapshot.files.get('manifest.json')!));
+    expect(manifest).not.toHaveProperty('publishingConfig');
+  });
+
+  it('keeps the previous device publishingConfig and ignores one in a pulled tree', async () => {
+    const site = createSiteFixture('basicSite');
+    site.manifest.publishingConfig = {
+      provider: 'github',
+      github: { owner: 'device-owner', repo: 'device-repo' },
+    };
+
+    const { snapshot } = await siteToSourceTree(site, {});
+    const { site: rebuilt } = sourceTreeToSite(snapshot.files, site);
+    expect(rebuilt.manifest.publishingConfig).toEqual(site.manifest.publishingConfig);
+
+    const files = new Map(snapshot.files);
+    const manifest = JSON.parse(text(files.get('manifest.json')!));
+    manifest.publishingConfig = { provider: 'netlify', netlify: { siteId: 'pulled-target' } };
+    files.set('manifest.json', bytes(JSON.stringify(manifest)));
+
+    const { site: fromPulled } = sourceTreeToSite(files, site);
+    expect(fromPulled.manifest.publishingConfig).toEqual(site.manifest.publishingConfig);
+  });
+
+  it('leaves publishingConfig absent on a first open, even when the tree carries one', async () => {
+    const site = createSiteFixture('basicSite');
+    const { snapshot } = await siteToSourceTree(site, {});
+    const files = new Map(snapshot.files);
+    const manifest = JSON.parse(text(files.get('manifest.json')!));
+    manifest.publishingConfig = { provider: 'netlify', netlify: { siteId: 'pulled-target' } };
+    files.set('manifest.json', bytes(JSON.stringify(manifest)));
+
+    const { site: opened } = sourceTreeToSite(files);
+
+    expect(opened.manifest.publishingConfig).toBeUndefined();
   });
 
   it('throws a clear error when manifest.json is missing or invalid', async () => {

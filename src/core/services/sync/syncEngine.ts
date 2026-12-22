@@ -31,7 +31,7 @@ import { servicesSyncState, pendingRemoteDeletes } from './syncState';
 import type { ServicesSyncState, SyncStatus } from './syncState';
 import { onTermsAccepted, reportTermsNotAccepted, reportTermsRefusal } from './termsGate';
 import type { SkippedFile } from './treeMapper';
-import { sourceTreeToSite } from './treeMapper';
+import { sourceTreeToSite, stripDeviceLocalManifestFields } from './treeMapper';
 import type { MergeConflict, SourceSnapshot, TreeEntry, TreeFiles, TreeIndex } from './types';
 
 /** Thrown by `openRemote` when this device already holds the site; carries its local id. */
@@ -41,6 +41,20 @@ export class LocalSiteExistsError extends Error {
   constructor(siteId: string) {
     super(`A local site with id ${siteId} already exists`);
     this.name = 'LocalSiteExistsError';
+    this.siteId = siteId;
+  }
+}
+
+/**
+ * Thrown by `openRemote` when the pulled tree's manifest siteId belongs to another local site.
+ * Opening the remote would mean either overwriting that site or opening the wrong one.
+ */
+export class LocalSiteIdConflictError extends Error {
+  readonly siteId: string;
+
+  constructor(siteId: string) {
+    super("This cloud site's data belongs to a different site on this device, so it can't be opened here.");
+    this.name = 'LocalSiteIdConflictError';
     this.siteId = siteId;
   }
 }
@@ -296,6 +310,29 @@ function manifestBytes(manifest: unknown): Uint8Array {
   return encoder.encode(`${JSON.stringify(sortJsonValue(manifest), null, 2)}\n`);
 }
 
+/**
+ * Prepares a manifest for a three-way merge: uses the linked local site id and removes fields
+ * that only ever belong to the device. A manifest from an older revision or another person must
+ * not be able to change the site id, leak a publishing target or cause a conflict over one.
+ */
+function prepareManifestForMerge(value: unknown, siteId: string): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+
+  const manifest = value as Record<string, unknown>;
+  manifest.siteId = siteId;
+  stripDeviceLocalManifestFields(manifest);
+  return manifest;
+}
+
+/** Parses a manifest that needs no three-way merge and rewrites it for the linked local site. */
+function normaliseManifestBytes(bytes: Uint8Array, siteId: string): Uint8Array {
+  const manifest = prepareManifestForMerge(parseJson(bytes), siteId);
+  if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) {
+    throw new Error('Source tree manifest.json is not a JSON object');
+  }
+  return manifestBytes(manifest);
+}
+
 function parseJson(bytes: Uint8Array): unknown {
   return JSON.parse(decoder.decode(bytes)) as unknown;
 }
@@ -463,8 +500,14 @@ class SyncEngineInstance implements SyncEngine {
     remoteSiteId: string,
     options: { onProgress?(progress: { done: number; total: number }): void } = {},
   ): Promise<{ siteId: string }> {
-    // The local site id lives inside the pulled manifest, so the network read happens before the
-    // local lock can be taken on the right site. Nothing is written until the lock is held.
+    // A remote already linked here is already on this device, whatever the tree's manifest says.
+    const linked = await this.findLinkedSiteId(remoteSiteId);
+    if (linked) {
+      throw new LocalSiteExistsError(linked);
+    }
+
+    // A first open has no linked local site yet, so the network read happens before the local
+    // lock can be taken on the right site. Nothing is written until the lock is held.
     const remote = await this.client.getSite(remoteSiteId);
     if (remote.currentRevision === null) throw new ServiceError('invalid');
     const ownerId = await this.currentOwnerId();
@@ -476,8 +519,13 @@ class SyncEngineInstance implements SyncEngine {
     const siteId = pulledSite.siteId;
 
     return withSiteSyncLock(siteId, async () => {
+      const linkedNow = await this.findLinkedSiteId(remoteSiteId);
+      if (linkedNow) {
+        throw new LocalSiteExistsError(linkedNow);
+      }
+
       if (await getManifestById(siteId)) {
-        throw new LocalSiteExistsError(siteId);
+        throw new LocalSiteIdConflictError(siteId);
       }
 
       await applySnapshotToLocal(pulled.files);
@@ -519,6 +567,17 @@ class SyncEngineInstance implements SyncEngine {
 
       return { siteId };
     });
+  }
+
+  /** The local site id linked to a remote site on this device, if any. */
+  private async findLinkedSiteId(remoteSiteId: string): Promise<string | null> {
+    for (const siteId of await servicesSyncState.listSiteIds()) {
+      const state = await servicesSyncState.get(siteId);
+      if (state?.remoteSiteId === remoteSiteId) {
+        return state.siteId || siteId;
+      }
+    }
+    return null;
   }
 
   async disconnect(siteId: string): Promise<void> {
@@ -1385,6 +1444,15 @@ class SyncEngineInstance implements SyncEngine {
         continue;
       }
 
+      if (path === MANIFEST_PATH) {
+        try {
+          fileData.set(path, normaliseManifestBytes(bytes, state.siteId));
+        } catch {
+          mergeConflict(path, conflicted);
+        }
+        continue;
+      }
+
       fileData.set(path, bytes);
     }
 
@@ -1404,9 +1472,9 @@ class SyncEngineInstance implements SyncEngine {
         let remoteJson: unknown;
 
         try {
-          baseJson = parseJson(baseData);
-          localJson = parseJson(localData);
-          remoteJson = parseJson(remoteData);
+          baseJson = prepareManifestForMerge(parseJson(baseData), state.siteId);
+          localJson = prepareManifestForMerge(parseJson(localData), state.siteId);
+          remoteJson = prepareManifestForMerge(parseJson(remoteData), state.siteId);
         } catch {
           mergeConflict(path, conflicted);
           continue;
