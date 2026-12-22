@@ -79,6 +79,23 @@ const STATE_STORE = 'servicesSyncState';
 const AUTH_STORE = 'servicesSyncAuth';
 const TOKEN_KEY = 'token';
 
+/**
+ * Bumped whenever a sync record is saved or cleared, and remembered per site. A site list that
+ * started at generation G cannot speak for a record saved after G (a shared site accepted or
+ * opened while the list request was in flight), so reconciliation skips it.
+ */
+let recordGeneration = 0;
+const recordGenerations = new Map<string, number>();
+
+export function currentSyncRecordGeneration(): number {
+  return recordGeneration;
+}
+
+/** The generation at which this site's record was last saved, or 0 when not seen this session. */
+export function syncRecordGeneration(siteId: string): number {
+  return recordGenerations.get(siteId) ?? 0;
+}
+
 export const servicesSyncState = {
   async get(siteId: string): Promise<ServicesSyncState | null> {
     const stored = await readMetadata<ServicesSyncState>(STATE_STORE, siteId);
@@ -98,11 +115,15 @@ export const servicesSyncState = {
     return listMetadataKeys(STATE_STORE);
   },
 
-  save(state: ServicesSyncState): Promise<void> {
+  async save(state: ServicesSyncState): Promise<void> {
+    recordGeneration += 1;
+    recordGenerations.set(state.siteId, recordGeneration);
     return writeMetadata(STATE_STORE, state.siteId, state);
   },
 
-  clear(siteId: string): Promise<void> {
+  async clear(siteId: string): Promise<void> {
+    recordGeneration += 1;
+    recordGenerations.delete(siteId);
     return removeMetadata(STATE_STORE, siteId);
   },
 };

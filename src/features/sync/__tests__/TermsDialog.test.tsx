@@ -71,6 +71,9 @@ function useFakeAccountClient(getAccount: () => Promise<AuthAccount>) {
   setAccountClientGetter(() => ({
     me: vi.fn(async () => ({ id: 'user-1', email: ACCOUNT.email })),
     listSites: vi.fn(async () => []),
+    getSite: vi.fn(async () => {
+      throw new Error('getSite is not read by the terms dialog');
+    }),
     getBilling: vi.fn(async () => {
       throw new Error('billing is not read by the terms dialog');
     }),

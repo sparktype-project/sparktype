@@ -35,7 +35,7 @@ import {
 } from './cloudCache';
 import { useServicesSyncStore } from './servicesSyncStore';
 import { withSiteSyncLock } from './syncEngine';
-import { servicesSyncState, syncRole } from './syncState';
+import { servicesSyncState, syncRole, currentSyncRecordGeneration, syncRecordGeneration } from './syncState';
 import { useAppStore } from '@/core/state/useAppStore';
 import { getManifestById } from '@/core/services/localFileSystem.service';
 
@@ -156,6 +156,7 @@ function realAccountClient(): AccountClient {
   return {
     me: () => service.me(),
     listSites: () => service.listSites(),
+    getSite: (id: string) => service.getSite(id),
     getBilling: () => service.getBilling(),
     signOut: () => service.signOut(),
     // The account summary (and the terms fields) live on the auth client, not the cloud API.
@@ -183,6 +184,12 @@ let refreshInFlight: Promise<void> | null = null;
  * restore the account after the person signed out.
  */
 let accountEpoch = 0;
+
+/**
+ * Bumped by every cloud site list request. A response whose id is no longer the latest belongs to
+ * an older request and is ignored, so two overlapping refreshes cannot apply out of order.
+ */
+let siteListRequest = 0;
 
 /**
  * Bumped by every acceptance. A refresh that started before the person accepted may still answer
@@ -244,14 +251,21 @@ function runCloudCacheTask<T>(task: () => Promise<T>): Promise<T> {
  * records its site list proves are its own, purge the rest, and purge any site the account edits
  * that a successful list no longer includes. `isCurrent` is checked before each write, and a
  * stale refresh keeps everything. An owner's record is never purged just for being missing.
+ *
+ * A missing editor record is only removed after `getSite` confirms the service no longer has it
+ * (`not_found`); an offline or server failure keeps the local copy and its unsynced changes.
+ * A record saved after the list request started is never judged by that list at all.
  */
 async function reconcileCloudCache(
+  client: AccountClient,
   userId: string,
   remoteSites: RemoteSite[],
   isCurrent: () => boolean,
+  listRecordGeneration: number,
 ): Promise<void> {
   const remoteIds = new Set(remoteSites.map((site) => site.id));
   const removedEditorSites = new Map<string, string>();
+  const confirmedRemoved = new Set<string>();
 
   for (const siteId of await servicesSyncState.listSiteIds()) {
     if (!isCurrent()) return;
@@ -262,7 +276,20 @@ async function reconcileCloudCache(
 
       const sameAccount = !record.ownerId || record.ownerId === userId;
       if (syncRole(record) === 'editor' && sameAccount && !remoteIds.has(record.remoteSiteId)) {
-        removedEditorSites.set(siteId, await cloudSiteName(siteId));
+        // A record created or opened after this list request started is newer than the list.
+        if (syncRecordGeneration(siteId) > listRecordGeneration) return;
+
+        let removed = false;
+        try {
+          await client.getSite(record.remoteSiteId);
+        } catch (error) {
+          removed = error instanceof ServiceError && error.code === 'not_found';
+        }
+        if (!isCurrent()) return;
+        if (removed) {
+          confirmedRemoved.add(siteId);
+          removedEditorSites.set(siteId, await cloudSiteName(siteId));
+        }
         return;
       }
 
@@ -276,9 +303,9 @@ async function reconcileCloudCache(
       if (!isCurrent()) return true;
       if (syncRole(record) === 'editor') {
         if (record.ownerId && record.ownerId !== userId) return false;
-        // An editor's local copy goes as soon as a successful list leaves the site out, even with
-        // changes that have not synced.
-        return remoteIds.has(record.remoteSiteId);
+        // An editor's local copy goes only once the service has confirmed the site is gone,
+        // even when it holds changes that have not synced.
+        return !confirmedRemoved.has(record.siteId);
       }
       return record.ownerId === userId || (!record.ownerId && remoteIds.has(record.remoteSiteId));
     },
@@ -391,6 +418,10 @@ async function refreshFromService(
   // Only show the loading state on a first load; a focus refresh must not blank an existing list.
   if (get().remoteSites === null) set({ remoteStatus: 'loading' });
 
+  const listRequestId = ++siteListRequest;
+  const listRecordGeneration = currentSyncRecordGeneration();
+  const isListCurrent = () => isCurrent() && listRequestId === siteListRequest;
+
   const [billing, sites, summary] = await Promise.allSettled([
     client.getBilling(),
     client.listSites(),
@@ -412,18 +443,22 @@ async function refreshFromService(
     patch.marketingSubscribed = summary.value.marketingSubscribed;
   }
   if (sites.status === 'fulfilled') {
-    patch.remoteSites = sites.value;
-    patch.remoteStatus = 'ready';
-  } else {
+    if (isListCurrent()) {
+      patch.remoteSites = sites.value;
+      patch.remoteStatus = 'ready';
+    }
+  } else if (isListCurrent()) {
     patch.remoteStatus = 'error';
   }
   set(patch);
 
   // Without the site list there is no way to tell whose an owner-less record is, so purge nothing.
-  if (sites.status !== 'fulfilled') return;
+  if (sites.status !== 'fulfilled' || !isListCurrent()) return;
 
   try {
-    await runCloudCacheTask(() => reconcileCloudCache(user.id, sites.value, isCurrent));
+    await runCloudCacheTask(() =>
+      reconcileCloudCache(client, user.id, sites.value, isListCurrent, listRecordGeneration),
+    );
   } catch {
     // Storage trouble: keep the records and try again on the next refresh.
   }
@@ -521,10 +556,15 @@ export const useAccountStore = create<AccountStore>()((set, get) => {
 
     async refreshRemoteSites() {
       const client = getAccountClient();
+      const epoch = accountEpoch;
+      const listRequestId = ++siteListRequest;
+      const listRecordGeneration = currentSyncRecordGeneration();
+      const isListCurrent = () => epoch === accountEpoch && listRequestId === siteListRequest;
       set({ remoteStatus: 'loading' });
 
       try {
         const remoteSites = await client.listSites();
+        if (!isListCurrent()) return;
         set({ remoteSites, remoteStatus: 'ready', lastCheckedAt: Date.now() });
 
         const userId = get().userId;
@@ -532,9 +572,12 @@ export const useAccountStore = create<AccountStore>()((set, get) => {
           try {
             await runCloudCacheTask(() =>
               reconcileCloudCache(
+                client,
                 userId,
                 remoteSites,
-                () => get().userId === userId && get().status === 'signed-in',
+                () =>
+                  isListCurrent() && get().userId === userId && get().status === 'signed-in',
+                listRecordGeneration,
               ),
             );
           } catch {
@@ -542,6 +585,7 @@ export const useAccountStore = create<AccountStore>()((set, get) => {
           }
         }
       } catch (error) {
+        if (!isListCurrent()) return;
         if (isUnauthorized(error)) {
           get().markSignedOut();
           return;

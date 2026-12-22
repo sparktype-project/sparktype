@@ -73,6 +73,7 @@ function createFakeClient() {
       email: 'person@example.test',
     })),
     listSites: vi.fn(async (): Promise<RemoteSite[]> => [remoteSite('remote-a')]),
+    getSite: vi.fn(async (id: string): Promise<RemoteSite> => remoteSite(id)),
     getBilling: vi.fn(async (): Promise<BillingSummary> => billing()),
     signOut: vi.fn(async (): Promise<void> => {}),
     getAccount: vi.fn(async () => accountSummary()),

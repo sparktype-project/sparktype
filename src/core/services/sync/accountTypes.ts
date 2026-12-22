@@ -11,7 +11,10 @@ export type { BillingSummary };
 export type BillingState = BillingSummary['state'];
 
 /** What the account store needs from the service and auth clients. */
-export type AccountClient = Pick<ServiceClient, 'me' | 'listSites' | 'getBilling' | 'signOut'> & {
+export type AccountClient = Pick<
+  ServiceClient,
+  'me' | 'listSites' | 'getSite' | 'getBilling' | 'signOut'
+> & {
   /** `GET /v1/account`: the terms version and marketing choice the store shows. */
   getAccount(): Promise<AuthAccount>;
 };

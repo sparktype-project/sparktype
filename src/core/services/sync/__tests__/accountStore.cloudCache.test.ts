@@ -77,6 +77,7 @@ function createFakeClient() {
       email: 'person@example.test',
     })),
     listSites: vi.fn(async (): Promise<RemoteSite[]> => [remoteSite('remote-a')]),
+    getSite: vi.fn(async (id: string): Promise<RemoteSite> => remoteSite(id)),
     getBilling: vi.fn(async (): Promise<BillingSummary> => billing()),
     signOut: vi.fn(async (): Promise<void> => {}),
     getAccount: vi.fn(async () => ({
@@ -204,6 +205,7 @@ describe('cloud cache and account changes', () => {
       status: 'conflict',
     });
     const client = createFakeClient();
+    client.getSite.mockRejectedValue(new ServiceError('not_found', 404));
     setAccountClientGetter(() => client);
 
     await useAccountStore.getState().refresh();
@@ -236,6 +238,148 @@ describe('cloud cache and account changes', () => {
     expect(toastErrorMock).not.toHaveBeenCalled();
   });
 
+  test('a list fetched before a shared site was saved cannot purge that fresh editor record', async () => {
+    const client = createFakeClient();
+    let release: () => void = () => {};
+    client.listSites.mockImplementationOnce(
+      () =>
+        new Promise<RemoteSite[]>((resolve) => {
+          release = () => resolve([remoteSite('remote-a')]);
+        }),
+    );
+    setAccountClientGetter(() => client);
+
+    const refresh = useAccountStore.getState().refresh();
+    await vi.waitFor(() => expect(client.listSites).toHaveBeenCalled());
+    await addSite('shared-fresh', {
+      ownerId: 'user-1',
+      remoteSiteId: 'remote-new',
+      role: 'editor',
+      pending: true,
+    });
+    release();
+    await refresh;
+
+    await expect(servicesSyncState.get('shared-fresh')).resolves.toMatchObject({
+      remoteSiteId: 'remote-new',
+      role: 'editor',
+      pending: true,
+    });
+    await expect(readMetadata('siteManifests', 'shared-fresh')).resolves.not.toBeNull();
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  test('two overlapping refreshes ignore the older list and the newer list wins', async () => {
+    const client = createFakeClient();
+    let releaseOld: () => void = () => {};
+    client.listSites.mockImplementationOnce(
+      () =>
+        new Promise<RemoteSite[]>((resolve) => {
+          releaseOld = () => resolve([remoteSite('remote-a')]);
+        }),
+    );
+    client.listSites.mockResolvedValueOnce([remoteSite('remote-a'), remoteSite('remote-new')]);
+    setAccountClientGetter(() => client);
+    useAccountStore.setState({ status: 'signed-in', userId: 'user-1' });
+    await addSite('shared-list', {
+      ownerId: 'user-1',
+      remoteSiteId: 'remote-new',
+      role: 'editor',
+    });
+
+    const older = useAccountStore.getState().refreshRemoteSites();
+    await vi.waitFor(() => expect(client.listSites).toHaveBeenCalledTimes(1));
+    const newer = useAccountStore.getState().refreshRemoteSites();
+    await newer;
+    releaseOld();
+    await older;
+
+    expect(useAccountStore.getState().remoteSites?.map((site) => site.id)).toEqual([
+      'remote-a',
+      'remote-new',
+    ]);
+    await expect(servicesSyncState.get('shared-list')).resolves.not.toBeNull();
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  test('a refresh list older than a newer refreshRemoteSites list is ignored', async () => {
+    const client = createFakeClient();
+    let releaseOld: () => void = () => {};
+    client.listSites
+      .mockImplementationOnce(
+        () =>
+          new Promise<RemoteSite[]>((resolve) => {
+            releaseOld = () => resolve([remoteSite('remote-a')]);
+          }),
+      )
+      .mockResolvedValueOnce([remoteSite('remote-a'), remoteSite('remote-new')]);
+    setAccountClientGetter(() => client);
+    await addSite('shared-overlap', {
+      ownerId: 'user-1',
+      remoteSiteId: 'remote-new',
+      role: 'editor',
+    });
+
+    const refresh = useAccountStore.getState().refresh();
+    await vi.waitFor(() => expect(client.listSites).toHaveBeenCalledTimes(1));
+    await useAccountStore.getState().refreshRemoteSites();
+    releaseOld();
+    await refresh;
+
+    expect(useAccountStore.getState().remoteSites?.map((site) => site.id)).toEqual([
+      'remote-a',
+      'remote-new',
+    ]);
+    await expect(servicesSyncState.get('shared-overlap')).resolves.not.toBeNull();
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  test('a missing editor record is kept when getSite is offline or the server fails', async () => {
+    await addSite('shared-offline', {
+      ownerId: 'user-1',
+      remoteSiteId: 'remote-shared-offline',
+      role: 'editor',
+      pending: true,
+    });
+    await addSite('shared-server', {
+      ownerId: 'user-1',
+      remoteSiteId: 'remote-shared-server',
+      role: 'editor',
+      pending: true,
+    });
+    const client = createFakeClient();
+    client.getSite.mockImplementation(async (id: string) => {
+      if (id === 'remote-shared-offline') throw offline();
+      throw serverError();
+    });
+    setAccountClientGetter(() => client);
+
+    await useAccountStore.getState().refresh();
+
+    await expect(servicesSyncState.listSiteIds()).resolves.toEqual(
+      expect.arrayContaining(['shared-offline', 'shared-server']),
+    );
+    await expect(readMetadata('siteManifests', 'shared-offline')).resolves.not.toBeNull();
+    await expect(readMetadata('siteManifests', 'shared-server')).resolves.not.toBeNull();
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  test('a missing editor record is kept when getSite still finds the site', async () => {
+    await addSite('shared-present', {
+      ownerId: 'user-1',
+      remoteSiteId: 'remote-shared-present',
+      role: 'editor',
+    });
+    const client = createFakeClient();
+    client.getSite.mockResolvedValueOnce(remoteSite('remote-shared-present'));
+    setAccountClientGetter(() => client);
+
+    await useAccountStore.getState().refresh();
+
+    await expect(servicesSyncState.get('shared-present')).resolves.not.toBeNull();
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
   test('a person who owns sites and edits one loses only the shared one', async () => {
     await addSite('owned-listed', { ownerId: 'user-1', remoteSiteId: 'remote-a', role: 'owner' });
     await addSite('owned-missing', {
@@ -249,6 +393,7 @@ describe('cloud cache and account changes', () => {
       role: 'editor',
     });
     const client = createFakeClient();
+    client.getSite.mockRejectedValue(new ServiceError('not_found', 404));
     setAccountClientGetter(() => client);
 
     await useAccountStore.getState().refresh();
@@ -286,6 +431,7 @@ describe('cloud cache and account changes', () => {
 
   test('refreshRemoteSites also purges a missing editor record and names it', async () => {
     const client = createFakeClient();
+    client.getSite.mockRejectedValue(new ServiceError('not_found', 404));
     setAccountClientGetter(() => client);
     await useAccountStore.getState().refresh();
     await addSite('shared', {
