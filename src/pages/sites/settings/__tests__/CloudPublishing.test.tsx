@@ -89,6 +89,15 @@ describe('CloudPublishing', () => {
     );
   });
 
+  test('upload_limit shows the exact plain message on Sync now', async () => {
+    syncNowMock.mockRejectedValue(new ServiceError('upload_limit', 413));
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Sync now' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'These changes are too large to upload at once. Editors can upload up to 500 MB of new files at a time.',
+    );
+  });
+
   test('shows the address as a link that opens the live site', async () => {
     renderSection();
     const link = await screen.findByRole('link', { name: 'notebook.sparktype.site' });

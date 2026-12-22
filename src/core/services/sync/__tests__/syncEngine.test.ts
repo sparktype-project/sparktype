@@ -2540,6 +2540,59 @@ describe('sync engine', () => {
     expect(second?.built).toEqual(first!.built);
   });
 
+  test('an upload_limit failure keeps local changes, reports the message, and does not retry in a loop', async () => {
+    const siteId = 'upload-limit';
+    const { fake, engine, remoteSiteId } = await connectEngine(siteId, lineSite(siteId), {
+      debounceMs: 10,
+    });
+    const stop = engine.start();
+    await settleStart(fake, siteId);
+
+    try {
+      fake.failures.prepare = () => {
+        throw new ServiceError('upload_limit', 413);
+      };
+
+      await editLocalContent(siteId, 'content/about.md', 'BIG UPLOAD');
+      await flushUntil(
+        async () => (await storedState(siteId))?.pending === true,
+        'pending flag',
+      );
+      await vi.advanceTimersByTimeAsync(10);
+      await flushUntil(() => storedStatus(siteId) === 'error', 'upload_limit error');
+
+      const detail =
+        'These changes are too large to upload at once. Editors can upload up to 500 MB of new files at a time.';
+      expect(useServicesSyncStore.getState().statuses[siteId]).toMatchObject({
+        status: 'error',
+        detail,
+      });
+      expect(await storedState(siteId)).toMatchObject({
+        status: 'error',
+        pending: true,
+        lastError: detail,
+      });
+      expect(await localContent(siteId, 'content/about.md')).toBe('BIG UPLOAD');
+      expect(fake.revisionCount(remoteSiteId)).toBe(1);
+
+      // No timer retry: the same oversized upload would be refused again.
+      const prepares = fake.calls.prepare;
+      await vi.advanceTimersByTimeAsync(600_000);
+      await flush(20);
+      expect(fake.calls.prepare).toBe(prepares);
+
+      // Once the editor has room again, the preserved change lands on the next sync.
+      delete fake.failures.prepare;
+      await engine.syncNow(siteId);
+      expect(storedStatus(siteId)).toBe('synced');
+      expect(await storedState(siteId)).toMatchObject({ pending: false });
+      expect(fake.revisionCount(remoteSiteId)).toBe(2);
+      expect(await localContent(siteId, 'content/about.md')).toBe('BIG UPLOAD');
+    } finally {
+      stop();
+    }
+  });
+
   test('a missing carried-forward blob forces one rebuild', async () => {
     const { fake, engine, remoteSiteId } = await connectEngine(
       'missing-blob',

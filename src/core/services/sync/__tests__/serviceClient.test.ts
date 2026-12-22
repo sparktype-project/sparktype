@@ -1081,6 +1081,20 @@ describe('history, members and invitations calls', () => {
     expect(caught.message).not.toContain('_');
   });
 
+  test('413 upload_limit maps to upload_limit with the editor upload message', async () => {
+    stubFetch(() => json({ error: 'upload_limit' }, 413));
+    const error = (await createServiceClient({ baseUrl: BASE })
+      .prepare('site-1', { baseRevision: 1, trees: { source: {} } })
+      .catch((caught: unknown) => caught)) as ServiceError;
+
+    expect(error).toBeInstanceOf(ServiceError);
+    expect(error.code).toBe('upload_limit');
+    expect(error.status).toBe(413);
+    expect(error.message).toBe(
+      'These changes are too large to upload at once. Editors can upload up to 500 MB of new files at a time.',
+    );
+  });
+
   test('owner_unavailable keeps the expected wording and a failed mail send is mail_failed', async () => {
     stubFetch(() => json({ error: 'owner_unavailable' }, 403));
     const unavailable = (await createServiceClient({ baseUrl: BASE })

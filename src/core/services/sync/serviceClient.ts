@@ -21,6 +21,7 @@ export type ServiceErrorCode =
   | 'stale'
   | 'missing_blobs'
   | 'too_large'
+  | 'upload_limit'
   | 'unauthorized'
   | 'not_found'
   | 'invalid'
@@ -50,6 +51,8 @@ const ERROR_MESSAGES: Record<ServiceErrorCode, string> = {
   stale: 'The site changed on another device. Syncing again should fix it.',
   missing_blobs: 'Some files did not upload correctly.',
   too_large: 'This change is too large to sync.',
+  upload_limit:
+    'These changes are too large to upload at once. Editors can upload up to 500 MB of new files at a time.',
   unauthorized: 'You are signed out of Sparktype Services.',
   not_found: 'This site no longer exists in Sparktype Services.',
   invalid: 'Sparktype Services rejected the request.',
@@ -354,7 +357,12 @@ export function createServiceClient(options: {
       if (code === 'slug_invalid') return new ServiceError('slug_invalid', status, { message });
       return new ServiceError('invalid', status);
     }
-    if (status === 413) return new ServiceError('too_large', status);
+    if (status === 413) {
+      const body = asRecord(await readJson(response));
+      return body?.error === 'upload_limit'
+        ? new ServiceError('upload_limit', status)
+        : new ServiceError('too_large', status);
+    }
     if (status === 401) return new ServiceError('unauthorized', status);
     if (status === 404) return new ServiceError('not_found', status);
     if (status >= 500) return new ServiceError('server', status);

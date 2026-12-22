@@ -695,4 +695,49 @@ describe('PublishPageFlow sync failure', () => {
       detail,
     });
   });
+
+  test('an editor upload_limit push failure shows its message and does not claim it reached the site', async () => {
+    const fake = createFakeServiceClient();
+    const remote = fake.addSite('Shared', { role: 'editor' });
+    await clearMetadataStore('servicesSyncState');
+    await saveSite(createSiteFixture('basicSite', { siteId: 's1' }));
+    await servicesSyncState.save({
+      siteId: 's1',
+      remoteSiteId: remote.id,
+      ownerId: 'fake-owner',
+      role: 'editor',
+      lastSyncedRevision: null,
+      baseIndex: {},
+      lastBuiltHash: null,
+      pending: true,
+      status: 'synced',
+      lastError: null,
+      lastSyncedAt: null,
+    });
+    fake.failures.prepare = () => {
+      throw new ServiceError('upload_limit', 413);
+    };
+    h.client = fake;
+    h.online = { ...CLOUD_ONLINE, role: 'editor' };
+    h.remoteSiteId = remote.id;
+    h.syncEngine = createSyncEngine({ client: fake });
+
+    const user = userEvent.setup();
+    renderFlow();
+    await openReview(user);
+    await user.click(screen.getByRole('button', { name: 'Publish page' }));
+
+    expect(await screen.findByText('Pages list')).toBeInTheDocument();
+    const detail =
+      'These changes are too large to upload at once. Editors can upload up to 500 MB of new files at a time.';
+    expect(h.toastError).toHaveBeenCalledWith(
+      "About us is saved, but it hasn't reached the site.",
+      expect.objectContaining({ description: detail }),
+    );
+    expect(h.toastSuccess).not.toHaveBeenCalled();
+    expect(useServicesSyncStore.getState().statuses.s1).toMatchObject({
+      status: 'error',
+      detail,
+    });
+  });
 });
