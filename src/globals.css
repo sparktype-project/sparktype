@@ -416,6 +416,18 @@
     @apply m-0 mt-2 flex items-center justify-between text-xs text-muted-foreground;
   }
 
+  .card-video__placeholder {
+    @apply flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-md border border-border/50 bg-muted/20 p-4 text-center text-sm text-muted-foreground;
+  }
+
+  .card-video__placeholder-label {
+    @apply font-medium text-foreground;
+  }
+
+  .card-video__load-button {
+    @apply inline-flex min-h-8 items-center justify-center rounded-md border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2;
+  }
+
   .card-video__link {
     @apply rounded-md border border-border/50 bg-muted/20 p-4 text-sm;
   }

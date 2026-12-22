@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import ReactPlayer from 'react-player';
 import { Node } from '@tiptap/core';
 import { ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
@@ -18,11 +19,38 @@ import {
 import { escapeHtmlAttribute, getEmbedProvider, getEmbedSrc } from '../helpers';
 import { NODE_NAMES } from '../constants';
 
+const PROVIDER_LABELS: Record<string, string> = {
+  youtube: 'YouTube',
+  vimeo: 'Vimeo',
+  twitter: 'Twitter',
+};
+
+function getEmbedProviderLabel(provider: string | null): string {
+  if (!provider) {
+    return 'This embed';
+  }
+
+  return PROVIDER_LABELS[provider] ?? provider;
+}
+
 function MediaEmbedView({ node, selected, updateAttributes, editor }: ReactNodeViewProps<HTMLDivElement>) {
   const url = node.attrs.url as string;
-  const provider = (node.attrs.provider as string | null) ?? getEmbedProvider(url);
+  const provider = getEmbedProvider(url) ?? (node.attrs.provider as string | null);
+  const providerLabel = getEmbedProviderLabel(provider);
   const width = normalizeFigureWidth(node.attrs.width);
   const caption = (node.attrs.caption as string) || '';
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const isLoaded = loadedUrl === url;
+
+  // A loaded player belongs to the URL it was opened for. Clear the choice on any URL change so
+  // revisiting an earlier URL still starts at the placeholder.
+  useEffect(() => {
+    setLoadedUrl(null);
+  }, [url]);
+
+  const loadLabel = url
+    ? `Load player for ${providerLabel} (${url})`
+    : `Load player for ${providerLabel}`;
 
   return (
     <CardView
@@ -55,7 +83,19 @@ function MediaEmbedView({ node, selected, updateAttributes, editor }: ReactNodeV
       }
     >
       <div className={`card-video card-figure--${width}`} contentEditable={false}>
-        {provider === 'twitter' ? (
+        {!isLoaded ? (
+          <div className="card-video__placeholder">
+            <span className="card-video__placeholder-label">{providerLabel}</span>
+            <button
+              type="button"
+              className="card-video__load-button"
+              aria-label={loadLabel}
+              onClick={() => setLoadedUrl(url)}
+            >
+              Load player
+            </button>
+          </div>
+        ) : provider === 'twitter' ? (
           <div className="card-video__link">
             <a href={url} target="_blank" rel="noreferrer" className="text-primary underline">
               {url}
