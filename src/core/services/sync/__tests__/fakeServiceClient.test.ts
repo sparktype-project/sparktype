@@ -172,3 +172,55 @@ describe('fakeServiceClient export, deletion and restore', () => {
     expect(fake.calls.restoreAccount).toBe(2);
   });
 });
+
+describe('fakeServiceClient roles, members and invitations', () => {
+  test('owned and shared sites list their role and owner name', async () => {
+    const fake = createFakeServiceClient();
+    const owned = fake.addSite('My site');
+    const shared = fake.addSite('Shared site', { role: 'editor', ownerName: 'Sam Owner' });
+
+    const listed = await fake.listSites();
+
+    expect(listed.find((site) => site.id === owned.id)).toMatchObject({ role: 'owner' });
+    expect(listed.find((site) => site.id === shared.id)).toMatchObject({
+      role: 'editor',
+      ownerName: 'Sam Owner',
+    });
+  });
+
+  test('invitations can be listed, resent, accepted and declined', async () => {
+    const fake = createFakeServiceClient();
+    const site = fake.addSite('Team site');
+    const invite = await fake.invite(site.id, 'person@example.test');
+
+    expect(await fake.listMembers(site.id)).toMatchObject({
+      editors: [],
+      invites: [invite],
+      limit: 3,
+    });
+    await expect(fake.resendInvite(site.id, invite.id)).resolves.toBeUndefined();
+    await expect(fake.listInvites()).resolves.toEqual([
+      expect.objectContaining({ id: invite.id, siteName: 'Team site' }),
+    ]);
+
+    await expect(fake.acceptInvite(invite.id)).resolves.toMatchObject({ id: site.id });
+    expect((await fake.listMembers(site.id)).editors).toHaveLength(1);
+    await expect(fake.leaveSite(site.id)).resolves.toBeUndefined();
+    expect((await fake.listMembers(site.id)).editors).toEqual([]);
+
+    const second = await fake.invite(site.id, 'person@example.test');
+    await expect(fake.declineInvite(second.id)).resolves.toBeUndefined();
+    await expect(fake.listInvites()).resolves.toEqual([]);
+  });
+
+  test('members can be removed', async () => {
+    const fake = createFakeServiceClient();
+    const shared = fake.addSite('Shared site', { role: 'editor', ownerName: 'Sam Owner' });
+    const members = await fake.listMembers(shared.id);
+    expect(members.editors).toHaveLength(1);
+
+    await fake.removeMember(shared.id, members.editors[0].userId);
+
+    expect((await fake.listMembers(shared.id)).editors).toEqual([]);
+  });
+});

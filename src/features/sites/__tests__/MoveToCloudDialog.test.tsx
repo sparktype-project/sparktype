@@ -253,6 +253,7 @@ describe('MoveToCloudDialog', () => {
         createdAt: '2026-12-01T10:00:00Z',
         updatedAt: '2026-12-01T10:00:00Z',
         url: `https://site-${index}.sparktype.site`,
+        role: 'owner' as const,
       })),
     });
 

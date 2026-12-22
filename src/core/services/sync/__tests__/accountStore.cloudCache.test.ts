@@ -27,6 +27,11 @@ vi.mock('@/features/sync/engineInstance', () => ({
 }));
 
 const setDevTokenMock = vi.mocked(setDevToken);
+const { toastErrorMock } = vi.hoisted(() => ({ toastErrorMock: vi.fn() }));
+
+vi.mock('sonner', () => ({
+  toast: { error: toastErrorMock, success: vi.fn(), warning: vi.fn(), info: vi.fn() },
+}));
 
 const limits = (maxSites: number) => ({
   maxSites,
@@ -61,6 +66,7 @@ function remoteSite(id: string): RemoteSite {
     url: 'https://site.sparktype.site',
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
+    role: 'owner',
   };
 }
 
@@ -114,6 +120,7 @@ describe('cloud cache and account changes', () => {
     useServicesSyncStore.setState({ statuses: {} });
     setAccountClientGetter(null);
     setDevTokenMock.mockClear();
+    toastErrorMock.mockClear();
   });
 
   afterEach(() => {
@@ -169,6 +176,12 @@ describe('cloud cache and account changes', () => {
   test('a failed site list purges nothing', async () => {
     await addSite('theirs', { ownerId: 'user-2' });
     await addSite('legacy', { remoteSiteId: 'remote-zzz' });
+    await addSite('shared', {
+      ownerId: 'user-1',
+      remoteSiteId: 'remote-zzz',
+      role: 'editor',
+      pending: true,
+    });
     const client = createFakeClient();
     client.listSites.mockRejectedValueOnce(serverError());
     setAccountClientGetter(() => client);
@@ -177,8 +190,114 @@ describe('cloud cache and account changes', () => {
 
     expect(useAccountStore.getState().remoteStatus).toBe('error');
     await expect(servicesSyncState.listSiteIds()).resolves.toEqual(
-      expect.arrayContaining(['theirs', 'legacy']),
+      expect.arrayContaining(['theirs', 'legacy', 'shared']),
     );
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  test('an editor record missing from a successful list is purged, unsynced changes included, and named', async () => {
+    await addSite('shared', {
+      ownerId: 'user-1',
+      remoteSiteId: 'remote-shared-gone',
+      role: 'editor',
+      pending: true,
+      status: 'conflict',
+    });
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+
+    await useAccountStore.getState().refresh();
+
+    await expect(servicesSyncState.listSiteIds()).resolves.toEqual([]);
+    await expect(readMetadata('siteManifests', 'shared')).resolves.toBeNull();
+    expect(toastErrorMock).toHaveBeenCalledWith(expect.stringContaining('Title shared'));
+  });
+
+  test('owner records missing from a successful list are kept, with or without a stored role', async () => {
+    await addSite('owned-missing', {
+      ownerId: 'user-1',
+      remoteSiteId: 'remote-owned-gone',
+      role: 'owner',
+    });
+    await addSite('no-role-missing', {
+      ownerId: 'user-1',
+      remoteSiteId: 'remote-legacy-gone',
+    });
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+
+    await useAccountStore.getState().refresh();
+
+    await expect(servicesSyncState.listSiteIds()).resolves.toEqual(
+      expect.arrayContaining(['owned-missing', 'no-role-missing']),
+    );
+    await expect(readMetadata('siteManifests', 'owned-missing')).resolves.not.toBeNull();
+    await expect(readMetadata('siteManifests', 'no-role-missing')).resolves.not.toBeNull();
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  test('a person who owns sites and edits one loses only the shared one', async () => {
+    await addSite('owned-listed', { ownerId: 'user-1', remoteSiteId: 'remote-a', role: 'owner' });
+    await addSite('owned-missing', {
+      ownerId: 'user-1',
+      remoteSiteId: 'remote-owned-gone',
+      role: 'owner',
+    });
+    await addSite('shared-gone', {
+      ownerId: 'user-1',
+      remoteSiteId: 'remote-shared-gone',
+      role: 'editor',
+    });
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+
+    await useAccountStore.getState().refresh();
+
+    await expect(servicesSyncState.listSiteIds()).resolves.toEqual(
+      expect.arrayContaining(['owned-listed', 'owned-missing']),
+    );
+    await expect(servicesSyncState.listSiteIds()).resolves.not.toContain('shared-gone');
+    await expect(readMetadata('siteManifests', 'shared-gone')).resolves.toBeNull();
+    await expect(readMetadata('siteManifests', 'owned-listed')).resolves.not.toBeNull();
+    await expect(readMetadata('siteManifests', 'owned-missing')).resolves.not.toBeNull();
+    expect(toastErrorMock).toHaveBeenCalledTimes(1);
+    expect(toastErrorMock).toHaveBeenCalledWith(expect.stringContaining('Title shared-gone'));
+  });
+
+  test('a listed editor record is kept even with unsynced changes', async () => {
+    await addSite('shared-listed', {
+      ownerId: 'user-1',
+      remoteSiteId: 'remote-a',
+      role: 'editor',
+      pending: true,
+    });
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+
+    await useAccountStore.getState().refresh();
+
+    await expect(servicesSyncState.get('shared-listed')).resolves.toMatchObject({
+      role: 'editor',
+      pending: true,
+    });
+    await expect(readMetadata('siteManifests', 'shared-listed')).resolves.not.toBeNull();
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  test('refreshRemoteSites also purges a missing editor record and names it', async () => {
+    const client = createFakeClient();
+    setAccountClientGetter(() => client);
+    await useAccountStore.getState().refresh();
+    await addSite('shared', {
+      ownerId: 'user-1',
+      remoteSiteId: 'remote-shared-gone',
+      role: 'editor',
+    });
+
+    await useAccountStore.getState().refreshRemoteSites();
+
+    await expect(servicesSyncState.get('shared')).resolves.toBeNull();
+    expect(toastErrorMock).toHaveBeenCalledWith(expect.stringContaining('Title shared'));
   });
 
   test('a refresh that a sign-out overtook writes nothing', async () => {

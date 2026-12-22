@@ -52,6 +52,12 @@ import { createSyncEngine, LocalSiteExistsError, LocalSiteIdConflictError, withS
 import { notifySiteOpened, registerSyncEngine } from '../engineRegistry';
 import { reportTermsAccepted } from '../termsGate';
 
+const { toastErrorMock } = vi.hoisted(() => ({ toastErrorMock: vi.fn() }));
+
+vi.mock('sonner', () => ({
+  toast: { error: toastErrorMock, success: vi.fn(), warning: vi.fn(), info: vi.fn() },
+}));
+
 vi.mock('@/core/services/storage/siteStorage.service', async (importOriginal) => {
   const { stubBlobBackend } = await import('@/test/support/blobStorageStub');
   return stubBlobBackend(() => importOriginal<typeof StorageModule>());
@@ -457,6 +463,7 @@ describe('sync engine', () => {
     await flush(50);
     await clearMetadataStore('servicesSyncState');
     useServicesSyncStore.setState({ statuses: {} });
+    toastErrorMock.mockClear();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   });
 
@@ -482,6 +489,7 @@ describe('sync engine', () => {
     const state = await storedState('connect-site');
     expect(state).toMatchObject({
       remoteSiteId: 'fake-site-1',
+      role: 'owner',
       lastSyncedRevision: 1,
       pending: false,
       status: 'synced',
@@ -1360,7 +1368,7 @@ describe('sync engine', () => {
     }
   });
 
-  test('a 404 sets disconnected and leaves local data', async () => {
+  test('a 404 sets disconnected and leaves local data for an owner record', async () => {
     const { fake, engine } = await connectEngine('gone-site', lineSite('gone-site'));
     fake.failures.getSite = () => {
       throw new ServiceError('not_found', 404);
@@ -1370,9 +1378,68 @@ describe('sync engine', () => {
 
     expect(storedStatus('gone-site')).toBe('disconnected');
     expect((await storedState('gone-site'))?.status).toBe('disconnected');
+    expect((await storedState('gone-site'))?.role).toBe('owner');
     expect((await getManifestById('gone-site'))?.siteId).toBe('gone-site');
     expect(await localContent('gone-site', 'content/home.md')).toBe('alpha\nbeta\ngamma');
     expect(fake.calls.prepare).toBe(1);
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  test('a 404 on an editor record purges the local copy, unsynced changes included, and names the site', async () => {
+    const { fake, engine } = await connectEngine('removed-site', lineSite('removed-site'));
+    const state = await storedState('removed-site');
+    if (!state) throw new Error('connect did not store sync state');
+    await servicesSyncState.save({ ...state, role: 'editor', pending: true });
+    useServicesSyncStore.getState().setStatus('removed-site', { status: 'synced' });
+    fake.failures.getSite = () => {
+      throw new ServiceError('not_found', 404);
+    };
+
+    await engine.syncNow('removed-site');
+
+    await expect(servicesSyncState.get('removed-site')).resolves.toBeNull();
+    expect(await getManifestById('removed-site')).toBeNull();
+    expect(await localContent('removed-site', 'content/home.md')).toBeUndefined();
+    expect(useServicesSyncStore.getState().statuses['removed-site']).toBeUndefined();
+    expect(toastErrorMock).toHaveBeenCalledWith(expect.stringContaining('Line Site'));
+  });
+
+  test('a 404 on a record with no role only disconnects, because a missing role means owner', async () => {
+    const { fake, engine } = await connectEngine('legacy-gone', lineSite('legacy-gone'));
+    const state = await storedState('legacy-gone');
+    if (!state) throw new Error('connect did not store sync state');
+    const legacy: ServicesSyncState = { ...state };
+    delete legacy.role;
+    await servicesSyncState.save(legacy);
+    fake.failures.getSite = () => {
+      throw new ServiceError('not_found', 404);
+    };
+
+    await engine.syncNow('legacy-gone');
+
+    expect(storedStatus('legacy-gone')).toBe('disconnected');
+    await expect(servicesSyncState.get('legacy-gone')).resolves.toMatchObject({
+      status: 'disconnected',
+    });
+    await expect(getManifestById('legacy-gone')).resolves.not.toBeNull();
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  test('openRemote stores the editor role from a shared site', async () => {
+    const fake = createFakeServiceClient();
+    const origin = createSiteFixture('basicSite', { siteId: 'shared-open' });
+    const remote = fake.addSite('Shared Open', { role: 'editor', ownerName: 'Sam Owner' });
+    expect(remote.role).toBe('editor');
+    expect(remote.ownerName).toBe('Sam Owner');
+    const { snapshot } = await siteToSourceTree(origin, {});
+    await pushSnapshot(fake, remote.id, { baseRevision: null, source: snapshot });
+
+    const engine = createSyncEngine({ client: fake });
+    const result = await engine.openRemote(remote.id);
+
+    expect(result).toEqual({ siteId: 'shared-open' });
+    const state = await storedState('shared-open');
+    expect(state).toMatchObject({ remoteSiteId: remote.id, role: 'editor' });
   });
 
   test('a pull preserves a local image the sync skipped as too large and still reports it', async () => {

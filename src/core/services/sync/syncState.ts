@@ -35,6 +35,11 @@ export interface ServicesSyncState {
    * stored; the account store stamps it once it can tell the record belongs to the signed-in user.
    */
   ownerId?: string;
+  /**
+   * The signed-in account's role on the remote site. Optional so records written before roles
+   * existed still type-check; a missing role means `owner`, as `syncRole` reads it.
+   */
+  role?: 'owner' | 'editor';
   /** Revision the local source tree matched at the last successful sync. */
   lastSyncedRevision: number | null;
   /** Source tree at `lastSyncedRevision`, the merge base for the next three-way merge. */
@@ -63,6 +68,11 @@ export interface ServicesSyncState {
  */
 export function isForeignOwner(ownerId: string | undefined, userId: string | null): boolean {
   return Boolean(ownerId && userId && ownerId !== userId);
+}
+
+/** The role a sync record names; a record written before roles existed is an owner's. */
+export function syncRole(record: Pick<ServicesSyncState, 'role'>): 'owner' | 'editor' {
+  return record.role === 'editor' ? 'editor' : 'owner';
 }
 
 const STATE_STORE = 'servicesSyncState';

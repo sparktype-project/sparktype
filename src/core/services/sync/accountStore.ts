@@ -28,10 +28,14 @@ import type { AccountClient, BillingSummary } from './accountTypes';
 import { onTermsNotAccepted, reportTermsAccepted } from './termsGate';
 import type { RemoteSite } from './serviceClient';
 import { ServiceError } from './serviceClient';
-import { purgeCloudSites } from './cloudCache';
+import {
+  cloudSiteName,
+  purgeCloudSites,
+  reportSiteRemoved,
+} from './cloudCache';
 import { useServicesSyncStore } from './servicesSyncStore';
 import { withSiteSyncLock } from './syncEngine';
-import { servicesSyncState } from './syncState';
+import { servicesSyncState, syncRole } from './syncState';
 import { useAppStore } from '@/core/state/useAppStore';
 import { getManifestById } from '@/core/services/localFileSystem.service';
 
@@ -237,8 +241,9 @@ function runCloudCacheTask<T>(task: () => Promise<T>): Promise<T> {
 
 /**
  * Make the local cloud sites match the signed-in account: keep its records, stamp owner-less
- * records its site list proves are its own, purge the rest. `isCurrent` is checked before each
- * write, and a stale refresh keeps everything.
+ * records its site list proves are its own, purge the rest, and purge any site the account edits
+ * that a successful list no longer includes. `isCurrent` is checked before each write, and a
+ * stale refresh keeps everything. An owner's record is never purged just for being missing.
  */
 async function reconcileCloudCache(
   userId: string,
@@ -246,23 +251,43 @@ async function reconcileCloudCache(
   isCurrent: () => boolean,
 ): Promise<void> {
   const remoteIds = new Set(remoteSites.map((site) => site.id));
+  const removedEditorSites = new Map<string, string>();
 
   for (const siteId of await servicesSyncState.listSiteIds()) {
     if (!isCurrent()) return;
     await withSiteSyncLock(siteId, async () => {
       // Read inside the lock: a sync cycle may have saved the record since the listing.
       const record = await servicesSyncState.get(siteId);
-      if (!isCurrent() || !record || record.ownerId || !remoteIds.has(record.remoteSiteId)) return;
+      if (!isCurrent() || !record) return;
+
+      const sameAccount = !record.ownerId || record.ownerId === userId;
+      if (syncRole(record) === 'editor' && sameAccount && !remoteIds.has(record.remoteSiteId)) {
+        removedEditorSites.set(siteId, await cloudSiteName(siteId));
+        return;
+      }
+
+      if (record.ownerId || !remoteIds.has(record.remoteSiteId)) return;
       await servicesSyncState.save({ ...record, ownerId: userId });
     });
   }
 
-  await purgeCloudSites({
-    keep: (record) =>
-      !isCurrent() ||
-      record.ownerId === userId ||
-      (!record.ownerId && remoteIds.has(record.remoteSiteId)),
+  const result = await purgeCloudSites({
+    keep: (record) => {
+      if (!isCurrent()) return true;
+      if (syncRole(record) === 'editor') {
+        if (record.ownerId && record.ownerId !== userId) return false;
+        // An editor's local copy goes as soon as a successful list leaves the site out, even with
+        // changes that have not synced.
+        return remoteIds.has(record.remoteSiteId);
+      }
+      return record.ownerId === userId || (!record.ownerId && remoteIds.has(record.remoteSiteId));
+    },
   });
+
+  for (const siteId of result.purged) {
+    const name = removedEditorSites.get(siteId);
+    if (name !== undefined) reportSiteRemoved(name);
+  }
 }
 
 /** Cloud sites with changes that have not synced, or in conflict. */
@@ -501,6 +526,21 @@ export const useAccountStore = create<AccountStore>()((set, get) => {
       try {
         const remoteSites = await client.listSites();
         set({ remoteSites, remoteStatus: 'ready', lastCheckedAt: Date.now() });
+
+        const userId = get().userId;
+        if (userId) {
+          try {
+            await runCloudCacheTask(() =>
+              reconcileCloudCache(
+                userId,
+                remoteSites,
+                () => get().userId === userId && get().status === 'signed-in',
+              ),
+            );
+          } catch {
+            // Storage trouble: keep the records and try again on the next refresh.
+          }
+        }
       } catch (error) {
         if (isUnauthorized(error)) {
           get().markSignedOut();

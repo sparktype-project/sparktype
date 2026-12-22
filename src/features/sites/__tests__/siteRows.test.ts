@@ -32,6 +32,7 @@ const remoteSite = (over: Partial<RemoteSite> = {}): RemoteSite => ({
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-12-11T10:00:00.000Z',
   url: 'https://harbour-cafe.sparktype.site',
+  role: 'owner',
   ...over,
 });
 

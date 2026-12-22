@@ -11,7 +11,11 @@ import { useServicesSyncStore } from '../servicesSyncStore';
 
 const { purgeMock } = vi.hoisted(() => ({ purgeMock: vi.fn() }));
 
-vi.mock('../cloudCache', () => ({ purgeCloudSites: purgeMock }));
+vi.mock('../cloudCache', () => ({
+  purgeCloudSites: purgeMock,
+  cloudSiteName: vi.fn(async () => 'Site'),
+  reportSiteRemoved: vi.fn(),
+}));
 
 vi.mock('@/features/sync/engineInstance', () => ({
   getServiceClient: vi.fn(() => {

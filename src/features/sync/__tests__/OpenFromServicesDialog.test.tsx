@@ -45,6 +45,7 @@ const remoteSites = [
     currentRevision: 4,
     createdAt: '2026-12-01T10:00:00Z',
     updatedAt: '2026-12-07T10:00:00Z',
+    role: 'owner',
   },
   {
     id: 'remote-2',
@@ -52,6 +53,7 @@ const remoteSites = [
     currentRevision: 2,
     createdAt: '2026-12-02T10:00:00Z',
     updatedAt: '2026-12-06T10:00:00Z',
+    role: 'owner',
   },
 ];
 

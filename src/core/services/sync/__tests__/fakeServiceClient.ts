@@ -19,9 +19,16 @@ import { AuthError } from '../authClient';
 import type { AccountExport, AuthAccount } from '../authClient';
 import type {
   BillingSummary,
+  PendingInvite,
   PrepareMissing,
+  RemoteRevision,
   RemoteSite,
+  RevisionAuthor,
   ServiceClient,
+  SiteInvite,
+  SiteMember,
+  SiteMembers,
+  SiteRole,
   SlugCheck,
   Trees,
 } from '../serviceClient';
@@ -53,7 +60,17 @@ export type FakeServiceMethod =
   | 'uploadBlob'
   | 'commit'
   | 'getManifest'
-  | 'downloadBlobs';
+  | 'downloadBlobs'
+  | 'listRevisions'
+  | 'listMembers'
+  | 'invite'
+  | 'resendInvite'
+  | 'cancelInvite'
+  | 'removeMember'
+  | 'leaveSite'
+  | 'listInvites'
+  | 'acceptInvite'
+  | 'declineInvite';
 
 /** The billing view a fake answers when a test has not set its own. */
 export function defaultBillingSummary(): BillingSummary {
@@ -74,6 +91,14 @@ export interface FakeRevision {
   number: number;
   trees: Trees;
   message?: string;
+  createdAt?: string;
+  author?: RevisionAuthor | null;
+}
+
+export interface FakeAddSiteOptions {
+  role?: SiteRole;
+  ownerName?: string;
+  ownerId?: string;
 }
 
 export interface FakeSite {
@@ -139,7 +164,7 @@ export interface FakeServiceClient extends ServiceClient {
   /** Redeems a restore token; `restoreGone` makes it answer like a used link. */
   restoreAccount(token: string): Promise<void>;
   /** Creates a remote site with no revisions and returns it. */
-  addSite(name: string): RemoteSite;
+  addSite(name: string, options?: FakeAddSiteOptions): RemoteSite;
   /** Stores blob bytes as if they had been uploaded. */
   putBlob(hash: string, bytes: Uint8Array): void;
   hasBlob(hash: string): boolean;
@@ -182,9 +207,17 @@ function treeHashes(trees: Trees): string[] {
   return hashes;
 }
 
+interface FakeStoredInvite extends SiteInvite {
+  siteId: string;
+  inviterName: string;
+}
+
 export function createFakeServiceClient(): FakeServiceClient {
   const sites = new Map<string, FakeSite>();
   const siteOwners = new Map<string, string>();
+  const siteEditors = new Map<string, Set<string>>();
+  const membersBySite = new Map<string, Map<string, SiteMember>>();
+  const invitesById = new Map<string, FakeStoredInvite>();
   let user = { id: 'fake-user', email: 'person@example.test' };
   const blobs = new Map<string, Uint8Array>();
   const calls: Record<FakeServiceMethod, number> = {
@@ -211,6 +244,16 @@ export function createFakeServiceClient(): FakeServiceClient {
     commit: 0,
     getManifest: 0,
     downloadBlobs: 0,
+    listRevisions: 0,
+    listMembers: 0,
+    invite: 0,
+    resendInvite: 0,
+    cancelInvite: 0,
+    removeMember: 0,
+    leaveSite: 0,
+    listInvites: 0,
+    acceptInvite: 0,
+    declineInvite: 0,
   };
   const uploadedHashes: string[] = [];
   const failures: FakeServiceClient['failures'] = {};
@@ -245,15 +288,36 @@ export function createFakeServiceClient(): FakeServiceClient {
   const restoreTokens: string[] = [];
 
   let siteCounter = 0;
+  let inviteCounter = 0;
   let clock = 0;
 
   function now(): string {
     return new Date(Date.UTC(2026, 0, 1, 0, 0, clock++)).toISOString();
   }
 
-  function addSite(name: string): RemoteSite {
+  function roleFor(siteId: string): SiteRole {
+    if (siteOwners.get(siteId) === user.id) return 'owner';
+    return siteEditors.get(siteId)?.has(user.id) ? 'editor' : 'owner';
+  }
+
+  function isVisible(siteId: string): boolean {
+    return siteOwners.get(siteId) === user.id || Boolean(siteEditors.get(siteId)?.has(user.id));
+  }
+
+  function siteView(site: RemoteSite): RemoteSite {
+    const role = roleFor(site.id);
+    const copy: RemoteSite = { ...site, role };
+    if (role === 'editor' && site.ownerName) copy.ownerName = site.ownerName;
+    else delete copy.ownerName;
+    return copy;
+  }
+
+  function addSite(name: string, options: FakeAddSiteOptions = {}): RemoteSite {
     siteCounter += 1;
     const timestamp = now();
+    const role = options.role ?? 'owner';
+    const ownerId = options.ownerId ?? (role === 'editor' ? 'fake-owner' : user.id);
+    const ownerName = options.ownerName ?? (role === 'editor' ? 'Site owner' : undefined);
     const site: RemoteSite = {
       id: `fake-site-${siteCounter}`,
       name,
@@ -265,10 +329,35 @@ export function createFakeServiceClient(): FakeServiceClient {
       url: `https://fake-site-${siteCounter}.sparktype.site`,
       online: false,
       onlineAt: null,
+      role: 'owner',
+      ...(ownerName ? { ownerName } : {}),
     };
     sites.set(site.id, { site, revisions: [] });
-    siteOwners.set(site.id, user.id);
-    return { ...site };
+    siteOwners.set(site.id, ownerId);
+    if (role === 'editor') {
+      siteEditors.set(site.id, new Set([user.id]));
+      const member: SiteMember = {
+        userId: user.id,
+        name: user.email.split('@')[0] || user.id,
+        email: user.email,
+        addedAt: timestamp,
+      };
+      membersBySite.set(site.id, new Map([[member.userId, member]]));
+    }
+    return siteView(site);
+  }
+
+  function siteMembers(siteId: string): Map<string, SiteMember> {
+    let members = membersBySite.get(siteId);
+    if (!members) {
+      members = new Map();
+      membersBySite.set(siteId, members);
+    }
+    return members;
+  }
+
+  function siteInvites(siteId: string): FakeStoredInvite[] {
+    return [...invitesById.values()].filter((invite) => invite.siteId === siteId);
   }
 
   function findSite(siteId: string): FakeSite {
@@ -405,8 +494,8 @@ export function createFakeServiceClient(): FakeServiceClient {
     listSites() {
       return invoke('listSites', [], () =>
         [...sites.values()]
-          .filter((entry) => siteOwners.get(entry.site.id) === user.id)
-          .map((entry) => ({ ...entry.site })),
+          .filter((entry) => isVisible(entry.site.id))
+          .map((entry) => siteView(entry.site)),
       );
     },
 
@@ -418,7 +507,7 @@ export function createFakeServiceClient(): FakeServiceClient {
     },
 
     getSite(id) {
-      return invoke('getSite', [id], () => ({ ...findSite(id).site }));
+      return invoke('getSite', [id], () => siteView(findSite(id).site));
     },
 
     setSiteOnline(id, online) {
@@ -426,7 +515,7 @@ export function createFakeServiceClient(): FakeServiceClient {
         const entry = findSite(id);
         entry.site.online = online;
         entry.site.onlineAt = online ? now() : null;
-        return { ...entry.site };
+        return siteView(entry.site);
       });
     },
 
@@ -572,9 +661,16 @@ export function createFakeServiceClient(): FakeServiceClient {
           if (!blobs.has(hash)) throw new ServiceError('missing_blobs', 422);
         }
 
+        const created = now();
         const revision = (site.site.currentRevision ?? 0) + 1;
-        site.revisions.push({ number: revision, trees: cloneTrees(input.trees), message: input.message });
-        site.site = { ...site.site, currentRevision: revision, updatedAt: now() };
+        site.revisions.push({
+          number: revision,
+          trees: cloneTrees(input.trees),
+          message: input.message,
+          createdAt: created,
+          author: null,
+        });
+        site.site = { ...site.site, currentRevision: revision, updatedAt: created };
         return { revision, idempotent: false };
       });
     },
@@ -598,6 +694,156 @@ export function createFakeServiceClient(): FakeServiceClient {
         }
 
         return result;
+      });
+    },
+
+    listRevisions(siteId) {
+      return invoke('listRevisions', [siteId], (): RemoteRevision[] => {
+        const entry = findSite(siteId);
+        return [...entry.revisions]
+          .sort((left, right) => right.number - left.number)
+          .map((revision) => ({
+            number: revision.number,
+            parent: revision.number > 1 ? revision.number - 1 : null,
+            message: revision.message ?? null,
+            fileCount: countTreeFiles(revision.trees),
+            totalBytes: treeIndexes(revision.trees).reduce(
+              (total, index) =>
+                total + Object.values(index).reduce((sum, file) => sum + file.size, 0),
+              0,
+            ),
+            hasBuilt: Boolean(revision.trees.built),
+            live: revision.number === entry.site.liveRevision,
+            createdAt: revision.createdAt ?? entry.site.updatedAt,
+            author: revision.author ?? null,
+          }));
+      });
+    },
+
+    listMembers(siteId) {
+      return invoke('listMembers', [siteId], (): SiteMembers => {
+        findSite(siteId);
+        return {
+          editors: [...siteMembers(siteId).values()].map((member) => ({ ...member })),
+          invites: siteInvites(siteId)
+            .sort((left, right) => left.sentAt.localeCompare(right.sentAt))
+            .map(({ id, email, sentAt, expiresAt }) => ({ id, email, sentAt, expiresAt })),
+          limit: 3,
+        };
+      });
+    },
+
+    invite(siteId, email) {
+      return invoke('invite', [siteId, email], () => {
+        const entry = findSite(siteId);
+        inviteCounter += 1;
+        const sentAt = now();
+        const expiresAt = new Date(Date.parse(sentAt) + 14 * 24 * 60 * 60 * 1000).toISOString();
+        const stored: FakeStoredInvite = {
+          id: `fake-invite-${inviteCounter}`,
+          siteId,
+          email: email.trim().toLowerCase(),
+          sentAt,
+          expiresAt,
+          inviterName: siteOwners.get(siteId) === user.id ? user.email.split('@')[0] : 'Site owner',
+        };
+        invitesById.set(stored.id, stored);
+        void entry;
+        return {
+          id: stored.id,
+          email: stored.email,
+          sentAt: stored.sentAt,
+          expiresAt: stored.expiresAt,
+        };
+      });
+    },
+
+    resendInvite(siteId, inviteId) {
+      return invoke('resendInvite', [siteId, inviteId], () => {
+        findSite(siteId);
+        const invite = invitesById.get(inviteId);
+        if (!invite || invite.siteId !== siteId) throw new ServiceError('not_found', 404);
+        invite.sentAt = now();
+        invite.expiresAt = new Date(Date.parse(invite.sentAt) + 14 * 24 * 60 * 60 * 1000).toISOString();
+      });
+    },
+
+    cancelInvite(siteId, inviteId) {
+      return invoke('cancelInvite', [siteId, inviteId], () => {
+        findSite(siteId);
+        const invite = invitesById.get(inviteId);
+        if (!invite || invite.siteId !== siteId) throw new ServiceError('not_found', 404);
+        invitesById.delete(inviteId);
+      });
+    },
+
+    removeMember(siteId, userId) {
+      return invoke('removeMember', [siteId, userId], () => {
+        findSite(siteId);
+        const members = siteMembers(siteId);
+        if (!members.has(userId)) throw new ServiceError('not_found', 404);
+        members.delete(userId);
+        siteEditors.get(siteId)?.delete(userId);
+      });
+    },
+
+    leaveSite(siteId) {
+      return invoke('leaveSite', [siteId], () => {
+        findSite(siteId);
+        const members = siteMembers(siteId);
+        if (!members.has(user.id)) throw new ServiceError('not_found', 404);
+        members.delete(user.id);
+        siteEditors.get(siteId)?.delete(user.id);
+      });
+    },
+
+    listInvites() {
+      return invoke('listInvites', [], (): PendingInvite[] => {
+        const email = user.email.trim().toLowerCase();
+        return [...invitesById.values()]
+          .filter((invite) => invite.email === email)
+          .map((invite) => ({
+            id: invite.id,
+            siteName: sites.get(invite.siteId)?.site.name ?? '',
+            inviterName: invite.inviterName,
+            expiresAt: invite.expiresAt,
+          }));
+      });
+    },
+
+    acceptInvite(inviteId) {
+      return invoke('acceptInvite', [inviteId], () => {
+        const invite = invitesById.get(inviteId);
+        if (!invite) throw new ServiceError('not_found', 404);
+        if (invite.email !== user.email.trim().toLowerCase()) {
+          throw new ServiceError('not_found', 404);
+        }
+        if (Date.parse(invite.expiresAt) <= Date.parse(now())) {
+          throw new ServiceError('invite_expired', 410);
+        }
+        const site = findSite(invite.siteId);
+        const member: SiteMember = {
+          userId: user.id,
+          name: user.email.split('@')[0] || user.id,
+          email: user.email,
+          addedAt: now(),
+        };
+        siteMembers(invite.siteId).set(member.userId, member);
+        let editors = siteEditors.get(invite.siteId);
+        if (!editors) {
+          editors = new Set();
+          siteEditors.set(invite.siteId, editors);
+        }
+        editors.add(user.id);
+        invitesById.delete(inviteId);
+        return siteView(site.site);
+      });
+    },
+
+    declineInvite(inviteId) {
+      return invoke('declineInvite', [inviteId], () => {
+        if (!invitesById.has(inviteId)) throw new ServiceError('not_found', 404);
+        invitesById.delete(inviteId);
       });
     },
   };

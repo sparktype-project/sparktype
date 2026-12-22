@@ -15,6 +15,8 @@ import { sha256Hex } from './hash';
 import { isSafeNavigationUrl } from './safeUrl';
 import type { TreeIndex } from './types';
 
+export type SiteRole = 'owner' | 'editor';
+
 export type ServiceErrorCode =
   | 'stale'
   | 'missing_blobs'
@@ -32,7 +34,17 @@ export type ServiceErrorCode =
   | 'slug_invalid'
   | 'not_ready'
   | 'email_not_verified'
-  | 'terms_not_accepted';
+  | 'terms_not_accepted'
+  | 'owner_only'
+  | 'owner_unavailable'
+  | 'cloud_sites_not_allowed'
+  | 'already_member'
+  | 'already_invited'
+  | 'editor_limit'
+  | 'invite_limit'
+  | 'resend_too_soon'
+  | 'mail_failed'
+  | 'invite_expired';
 
 const ERROR_MESSAGES: Record<ServiceErrorCode, string> = {
   stale: 'The site changed on another device. Syncing again should fix it.',
@@ -52,6 +64,16 @@ const ERROR_MESSAGES: Record<ServiceErrorCode, string> = {
   not_ready: 'The site is not ready to go online yet. Try again in a minute.',
   email_not_verified: 'Verify your email to continue.',
   terms_not_accepted: 'Accept the terms to use Sparktype Cloud.',
+  owner_only: 'Only the site owner can do that.',
+  owner_unavailable: "Changes can't be published right now. Contact the site owner",
+  cloud_sites_not_allowed: "Cloud sites aren't available on this account yet.",
+  already_member: 'That person is already an editor on this site.',
+  already_invited: 'That person has already been invited to this site.',
+  editor_limit: 'This site already has the most editors it can have.',
+  invite_limit: 'This account has sent as many invitations as it can today.',
+  resend_too_soon: 'Wait a minute before resending that invitation.',
+  mail_failed: "The invitation couldn't be sent. Try again.",
+  invite_expired: 'This invitation has expired.',
 };
 
 export class ServiceError extends Error {
@@ -117,6 +139,55 @@ export interface RemoteSite {
   online: boolean;
   /** When the site last went online, or `null` while it is offline. */
   onlineAt: string | null;
+  /** Whether the signed-in account owns the site or edits it as a member. */
+  role: SiteRole;
+  /** The owner's display name, sent for shared sites. */
+  ownerName?: string;
+}
+
+export interface RevisionAuthor {
+  name: string;
+  isYou: boolean;
+}
+
+export interface RemoteRevision {
+  number: number;
+  parent: number | null;
+  message: string | null;
+  fileCount: number;
+  totalBytes: number;
+  hasBuilt: boolean;
+  live: boolean;
+  createdAt: string;
+  /** Who pushed this revision; `null` for revisions written before authorship was recorded. */
+  author: RevisionAuthor | null;
+}
+
+export interface SiteMember {
+  userId: string;
+  name: string;
+  email: string;
+  addedAt: string;
+}
+
+export interface SiteInvite {
+  id: string;
+  email: string;
+  sentAt: string;
+  expiresAt: string;
+}
+
+export interface SiteMembers {
+  editors: SiteMember[];
+  invites: SiteInvite[];
+  limit: number;
+}
+
+export interface PendingInvite {
+  id: string;
+  siteName: string;
+  inviterName: string;
+  expiresAt: string;
 }
 
 export interface PrepareMissing {
@@ -160,6 +231,18 @@ export interface ServiceClient {
     revision: number,
     hashes: string[],
   ): Promise<Map<string, Uint8Array>>;
+  listRevisions(siteId: string): Promise<RemoteRevision[]>;
+  listMembers(siteId: string): Promise<SiteMembers>;
+  /** Invites an address to edit the site. The response never says whether it has an account. */
+  invite(siteId: string, email: string): Promise<SiteInvite>;
+  resendInvite(siteId: string, inviteId: string): Promise<void>;
+  cancelInvite(siteId: string, inviteId: string): Promise<void>;
+  removeMember(siteId: string, userId: string): Promise<void>;
+  leaveSite(siteId: string): Promise<void>;
+  /** Pending invitations addressed to the signed-in account. */
+  listInvites(): Promise<PendingInvite[]>;
+  acceptInvite(inviteId: string): Promise<RemoteSite>;
+  declineInvite(inviteId: string): Promise<void>;
 }
 
 export const DEFAULT_SERVICE_URL = 'https://api.sparktype.org';
@@ -204,12 +287,23 @@ export function createServiceClient(options: {
 
   async function errorFromResponse(response: Response): Promise<ServiceError> {
     const status = response.status;
-    if (status === 402 || status === 403 || status === 409 || status === 422) {
+    const withCode =
+      status === 400 ||
+      status === 402 ||
+      status === 403 ||
+      status === 409 ||
+      status === 410 ||
+      status === 422 ||
+      status === 429 ||
+      status === 502;
+
+    if (withCode) {
       const body = asRecord(await readJson(response));
       const code = typeof body?.error === 'string' ? body.error : undefined;
       const message =
         typeof body?.message === 'string' && body.message.trim() ? body.message : undefined;
 
+      if (status === 400) return new ServiceError('invalid', status);
       if (status === 402) {
         return code === 'site_limit_reached'
           ? new ServiceError('site_limit_reached', status, { message })
@@ -222,16 +316,39 @@ export function createServiceClient(options: {
           // may open the terms dialog, and only that layer knows it was theirs (see termsGate).
           return new ServiceError('terms_not_accepted', status);
         }
+        if (code === 'owner_only') return new ServiceError('owner_only', status);
+        if (code === 'owner_unavailable') return new ServiceError('owner_unavailable', status);
+        if (code === 'cloud_sites_not_allowed') {
+          return new ServiceError('cloud_sites_not_allowed', status);
+        }
         return code === 'account_suspended' || code === 'site_suspended'
           ? new ServiceError('suspended', status, { message })
           : new ServiceError('forbidden', status);
       }
       if (status === 409) {
         if (code === 'not_ready') return new ServiceError('not_ready', status, { message });
+        if (code === 'already_member') return new ServiceError('already_member', status);
+        if (code === 'already_invited') return new ServiceError('already_invited', status);
+        if (code === 'editor_limit') return new ServiceError('editor_limit', status);
         if (code !== 'slug_taken') return new ServiceError('stale', status);
         const suggestion =
           typeof body?.suggestion === 'string' && body.suggestion ? body.suggestion : undefined;
         return new ServiceError('slug_taken', status, { message, suggestion });
+      }
+      if (status === 410) {
+        return code === 'invite_expired'
+          ? new ServiceError('invite_expired', status)
+          : new ServiceError('invalid', status);
+      }
+      if (status === 429) {
+        if (code === 'invite_limit') return new ServiceError('invite_limit', status);
+        if (code === 'resend_too_soon') return new ServiceError('resend_too_soon', status);
+        return new ServiceError('invalid', status);
+      }
+      if (status === 502) {
+        return code === 'mail_failed'
+          ? new ServiceError('mail_failed', status)
+          : new ServiceError('server', status);
       }
       if (code === 'missing_blobs') return new ServiceError('missing_blobs', status);
       if (code === 'slug_invalid') return new ServiceError('slug_invalid', status, { message });
@@ -289,15 +406,90 @@ export function createServiceClient(options: {
     return normaliseSite(site);
   }
 
-  /** A site as the service sent it, with the online fields defaulted for older responses. */
+  /** A site as the service sent it, with the online fields and role defaulted for older responses. */
   function normaliseSite(site: Record<string, unknown>): RemoteSite {
     if (typeof site.id !== 'string' || typeof site.name !== 'string') {
       throw new ServiceError('invalid');
     }
-    return {
+    const normalised = {
       ...(site as unknown as RemoteSite),
+      role: site.role === 'editor' ? ('editor' as const) : ('owner' as const),
       online: site.online === true,
       onlineAt: typeof site.onlineAt === 'string' ? site.onlineAt : null,
+    };
+    if (typeof site.ownerName === 'string' && site.ownerName.trim()) {
+      normalised.ownerName = site.ownerName;
+    } else {
+      delete normalised.ownerName;
+    }
+    return normalised;
+  }
+
+  function revisionFromResponse(value: unknown): RemoteRevision {
+    const entry = requireRecord(value);
+    if (typeof entry.number !== 'number') throw new ServiceError('invalid');
+    let author: RevisionAuthor | null = null;
+    if (entry.author !== null && entry.author !== undefined) {
+      const raw = requireRecord(entry.author);
+      if (typeof raw.name !== 'string' || typeof raw.isYou !== 'boolean') {
+        throw new ServiceError('invalid');
+      }
+      author = { name: raw.name, isYou: raw.isYou };
+    }
+    return { ...(entry as unknown as RemoteRevision), author };
+  }
+
+  function siteInviteFromResponse(value: unknown): SiteInvite {
+    const invite = requireRecord(value);
+    if (
+      typeof invite.id !== 'string' ||
+      typeof invite.email !== 'string' ||
+      typeof invite.sentAt !== 'string' ||
+      typeof invite.expiresAt !== 'string'
+    ) {
+      throw new ServiceError('invalid');
+    }
+    return {
+      id: invite.id,
+      email: invite.email,
+      sentAt: invite.sentAt,
+      expiresAt: invite.expiresAt,
+    };
+  }
+
+  function siteMemberFromResponse(value: unknown): SiteMember {
+    const member = requireRecord(value);
+    if (
+      typeof member.userId !== 'string' ||
+      typeof member.name !== 'string' ||
+      typeof member.email !== 'string' ||
+      typeof member.addedAt !== 'string'
+    ) {
+      throw new ServiceError('invalid');
+    }
+    return {
+      userId: member.userId,
+      name: member.name,
+      email: member.email,
+      addedAt: member.addedAt,
+    };
+  }
+
+  function pendingInviteFromResponse(value: unknown): PendingInvite {
+    const invite = requireRecord(value);
+    if (
+      typeof invite.id !== 'string' ||
+      typeof invite.siteName !== 'string' ||
+      typeof invite.inviterName !== 'string' ||
+      typeof invite.expiresAt !== 'string'
+    ) {
+      throw new ServiceError('invalid');
+    }
+    return {
+      id: invite.id,
+      siteName: invite.siteName,
+      inviterName: invite.inviterName,
+      expiresAt: invite.expiresAt,
     };
   }
 
@@ -334,7 +526,7 @@ export function createServiceClient(options: {
     },
 
     async listSites() {
-      const body = requireRecord(await apiRequest(`${API_PREFIX}/sites`));
+      const body = requireRecord(await apiRequest(`${API_PREFIX}/sites?shared=1`));
       if (!Array.isArray(body.sites)) throw new ServiceError('invalid');
       return body.sites.map((entry) => normaliseSite(requireRecord(entry)));
     },
@@ -478,6 +670,90 @@ export function createServiceClient(options: {
       }
 
       return result;
+    },
+
+    async listRevisions(siteId) {
+      const body = requireRecord(
+        await apiRequest(`${API_PREFIX}/sites/${encodeURIComponent(siteId)}/revisions`),
+      );
+      if (!Array.isArray(body.revisions)) throw new ServiceError('invalid');
+      return body.revisions.map(revisionFromResponse);
+    },
+
+    async listMembers(siteId) {
+      const body = requireRecord(
+        await apiRequest(`${API_PREFIX}/sites/${encodeURIComponent(siteId)}/members`),
+      );
+      if (
+        !Array.isArray(body.editors) ||
+        !Array.isArray(body.invites) ||
+        typeof body.limit !== 'number'
+      ) {
+        throw new ServiceError('invalid');
+      }
+      return {
+        editors: body.editors.map(siteMemberFromResponse),
+        invites: body.invites.map(siteInviteFromResponse),
+        limit: body.limit,
+      };
+    },
+
+    async invite(siteId, email) {
+      const body = requireRecord(
+        await apiRequest(`${API_PREFIX}/sites/${encodeURIComponent(siteId)}/members`, {
+          method: 'POST',
+          body: { email },
+        }),
+      );
+      return siteInviteFromResponse(body.invite);
+    },
+
+    async resendInvite(siteId, inviteId) {
+      await apiRequest(
+        `${API_PREFIX}/sites/${encodeURIComponent(siteId)}/members/invites/${encodeURIComponent(inviteId)}/resend`,
+        { method: 'POST' },
+      );
+    },
+
+    async cancelInvite(siteId, inviteId) {
+      await apiRequest(
+        `${API_PREFIX}/sites/${encodeURIComponent(siteId)}/members/invites/${encodeURIComponent(inviteId)}`,
+        { method: 'DELETE' },
+      );
+    },
+
+    async removeMember(siteId, userId) {
+      await apiRequest(
+        `${API_PREFIX}/sites/${encodeURIComponent(siteId)}/members/${encodeURIComponent(userId)}`,
+        { method: 'DELETE' },
+      );
+    },
+
+    async leaveSite(siteId) {
+      await apiRequest(
+        `${API_PREFIX}/sites/${encodeURIComponent(siteId)}/members/me`,
+        { method: 'DELETE' },
+      );
+    },
+
+    async listInvites() {
+      const body = requireRecord(await apiRequest(`${API_PREFIX}/invites`));
+      if (!Array.isArray(body.invites)) throw new ServiceError('invalid');
+      return body.invites.map(pendingInviteFromResponse);
+    },
+
+    async acceptInvite(inviteId) {
+      const body = await apiRequest(
+        `${API_PREFIX}/invites/${encodeURIComponent(inviteId)}/accept`,
+        { method: 'POST' },
+      );
+      return siteFromResponse(body);
+    },
+
+    async declineInvite(inviteId) {
+      await apiRequest(`${API_PREFIX}/invites/${encodeURIComponent(inviteId)}/decline`, {
+        method: 'POST',
+      });
     },
   };
 }

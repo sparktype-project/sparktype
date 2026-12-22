@@ -27,6 +27,7 @@ const SITE: RemoteSite = {
   createdAt: '2026-12-01T00:00:00.000Z',
   updatedAt: '2026-12-02T00:00:00.000Z',
   url: 'https://my-site.sparktype.site',
+  role: 'owner',
 };
 
 function json(body: unknown, status = 200): Response {
@@ -54,8 +55,8 @@ function serviceRouter(overrides: Record<string, () => Response> = {}) {
     const override = Object.entries(overrides).find(([suffix]) => url.endsWith(suffix));
     if (override) return override[1]();
     if (url.endsWith('/v1/me')) return json({ id: 'user-1', email: 'person@example.com' });
-    if (url.endsWith('/v1/sites') && method === 'GET') return json({ sites: [SITE] });
-    if (url.endsWith('/v1/sites') && method === 'POST') return json({ site: SITE }, 201);
+    if (new URL(url).pathname === '/v1/sites' && method === 'GET') return json({ sites: [SITE] });
+    if (new URL(url).pathname === '/v1/sites' && method === 'POST') return json({ site: SITE }, 201);
     if (url.endsWith('/push/prepare')) return json({ missing: [] });
     if (url.endsWith('/push/commit')) return json({ revision: 3, idempotent: false }, 200);
     if (url.endsWith('/download')) return json({ urls: {} });
@@ -115,7 +116,7 @@ describe('createServiceClient', () => {
     expect(calls).toHaveLength(7);
     expect(calls.map((call) => call.url)).toEqual([
       `${BASE}/v1/me`,
-      `${BASE}/v1/sites`,
+      `${BASE}/v1/sites?shared=1`,
       `${BASE}/v1/sites`,
       `${BASE}/v1/sites/site-1`,
       `${BASE}/v1/sites/site-1/push/prepare`,
@@ -169,7 +170,7 @@ describe('createServiceClient', () => {
       if (url.endsWith('/revisions/2')) return json({ trees });
       if (url.endsWith('/push/prepare')) return json({ missing });
       if (url.endsWith('/push/commit')) return json({ revision: 7, idempotent: true });
-      if (url.endsWith('/v1/sites')) return json({ sites: [SITE] });
+      if (new URL(url).pathname === '/v1/sites') return json({ sites: [SITE] });
       return json({ site: SITE });
     });
     const client = createServiceClient({ baseUrl: BASE });
@@ -850,6 +851,39 @@ describe('online and offline calls', () => {
     expect(fetched.online).toBe(false);
   });
 
+  test('listSites asks for shared sites and reads each role and owner name', async () => {
+    const shared: Record<string, unknown> = {
+      ...SITE,
+      id: 'shared-1',
+      role: 'editor',
+      ownerName: 'Sam Owner',
+    };
+    const legacy: Record<string, unknown> = { ...SITE, id: 'older-1' };
+    delete legacy.role;
+    const { calls } = stubFetch(() => json({ sites: [SITE, shared, legacy] }));
+
+    const sites = await createServiceClient({ baseUrl: BASE }).listSites();
+
+    expect(calls[0].url).toBe(`${BASE}/v1/sites?shared=1`);
+    expect(sites).toEqual([
+      { ...SITE, role: 'owner' },
+      { ...SITE, id: 'shared-1', role: 'editor', ownerName: 'Sam Owner' },
+      { ...SITE, id: 'older-1', role: 'owner' },
+    ]);
+    expect(sites[2].ownerName).toBeUndefined();
+  });
+
+  test('getSite reads the role and owner name too', async () => {
+    stubFetch(() =>
+      json({ site: { ...SITE, role: 'editor', ownerName: 'Sam Owner' } }),
+    );
+
+    const site = await createServiceClient({ baseUrl: BASE }).getSite('site-1');
+
+    expect(site.role).toBe('editor');
+    expect(site.ownerName).toBe('Sam Owner');
+  });
+
   test('maps not_ready, suspended and missing sites from the online call', async () => {
     stubFetch(() => json({ error: 'not_ready' }, 409));
     await expect(createServiceClient({ baseUrl: BASE }).setSiteOnline('site-1', true)).rejects.toMatchObject({
@@ -864,6 +898,211 @@ describe('online and offline calls', () => {
     stubFetch(() => json({ error: 'not_found' }, 404));
     await expect(createServiceClient({ baseUrl: BASE }).setSiteOnline('site-1', false)).rejects.toMatchObject({
       code: 'not_found',
+    });
+  });
+});
+
+describe('history, members and invitations calls', () => {
+  const REVISION = {
+    number: 3,
+    parent: 2,
+    message: 'A change',
+    fileCount: 12,
+    totalBytes: 2048,
+    hasBuilt: true,
+    live: true,
+    createdAt: '2026-12-11T10:00:00.000Z',
+    author: { name: 'Sam Owner', isYou: false },
+  };
+  const MEMBER = {
+    userId: 'user-2',
+    name: 'Rae Editor',
+    email: 'rae@example.test',
+    addedAt: '2026-12-01T10:00:00.000Z',
+  };
+  const INVITE = {
+    id: 'invite-1',
+    email: 'rae@example.test',
+    sentAt: '2026-12-01T10:00:00.000Z',
+    expiresAt: '2026-12-15T10:00:00.000Z',
+  };
+  const PENDING = {
+    id: 'invite-2',
+    siteName: 'Harbour Cafe',
+    inviterName: 'Sam Owner',
+    expiresAt: '2026-12-15T10:00:00.000Z',
+  };
+
+  test('listRevisions GETs the site revisions and reads each author', async () => {
+    const { calls } = stubFetch(() =>
+      json({
+        revisions: [
+          REVISION,
+          { ...REVISION, number: 2, author: { name: 'You', isYou: true } },
+          { ...REVISION, number: 1, author: null },
+        ],
+      }),
+    );
+
+    const revisions = await createServiceClient({ baseUrl: BASE }).listRevisions('site/1');
+
+    expect(calls[0].url).toBe(`${BASE}/v1/sites/site%2F1/revisions`);
+    expect(calls[0].init.method).toBe('GET');
+    expect(calls[0].init.credentials).toBe('include');
+    expect(revisions).toHaveLength(3);
+    expect(revisions[0]).toEqual(REVISION);
+    expect(revisions[1].author).toEqual({ name: 'You', isYou: true });
+    expect(revisions[2].author).toBeNull();
+  });
+
+  test('listRevisions rejects a malformed body as invalid', async () => {
+    stubFetch(() => json({ revisions: 'nope' }));
+
+    await expect(
+      createServiceClient({ baseUrl: BASE }).listRevisions('site-1'),
+    ).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  test('listMembers GETs editors, invitations and the limit', async () => {
+    const { calls } = stubFetch(() =>
+      json({ editors: [MEMBER], invites: [INVITE], limit: 3 }),
+    );
+
+    const members = await createServiceClient({ baseUrl: BASE }).listMembers('site-1');
+
+    expect(calls[0].url).toBe(`${BASE}/v1/sites/site-1/members`);
+    expect(calls[0].init.method).toBe('GET');
+    expect(members).toEqual({ editors: [MEMBER], invites: [INVITE], limit: 3 });
+  });
+
+  test('invite POSTs the address and returns the invitation', async () => {
+    const { calls } = stubFetch(() => json({ invite: INVITE }, 201));
+
+    const invite = await createServiceClient({ baseUrl: BASE }).invite(
+      'site-1',
+      'rae@example.test',
+    );
+
+    expect(invite).toEqual(INVITE);
+    expect(calls[0].url).toBe(`${BASE}/v1/sites/site-1/members`);
+    expect(calls[0].init.method).toBe('POST');
+    expect(headersOf(calls[0])['Content-Type']).toBe('application/json');
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ email: 'rae@example.test' });
+  });
+
+  test('resendInvite POSTs to the resend path and accepts an empty 204', async () => {
+    const { calls } = stubFetch(() => new Response(null, { status: 204 }));
+
+    await createServiceClient({ baseUrl: BASE }).resendInvite('site-1', 'invite/1');
+
+    expect(calls[0].url).toBe(
+      `${BASE}/v1/sites/site-1/members/invites/invite%2F1/resend`,
+    );
+    expect(calls[0].init.method).toBe('POST');
+    expect(calls[0].init.body).toBeUndefined();
+  });
+
+  test('cancelInvite DELETEs the invitation and accepts an empty 204', async () => {
+    const { calls } = stubFetch(() => new Response(null, { status: 204 }));
+
+    await createServiceClient({ baseUrl: BASE }).cancelInvite('site-1', 'invite-1');
+
+    expect(calls[0].url).toBe(`${BASE}/v1/sites/site-1/members/invites/invite-1`);
+    expect(calls[0].init.method).toBe('DELETE');
+  });
+
+  test('removeMember DELETEs the person and leaveSite DELETEs me', async () => {
+    const { calls } = stubFetch(() => new Response(null, { status: 204 }));
+    const client = createServiceClient({ baseUrl: BASE });
+
+    await client.removeMember('site-1', 'user/2');
+    await client.leaveSite('site-1');
+
+    expect(calls[0].url).toBe(`${BASE}/v1/sites/site-1/members/user%2F2`);
+    expect(calls[0].init.method).toBe('DELETE');
+    expect(calls[1].url).toBe(`${BASE}/v1/sites/site-1/members/me`);
+    expect(calls[1].init.method).toBe('DELETE');
+  });
+
+  test('listInvites GETs pending invitations', async () => {
+    const { calls } = stubFetch(() => json({ invites: [PENDING] }));
+
+    const invites = await createServiceClient({ baseUrl: BASE }).listInvites();
+
+    expect(calls[0].url).toBe(`${BASE}/v1/invites`);
+    expect(calls[0].init.method).toBe('GET');
+    expect(invites).toEqual([PENDING]);
+  });
+
+  test('acceptInvite POSTs to accept and returns the site', async () => {
+    const { calls } = stubFetch(() =>
+      json({ site: { ...SITE, id: 'shared-1', role: 'editor', ownerName: 'Sam Owner' } }),
+    );
+
+    const site = await createServiceClient({ baseUrl: BASE }).acceptInvite('invite-1');
+
+    expect(calls[0].url).toBe(`${BASE}/v1/invites/invite-1/accept`);
+    expect(calls[0].init.method).toBe('POST');
+    expect(calls[0].init.body).toBeUndefined();
+    expect(site).toMatchObject({ id: 'shared-1', role: 'editor', ownerName: 'Sam Owner' });
+  });
+
+  test('declineInvite POSTs to decline and accepts an empty 204', async () => {
+    const { calls } = stubFetch(() => new Response(null, { status: 204 }));
+
+    await createServiceClient({ baseUrl: BASE }).declineInvite('invite-1');
+
+    expect(calls[0].url).toBe(`${BASE}/v1/invites/invite-1/decline`);
+    expect(calls[0].init.method).toBe('POST');
+  });
+
+  test.each([
+    [403, 'owner_only', 'owner_only'],
+    [403, 'owner_unavailable', 'owner_unavailable'],
+    [403, 'cloud_sites_not_allowed', 'cloud_sites_not_allowed'],
+    [409, 'already_member', 'already_member'],
+    [409, 'already_invited', 'already_invited'],
+    [409, 'editor_limit', 'editor_limit'],
+    [410, 'invite_expired', 'invite_expired'],
+    [429, 'invite_limit', 'invite_limit'],
+    [429, 'resend_too_soon', 'resend_too_soon'],
+    [502, 'mail_failed', 'mail_failed'],
+  ])('maps HTTP %i %s to ServiceError(%s) with a plain message', async (status, error, code) => {
+    stubFetch(() => json({ error }, status));
+
+    const caught = (await createServiceClient({ baseUrl: BASE })
+      .invite('site-1', 'rae@example.test')
+      .catch((error: unknown) => error)) as ServiceError;
+
+    expect(caught).toBeInstanceOf(ServiceError);
+    expect(caught.code).toBe(code);
+    expect(caught.status).toBe(status);
+    expect(caught.message.length).toBeGreaterThan(0);
+    expect(caught.message).not.toContain('_');
+  });
+
+  test('owner_unavailable keeps the expected wording and a failed mail send is mail_failed', async () => {
+    stubFetch(() => json({ error: 'owner_unavailable' }, 403));
+    const unavailable = (await createServiceClient({ baseUrl: BASE })
+      .invite('site-1', 'rae@example.test')
+      .catch((error: unknown) => error)) as ServiceError;
+    expect(unavailable.message).toBe("Changes can't be published right now. Contact the site owner");
+
+    stubFetch(() => json({ error: 'mail_failed' }, 502));
+    await expect(
+      createServiceClient({ baseUrl: BASE }).invite('site-1', 'rae@example.test'),
+    ).rejects.toMatchObject({ code: 'mail_failed', status: 502 });
+  });
+
+  test('an unknown 429 or 410 is not mistaken for a known invitation code', async () => {
+    stubFetch(() => json({ error: 'something_else' }, 429));
+    await expect(createServiceClient({ baseUrl: BASE }).listInvites()).rejects.toMatchObject({
+      code: 'invalid',
+    });
+
+    stubFetch(() => json({ error: 'something_else' }, 410));
+    await expect(createServiceClient({ baseUrl: BASE }).listInvites()).rejects.toMatchObject({
+      code: 'invalid',
     });
   });
 });

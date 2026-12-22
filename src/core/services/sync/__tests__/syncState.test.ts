@@ -1,6 +1,12 @@
 import { listMetadataKeys, readMetadata, writeMetadata } from '@/core/services/storage/siteStorage.service';
 import { resetIndexedDbForTests } from '@/test/support/storage';
-import { pendingRemoteDeletes, servicesSyncState, syncToken, type ServicesSyncState } from '../syncState';
+import {
+  pendingRemoteDeletes,
+  servicesSyncState,
+  syncRole,
+  syncToken,
+  type ServicesSyncState,
+} from '../syncState';
 
 function createState(overrides: Partial<ServicesSyncState> = {}): ServicesSyncState {
   return {
@@ -65,6 +71,25 @@ describe('servicesSyncState', () => {
       lastPublicHash: null,
       lastBuiltIndex: null,
     });
+  });
+
+  test('a record stores its role, and a missing role means owner', async () => {
+    await servicesSyncState.save(createState({ siteId: 'editor-site', role: 'editor' }));
+    await servicesSyncState.save(createState({ siteId: 'owner-site', role: 'owner' }));
+    const legacy: Record<string, unknown> = { ...createState(), siteId: 'no-role-site' };
+    delete legacy.role;
+    await writeMetadata('servicesSyncState', 'no-role-site', legacy);
+
+    const editor = await servicesSyncState.get('editor-site');
+    const owner = await servicesSyncState.get('owner-site');
+    const missing = await servicesSyncState.get('no-role-site');
+
+    expect(editor?.role).toBe('editor');
+    expect(owner?.role).toBe('owner');
+    expect(missing?.role).toBeUndefined();
+    expect(syncRole(editor!)).toBe('editor');
+    expect(syncRole(owner!)).toBe('owner');
+    expect(syncRole(missing!)).toBe('owner');
   });
 });
 

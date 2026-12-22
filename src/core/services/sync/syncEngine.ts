@@ -24,10 +24,11 @@ import { mergeText } from './merge/mergeText';
 import { mergeTreeIndexes } from './merge/mergeTrees';
 import { ServiceError } from './serviceClient';
 import type { RemoteSite, ServiceClient } from './serviceClient';
+import { cloudSiteName, purgeCloudSite, reportSiteRemoved } from './cloudCache';
 import { useServicesSyncStore } from './servicesSyncStore';
 import { MissingLocalBytesError, pullRevision, pushSnapshot } from './syncOps';
 import type { BuiltTreeInput } from './syncOps';
-import { servicesSyncState, pendingRemoteDeletes } from './syncState';
+import { servicesSyncState, pendingRemoteDeletes, syncRole } from './syncState';
 import type { ServicesSyncState, SyncStatus } from './syncState';
 import { onTermsAccepted, reportTermsNotAccepted, reportTermsRefusal } from './termsGate';
 import type { SkippedFile } from './treeMapper';
@@ -370,6 +371,8 @@ class SyncEngineInstance implements SyncEngine {
     string,
     Record<string, 'keep-local' | 'accept-remote'>
   >();
+  /** Editor sites a cycle found removed; purged after the site lock is released. */
+  private readonly removedEditorSites = new Set<string>();
 
   private stopSubscriptions: (() => void) | null = null;
   /** One pending-cleanup pass at a time; app start and a sign-in can both ask for one. */
@@ -472,6 +475,7 @@ class SyncEngineInstance implements SyncEngine {
         siteId,
         remoteSiteId: remote.id,
         ...(ownerId ? { ownerId } : {}),
+        role: remote.role,
         lastSyncedRevision: pushed.revision,
         baseIndex: snapshot.index,
         lastBuiltHash: pushed.plan.builtHash,
@@ -549,6 +553,7 @@ class SyncEngineInstance implements SyncEngine {
         siteId,
         remoteSiteId,
         ...(ownerId ? { ownerId } : {}),
+        role: remote.role,
         lastSyncedRevision: remote.currentRevision,
         baseIndex: pulled.index,
         lastBuiltHash: pulled.builtIndex ? await treeIndexHash(pulled.builtIndex) : null,
@@ -693,6 +698,7 @@ class SyncEngineInstance implements SyncEngine {
 
       await this.resolveConflictContext(siteId, choices);
     });
+    await this.finishRemovedEditorSites(siteId);
   }
 
   private async resolveConflictContext(
@@ -782,14 +788,15 @@ class SyncEngineInstance implements SyncEngine {
 
   // --- the cycle ------------------------------------------------------------------------
 
-  private runLockedCycle(siteId: string): Promise<void> {
-    return withSiteSyncLock(siteId, async () => {
+  private async runLockedCycle(siteId: string): Promise<void> {
+    await withSiteSyncLock(siteId, async () => {
       try {
         await this.runCycleLoop(siteId);
       } catch (error) {
         await this.failCycle(siteId, error);
       }
     });
+    await this.finishRemovedEditorSites(siteId);
   }
 
   private async runCycleLoop(siteId: string): Promise<void> {
@@ -1712,6 +1719,14 @@ class SyncEngineInstance implements SyncEngine {
     }
 
     if (code === 'not_found') {
+      if (syncRole(state) === 'editor') {
+        // The person no longer edits this site: remove the local copy, unsynced changes included,
+        // once the cycle releases the site lock (deleting clears git sync state under that lock).
+        this.removedEditorSites.add(siteId);
+        this.clearBackoff(siteId);
+        return;
+      }
+
       state.status = 'disconnected';
       state.lastError = null;
       await servicesSyncState.save(state);
@@ -1753,6 +1768,31 @@ class SyncEngineInstance implements SyncEngine {
     const state = await servicesSyncState.get(siteId);
     if (!state) return;
     await this.applyFailure(siteId, state, error);
+  }
+
+  /** Remove the local copy of a site whose editor access is gone and tell the person its name. */
+  private async finishRemovedEditorSites(siteId: string): Promise<void> {
+    if (!this.removedEditorSites.delete(siteId)) return;
+    try {
+      await this.removeEditorSite(siteId);
+    } catch (error) {
+      const state = await servicesSyncState.get(siteId);
+      if (!state) return;
+      state.status = 'error';
+      state.lastError = shortDetail(error);
+      await servicesSyncState.save(state);
+      this.publishStatus(siteId, { status: 'error', detail: state.lastError });
+    }
+  }
+
+  private async removeEditorSite(siteId: string): Promise<void> {
+    const name = await cloudSiteName(siteId);
+    this.clearTimers(siteId);
+    this.conflictContexts.delete(siteId);
+    this.pendingChoices.delete(siteId);
+    this.settledChangeCount.delete(siteId);
+    await purgeCloudSite(siteId);
+    reportSiteRemoved(name);
   }
 
   private async markError(siteId: string, error: unknown): Promise<void> {
