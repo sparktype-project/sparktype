@@ -18,6 +18,8 @@ export interface PublishToastModel {
   message: string;
   description?: string;
   action?: PublishToastAction;
+  /** Present when the toast reports a failure rather than a success. */
+  tone?: 'error';
 }
 
 export type PublishSiteState = 'local' | 'online' | 'offline';
@@ -30,6 +32,8 @@ export interface PagePublishToastInput {
   site: PublishSiteState;
   /** `setSiteOnline` failed after the page itself was saved. */
   onlineFailed: boolean;
+  /** The sync after saving failed; the page is on this device but not on the site. */
+  syncFailure?: string | null;
   /** The page's public address, when the site has one. */
   pageUrl: string | null;
 }
@@ -46,6 +50,14 @@ function failedOnlineToast(title: string): PublishToastModel {
 }
 
 export function buildPagePublishToast(input: PagePublishToastInput): PublishToastModel {
+  if (input.syncFailure) {
+    return {
+      message: `${input.title} is saved, but it hasn't reached the site.`,
+      description: input.syncFailure,
+      tone: 'error',
+    };
+  }
+
   if (input.onlineFailed) return failedOnlineToast(input.title);
 
   if (input.scheduledFor) {

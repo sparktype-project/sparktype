@@ -3,8 +3,14 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { LocalSiteData, ParsedMarkdownFile } from '@/core/types';
+import { createSiteFixture } from '@/test/support/siteFixtures';
+import { saveSite } from '@/core/services/localFileSystem.service';
+import { clearMetadataStore } from '@/core/services/storage/siteStorage.service';
 import { createFakeServiceClient, type FakeServiceClient } from '@/core/services/sync/__tests__/fakeServiceClient';
 import { ServiceError } from '@/core/services/sync/serviceClient';
+import { createSyncEngine } from '@/core/services/sync/syncEngine';
+import { useServicesSyncStore } from '@/core/services/sync/servicesSyncStore';
+import { servicesSyncState } from '@/core/services/sync/syncState';
 import { formatScheduledAt } from '@/core/services/scheduleFormat';
 import type { PrePublishFinding } from '@/core/services/publishing/checks/prePublishChecks';
 import type { SiteOnlineState } from '@/features/sites/useSiteOnlineState';
@@ -21,6 +27,8 @@ const h = vi.hoisted(() => ({
   updateContentFileOnly: vi.fn<(siteId: string, file: ParsedMarkdownFile) => Promise<void>>(),
   setAsHomepage: vi.fn<(siteId: string, path: string) => Promise<void>>(),
   toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+  syncEngine: null as unknown as { syncNow: (siteId: string) => Promise<void> },
   fixBilling: vi.fn(async () => undefined),
 }));
 
@@ -54,6 +62,7 @@ vi.mock('@/features/publishing/useRemoteSite', () => ({
 
 vi.mock('@/features/sync/engineInstance', () => ({
   getServiceClient: () => h.client,
+  getSyncEngine: () => h.syncEngine,
 }));
 
 vi.mock('@/features/sites/BillingBanner', () => ({
@@ -61,7 +70,7 @@ vi.mock('@/features/sites/BillingBanner', () => ({
 }));
 
 vi.mock('sonner', () => ({
-  toast: { success: h.toastSuccess, error: vi.fn() },
+  toast: { success: h.toastSuccess, error: h.toastError, warning: vi.fn(), info: vi.fn() },
 }));
 
 vi.mock('@/core/services/thumbnails/thumbnailQueue', () => ({ requestThumbnail: (...a: unknown[]) => requestThumbnailSpy(...a), cancelThumbnail: vi.fn() }));
@@ -178,6 +187,9 @@ beforeEach(() => {
   h.setAsHomepage.mockReset();
   h.setAsHomepage.mockResolvedValue(undefined);
   h.toastSuccess.mockReset();
+  h.toastError.mockReset();
+  h.syncEngine = { syncNow: vi.fn(async () => undefined) };
+  useServicesSyncStore.setState({ statuses: {} });
   h.fixBilling.mockReset();
   vi.spyOn(window, 'open').mockImplementation(() => null);
 });
@@ -636,5 +648,51 @@ describe('PublishPageFlow toasts', () => {
       await screen.findByRole('heading', { name: 'Verify your email to continue' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Not now' })).toBeInTheDocument();
+  });
+});
+
+describe('PublishPageFlow sync failure', () => {
+  test('an editor owner_unavailable push failure shows its message and does not claim it reached the site', async () => {
+    const fake = createFakeServiceClient();
+    const remote = fake.addSite('Shared', { role: 'editor' });
+    await clearMetadataStore('servicesSyncState');
+    await saveSite(createSiteFixture('basicSite', { siteId: 's1' }));
+    await servicesSyncState.save({
+      siteId: 's1',
+      remoteSiteId: remote.id,
+      ownerId: 'fake-owner',
+      role: 'editor',
+      lastSyncedRevision: null,
+      baseIndex: {},
+      lastBuiltHash: null,
+      pending: true,
+      status: 'synced',
+      lastError: null,
+      lastSyncedAt: null,
+    });
+    fake.failures.prepare = () => {
+      throw new ServiceError('owner_unavailable', 403);
+    };
+    h.client = fake;
+    h.online = { ...CLOUD_ONLINE, role: 'editor' };
+    h.remoteSiteId = remote.id;
+    h.syncEngine = createSyncEngine({ client: fake });
+
+    const user = userEvent.setup();
+    renderFlow();
+    await openReview(user);
+    await user.click(screen.getByRole('button', { name: 'Publish page' }));
+
+    expect(await screen.findByText('Pages list')).toBeInTheDocument();
+    const detail = "Changes can't be published right now. Contact the site owner";
+    expect(h.toastError).toHaveBeenCalledWith(
+      "About us is saved, but it hasn't reached the site.",
+      expect.objectContaining({ description: detail }),
+    );
+    expect(h.toastSuccess).not.toHaveBeenCalled();
+    expect(useServicesSyncStore.getState().statuses.s1).toMatchObject({
+      status: 'error',
+      detail,
+    });
   });
 });

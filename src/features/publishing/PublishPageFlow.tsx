@@ -31,7 +31,8 @@ import {
 import { useAccountStore } from '@/core/services/sync/accountStore';
 import { ServiceError } from '@/core/services/sync/serviceClient';
 import { reportTermsRefusal } from '@/core/services/sync/termsGate';
-import { getServiceClient } from '@/features/sync/engineInstance';
+import { getServiceClient, getSyncEngine } from '@/features/sync/engineInstance';
+import { useServicesSyncStore } from '@/core/services/sync/servicesSyncStore';
 import { useVerifyEmailDialogStore } from '@/features/sync/verifyEmailDialogStore';
 import { useSiteOnlineState } from '@/features/sites/useSiteOnlineState';
 import { useFixBilling } from '@/features/sites/BillingBanner';
@@ -84,6 +85,13 @@ function showToast(
     action = { label: model.action.label, onClick: () => openInNewTab(url) };
   } else if (model.action?.kind === 'take-site-online' && actions) {
     action = { label: model.action.label, onClick: actions.takeSiteOnline };
+  }
+
+  if (model.tone === 'error') {
+    toast.error(model.message, {
+      ...(model.description ? { description: model.description } : {}),
+    });
+    return;
   }
 
   toast.success(model.message, {
@@ -280,6 +288,19 @@ function PageFlowBody({ siteId, site, file, collection, onClose }: PageFlowBodyP
       }
     }
 
+    let syncFailure: string | null = null;
+    if (siteState.kind === 'cloud' || remoteSiteId) {
+      try {
+        await getSyncEngine().syncNow(siteId);
+        const entry = useServicesSyncStore.getState().statuses[siteId];
+        if (entry && entry.status !== 'synced' && entry.status !== 'syncing') {
+          syncFailure = entry.detail?.trim() || 'Sync failed.';
+        }
+      } catch (failure) {
+        syncFailure = failure instanceof ServiceError ? failure.message : 'Sync failed.';
+      }
+    }
+
     setPublishing(false);
 
     const model = buildPagePublishToast({
@@ -293,6 +314,7 @@ function PageFlowBody({ siteId, site, file, collection, onClose }: PageFlowBodyP
             ? 'online'
             : 'offline',
       onlineFailed,
+      syncFailure,
       pageUrl: absoluteUrl(siteState.siteUrl, reviewAddress),
     });
 
