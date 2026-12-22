@@ -1,6 +1,6 @@
 // src/features/viewer/components/SiteViewer.tsx
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import { Link } from 'react-router-dom';
 
@@ -19,6 +19,31 @@ import { Button } from '@/core/components/ui/button';
 import { Edit3 } from 'lucide-react';
 import Loader from '@/core/components/ui/Loader';
 
+/** Whether `path` is an in-app route of this site's viewer, without traversal or another site. */
+function isSiteViewPath(path: string, siteId: string): boolean {
+  if (!siteId || path.includes('\\')) return false;
+  const root = `/sites/${siteId}/view`;
+  if (path !== root && !path.startsWith(`${root}/`)) return false;
+
+  let url: URL;
+  try {
+    url = new URL(path, window.location.origin);
+  } catch {
+    return false;
+  }
+  if (url.origin !== window.location.origin) return false;
+  if (url.pathname !== root && !url.pathname.startsWith(`${root}/`)) return false;
+
+  try {
+    const decoded = decodeURIComponent(url.pathname);
+    if (decoded !== root && !decoded.startsWith(`${root}/`)) return false;
+    if (decoded.split('/').some((segment) => segment === '.' || segment === '..')) return false;
+  } catch {
+    return false;
+  }
+  return true;
+}
+
 export default function SiteViewer() {
   // --- 1. Use react-router-dom hooks ---
   const { siteId = '' } = useParams<{ siteId: string }>();
@@ -31,6 +56,7 @@ export default function SiteViewer() {
   const [htmlContent, setHtmlContent] = useState<string>('');
   const [isInitialLoad, setIsInitialLoad] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
 
   // The base path for the viewer, used to calculate relative paths
   const viewRootPath = `/sites/${siteId}/view`;
@@ -191,16 +217,20 @@ export default function SiteViewer() {
   // This effect listens for messages from the iframe to update the browser's URL bar.
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
-      // Accept messages from same-origin OR from sandboxed iframe (null origin)
-      if (event.origin !== window.location.origin && event.origin !== 'null') return;
+      // Only the preview frame may steer the parent's route.
+      if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
 
-      const { type, path } = event.data;
-      if (type === 'SIGNUM_NAVIGATE' && typeof path === 'string' && path.trim() !== '') {
-        // Only navigate if the path is actually different to prevent infinite loops
-        if (path !== location.pathname) {
-          console.log('[SiteViewer] Navigating to:', path);
-          navigate(path);
-        }
+      const data: unknown = event.data;
+      if (!data || typeof data !== 'object') return;
+      const { type, path } = data as { type?: unknown; path?: unknown };
+      if (type !== 'SIGNUM_NAVIGATE' || typeof path !== 'string') return;
+
+      const target = path.trim();
+      if (!isSiteViewPath(target, siteId)) return;
+      // Only navigate if the path is actually different to prevent infinite loops
+      if (target !== location.pathname) {
+        console.log('[SiteViewer] Navigating to:', target);
+        navigate(target);
       }
     };
 
@@ -208,7 +238,7 @@ export default function SiteViewer() {
     return () => window.removeEventListener('message', handleMessage);
 
     // We don't need the 'popstate' listener anymore because `useLocation` from react-router-dom handles it.
-  }, [location.pathname, navigate]);
+  }, [location.pathname, navigate, siteId]);
 
 
   // Sandbox attributes remain the same
@@ -241,6 +271,7 @@ export default function SiteViewer() {
   // The iframe itself is unchanged
   return (
     <iframe
+      ref={iframeRef}
       srcDoc={htmlContent}
       title={site?.manifest.title || 'Site Preview'}
       className="w-full h-full border-0"
