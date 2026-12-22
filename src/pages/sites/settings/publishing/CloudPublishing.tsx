@@ -146,6 +146,7 @@ export default function CloudPublishing({ siteId, siteName, address }: CloudPubl
     }
   };
 
+  const isEditor = syncState?.role === 'editor';
   const status = statusEntry?.status ?? syncState?.status ?? 'synced';
   const skipped = statusEntry?.skipped ?? [];
   const tooLarge = skipped.filter((file) => file.reason === 'too_large');
@@ -155,18 +156,22 @@ export default function CloudPublishing({ siteId, siteName, address }: CloudPubl
 
   return (
     <div className="space-y-6">
-      <section className="space-y-2" aria-label="Address">
-        <h2 className="text-lg font-semibold">Address</h2>
-        {host && address ? (
-          <a className="text-sm underline underline-offset-4" href={address} target="_blank" rel="noopener noreferrer">
-            {host}
-          </a>
-        ) : (
-          <p className="text-sm text-muted-foreground">No address yet.</p>
-        )}
-      </section>
+      {!isEditor ? (
+        <>
+          <section className="space-y-2" aria-label="Address">
+            <h2 className="text-lg font-semibold">Address</h2>
+            {host && address ? (
+              <a className="text-sm underline underline-offset-4" href={address} target="_blank" rel="noopener noreferrer">
+                {host}
+              </a>
+            ) : (
+              <p className="text-sm text-muted-foreground">No address yet.</p>
+            )}
+          </section>
 
-      <hr />
+          <hr />
+        </>
+      ) : null}
 
       <section className="space-y-2" aria-label="Account">
         <h2 className="text-lg font-semibold">Account</h2>
@@ -234,46 +239,52 @@ export default function CloudPublishing({ siteId, siteName, address }: CloudPubl
         )}
       </section>
 
-      <hr />
+      {!isEditor ? (
+        <>
+          <hr />
 
-      <section className="space-y-3" aria-label="Local copy">
-        <h2 className="text-lg font-semibold">Local copy</h2>
-        <p className="text-sm text-muted-foreground">
-          Make a separate copy of this site on this device. It does not sync, and the cloud site is untouched.
-        </p>
-        <Button variant="outline" onClick={() => void handleDownloadCopy()}>Download a local copy</Button>
-      </section>
+          <section className="space-y-3" aria-label="Local copy">
+            <h2 className="text-lg font-semibold">Local copy</h2>
+            <p className="text-sm text-muted-foreground">
+              Make a separate copy of this site on this device. It does not sync, and the cloud site is untouched.
+            </p>
+            <Button variant="outline" onClick={() => void handleDownloadCopy()}>Download a local copy</Button>
+          </section>
 
-      <hr />
+          <hr />
 
-      <section className="space-y-3" aria-label="Remove from Sparktype Cloud">
-        <h2 className="text-lg font-semibold">Remove from Sparktype Cloud</h2>
-        <p className="text-sm text-muted-foreground">
-          The site goes offline and its address stops working. The site stays on this device.
-        </p>
-        <Button variant="destructive" disabled={isBusy} onClick={() => setIsConfirmingRemove(true)}>
-          Remove from Sparktype Cloud
-        </Button>
-      </section>
+          <section className="space-y-3" aria-label="Remove from Sparktype Cloud">
+            <h2 className="text-lg font-semibold">Remove from Sparktype Cloud</h2>
+            <p className="text-sm text-muted-foreground">
+              The site goes offline and its address stops working. The site stays on this device.
+            </p>
+            <Button variant="destructive" disabled={isBusy} onClick={() => setIsConfirmingRemove(true)}>
+              Remove from Sparktype Cloud
+            </Button>
+          </section>
+        </>
+      ) : null}
 
       {pageMessage && <p role="alert" className="text-sm text-destructive">{pageMessage}</p>}
 
-      <AlertDialog open={isConfirmingRemove} onOpenChange={(open) => { if (!isBusy) setIsConfirmingRemove(open); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Remove {siteName} from Sparktype Cloud?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The site goes offline and its address stops working. The site stays on this device, and you can move it to Sparktype Cloud again later.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isBusy}>Cancel</AlertDialogCancel>
-            <Button variant="destructive" disabled={isBusy} onClick={() => void handleRemove()}>
-              Remove from Sparktype Cloud
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {!isEditor ? (
+        <AlertDialog open={isConfirmingRemove} onOpenChange={(open) => { if (!isBusy) setIsConfirmingRemove(open); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Remove {siteName} from Sparktype Cloud?</AlertDialogTitle>
+              <AlertDialogDescription>
+                The site goes offline and its address stops working. The site stays on this device, and you can move it to Sparktype Cloud again later.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={isBusy}>Cancel</AlertDialogCancel>
+              <Button variant="destructive" disabled={isBusy} onClick={() => void handleRemove()}>
+                Remove from Sparktype Cloud
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : null}
 
       <SignInDialog open={isSignInOpen} onOpenChange={setIsSignInOpen} />
     </div>

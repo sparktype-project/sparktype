@@ -6,24 +6,61 @@ import { useServicesSyncStore } from '@/core/services/sync/servicesSyncStore';
 import { ConflictDialog } from '../ConflictDialog';
 import { ServicesSyncIndicator } from '../ServicesSyncIndicator';
 
-const { resolveConflictsMock } = vi.hoisted(() => ({
+const { resolveConflictsMock, listRevisionsMock, getSyncStateMock } = vi.hoisted(() => ({
   resolveConflictsMock: vi.fn(),
+  listRevisionsMock: vi.fn(),
+  getSyncStateMock: vi.fn(),
 }));
 
 vi.mock('../engineInstance', () => ({
   getSyncEngine: () => ({ resolveConflicts: resolveConflictsMock }),
+  getServiceClient: () => ({ listRevisions: listRevisionsMock }),
   getServiceBaseUrl: () => 'http://service.test',
+}));
+
+vi.mock('@/core/services/sync/syncState', () => ({
+  servicesSyncState: { get: getSyncStateMock },
 }));
 
 describe('ConflictDialog', () => {
   beforeEach(() => {
     resolveConflictsMock.mockReset();
     resolveConflictsMock.mockResolvedValue(undefined);
+    listRevisionsMock.mockReset();
+    listRevisionsMock.mockResolvedValue([]);
+    getSyncStateMock.mockReset();
+    getSyncStateMock.mockResolvedValue({ remoteSiteId: 'remote-1' });
     useServicesSyncStore.setState({
       statuses: {
         'site-a': { status: 'conflict', conflicts: ['content/a.md', 'content/b.md'] },
       },
     });
+  });
+
+  test('names the author of the remote revision', async () => {
+    listRevisionsMock.mockResolvedValue([
+      { number: 4, author: { name: 'Alex Rivera', isYou: false } },
+      { number: 3, author: { name: 'Sam Taylor', isYou: true } },
+    ]);
+    render(<ConflictDialog siteId="site-a" open onOpenChange={vi.fn()} />);
+
+    expect(await screen.findAllByText('Use the version from Alex Rivera')).toHaveLength(2);
+    expect(screen.queryByText('Use the version from Sparktype Services')).not.toBeInTheDocument();
+  });
+
+  test('falls back to the current wording when the author is not known', async () => {
+    listRevisionsMock.mockResolvedValue([{ number: 4, author: null }]);
+    render(<ConflictDialog siteId="site-a" open onOpenChange={vi.fn()} />);
+
+    expect(await screen.findAllByText('Use the version from Sparktype Services')).toHaveLength(2);
+    expect(screen.queryByText(/Use the version from Alex/)).not.toBeInTheDocument();
+  });
+
+  test('falls back to the current wording when revisions cannot be loaded', async () => {
+    listRevisionsMock.mockRejectedValue(new Error('offline'));
+    render(<ConflictDialog siteId="site-a" open onOpenChange={vi.fn()} />);
+
+    expect(await screen.findAllByText('Use the version from Sparktype Services')).toHaveLength(2);
   });
 
   test('sends the chosen resolution per path and keeps Resolve disabled until every path has a choice', async () => {

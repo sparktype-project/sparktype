@@ -179,6 +179,23 @@ describe('useSiteRows', () => {
     expect(result.current.counts).toEqual({ total: 1, cloud: 1, local: 0 });
   });
 
+  test('passes a shared site’s role and owner name through to the row', async () => {
+    appState.sites = [{ siteId: 'local-1', manifest: { siteId: 'local-1', title: 'Harbour Cafe' } }];
+    accountState.remoteSites = [remoteSite({ role: 'editor', ownerName: 'Sam Taylor' })];
+    listSiteIdsMock.mockResolvedValue(['local-1']);
+    getSyncEntryMock.mockImplementation(async () => syncEntry({ role: 'editor' }));
+
+    const { result } = renderHook(() => useSiteRows());
+
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+    expect(result.current.rows[0]).toMatchObject({
+      kind: 'cloud',
+      role: 'editor',
+      ownerName: 'Sam Taylor',
+    });
+    expect(result.current.rows[0].address).toBeUndefined();
+  });
+
   test('the live status store feeds the sync chip, not the online status', async () => {
     appState.sites = [{ siteId: 'local-1', manifest: { siteId: 'local-1', title: 'Harbour Cafe' } }];
     accountState.remoteSites = [remoteSite()];

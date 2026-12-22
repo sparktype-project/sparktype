@@ -7,7 +7,7 @@
  * inputs below, and passes `now`, so every rule here is table-testable.
  */
 
-import type { RemoteSite } from '@/core/services/sync/serviceClient';
+import type { RemoteSite, SiteRole } from '@/core/services/sync/serviceClient';
 import { isHttpUrl } from '@/core/services/sync/safeUrl';
 import { isForeignOwner, type SyncStatus } from '@/core/services/sync/syncState';
 
@@ -30,6 +30,8 @@ export interface SiteSyncState {
   remoteSiteId: string;
   /** The account that linked the site, when the sync record stores one. */
   ownerId?: string;
+  /** The signed-in account's role on the cloud site; a missing role means `owner`. */
+  role?: SiteRole;
   status: SyncStatus;
   lastSyncedAt?: number;
   lastError?: string;
@@ -94,6 +96,10 @@ export interface SiteRow {
   localSiteId?: string;
   remoteSiteId?: string;
   name: string;
+  /** The signed-in account's role on a cloud site; local rows have no role. */
+  role?: SiteRole;
+  /** The owner's display name for a shared (editor) site. */
+  ownerName?: string;
   address?: SiteRowAddress;
   subline?: string;
   status?: SiteRowStatus;
@@ -206,8 +212,25 @@ function localActions(): SiteRowActions {
 function cloudActions(
   hasAddress: boolean,
   hasLocalCopy: boolean,
-  status?: SiteRowStatus,
+  status: SiteRowStatus | undefined,
+  role: SiteRole,
 ): SiteRowActions {
+  if (role === 'editor') {
+    // An editor edits and publishes the site, but the owner keeps its address, online state and
+    // the delete button. The address is hidden, so Visit has nothing to open either.
+    return {
+      open: true,
+      visit: false,
+      settings: hasLocalCopy,
+      downloadLocalCopy: false,
+      moveToCloud: false,
+      export: false,
+      delete: false,
+      takeOnline: false,
+      takeOffline: false,
+    };
+  }
+
   return {
     open: true,
     visit: hasAddress,
@@ -223,15 +246,26 @@ function cloudActions(
   };
 }
 
-function cloudStatus(account: AccountSummary, remote: RemoteSite, now: Date): SiteRowStatus {
-  if (account.billingBanner?.kind === 'suspended') {
+function cloudStatus(
+  account: AccountSummary,
+  remote: RemoteSite,
+  now: Date,
+  role: SiteRole,
+): SiteRowStatus {
+  // The owner's billing state is theirs alone; an editor must not learn about a suspension.
+  if (role !== 'editor' && account.billingBanner?.kind === 'suspended') {
     return { label: 'Suspended', tone: 'error', note: 'Offline. Read only.' };
   }
   return statusFromOnline(remote, now);
 }
 
-function remoteOnlyStatus(account: AccountSummary, remote: RemoteSite, now: Date): SiteRowStatus {
-  if (account.billingBanner?.kind === 'suspended') {
+function remoteOnlyStatus(
+  account: AccountSummary,
+  remote: RemoteSite,
+  now: Date,
+  role: SiteRole,
+): SiteRowStatus {
+  if (role !== 'editor' && account.billingBanner?.kind === 'suspended') {
     return { label: 'Suspended', tone: 'error', note: 'Offline. Read only.' };
   }
   return statusFromOnline(remote, now);
@@ -247,14 +281,18 @@ function statusFromOnline(remote: RemoteSite, now: Date): SiteRowStatus {
   return { label: 'Live', tone: 'live' };
 }
 
-function syncChip(account: AccountSummary, sync: SiteSyncState): SiteRowSync | undefined {
+function syncChip(
+  account: AccountSummary,
+  sync: SiteSyncState,
+  role: SiteRole,
+): SiteRowSync | undefined {
   if (sync.status === 'offline') {
     return { label: "Not synced, you're offline", tone: 'warning' };
   }
   if (sync.status === 'signed-out' || account.status === 'signed-out') {
     return { label: 'Sign in to sync', tone: 'warning' };
   }
-  if (account.billingBanner?.kind === 'suspended') {
+  if (role !== 'editor' && account.billingBanner?.kind === 'suspended') {
     return { label: 'Not synced, payment needed', tone: 'warning' };
   }
   if (sync.status === 'conflict') {
@@ -326,9 +364,17 @@ function cloudRow(
 ): TimedRow {
   const remoteUpdated = remote ? toTime(remote.updatedAt) : null;
   const localUpdated = toTime(local.updatedAt);
-  const address = remote ? addressOf(remote) : undefined;
-  const status = remote ? cloudStatus(account, remote, now) : undefined;
-  const syncState = syncChip(account, sync);
+  const role: SiteRole = remote
+    ? remote.role === 'editor'
+      ? 'editor'
+      : 'owner'
+    : sync.role === 'editor'
+      ? 'editor'
+      : 'owner';
+  const ownerName = role === 'editor' ? remote?.ownerName : undefined;
+  const address = remote && role !== 'editor' ? addressOf(remote) : undefined;
+  const status = remote ? cloudStatus(account, remote, now, role) : undefined;
+  const syncState = syncChip(account, sync, role);
   const remoteSiteId = sync.remoteSiteId || undefined;
   const online = remote ? remote.online === true : undefined;
   const siteUrl = address?.href;
@@ -345,6 +391,8 @@ function cloudRow(
       localSiteId: local.id,
       ...(remoteSiteId ? { remoteSiteId } : {}),
       name: local.name,
+      role,
+      ...(ownerName ? { ownerName } : {}),
       ...(address ? { address } : {}),
       ...(status ? { status } : {}),
       ...(syncState ? { sync: syncState } : {}),
@@ -355,15 +403,17 @@ function cloudRow(
         remoteUpdated !== null
           ? publishedText(remoteUpdated, published, now)
           : editedText(local.updatedAt, now),
-      actions: cloudActions(Boolean(address), true, status),
+      actions: cloudActions(Boolean(address), true, status, role),
     },
     updated: remoteUpdated ?? localUpdated,
   };
 }
 
 function remoteOnlyRow(remote: RemoteSite, account: AccountSummary, now: Date): TimedRow {
-  const address = addressOf(remote);
-  const status = remoteOnlyStatus(account, remote, now);
+  const role: SiteRole = remote.role === 'editor' ? 'editor' : 'owner';
+  const ownerName = role === 'editor' ? remote.ownerName : undefined;
+  const address = role === 'editor' ? undefined : addressOf(remote);
+  const status = remoteOnlyStatus(account, remote, now, role);
   const updated = toTime(remote.updatedAt);
   const siteUrl = address?.href;
   const published = remote.liveRevision != null && isOnlineStatus(status);
@@ -374,13 +424,15 @@ function remoteOnlyRow(remote: RemoteSite, account: AccountSummary, now: Date): 
       kind: 'cloud-remote-only',
       remoteSiteId: remote.id,
       name: remote.name,
+      role,
+      ...(ownerName ? { ownerName } : {}),
       ...(address ? { address } : {}),
       subline: 'Not on this device yet',
       ...(status ? { status } : {}),
       online: remote.online === true,
       ...(siteUrl ? { siteUrl } : {}),
       updatedText: updated !== null ? publishedText(remote.updatedAt, published, now) : '',
-      actions: cloudActions(Boolean(address), false, status),
+      actions: cloudActions(Boolean(address), false, status, role),
     },
     updated,
   };
@@ -440,6 +492,16 @@ export function buildSiteRows({
 /** Every row kind that counts as a cloud site. */
 export function countCloudSites(rows: SiteRow[]): number {
   return rows.filter((row) => row.kind !== 'local').length;
+}
+
+/**
+ * Whether the account's billing banner belongs on the sites page. An account that only edits
+ * someone else's sites is not the payer, so its billing state is never shown there.
+ */
+export function canSeeBillingBanner(rows: SiteRow[]): boolean {
+  const cloudRows = rows.filter((row) => row.kind !== 'local');
+  if (cloudRows.length === 0) return true;
+  return cloudRows.some((row) => (row.role ?? 'owner') === 'owner');
 }
 
 /**

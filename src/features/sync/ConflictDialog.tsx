@@ -15,7 +15,8 @@ import {
   DialogTitle,
 } from '@/core/components/ui/dialog';
 import { useServicesSyncStore } from '@/core/services/sync/servicesSyncStore';
-import { getSyncEngine } from './engineInstance';
+import { servicesSyncState } from '@/core/services/sync/syncState';
+import { getServiceClient, getSyncEngine } from './engineInstance';
 
 type ConflictChoice = 'keep-local' | 'accept-remote';
 
@@ -38,6 +39,7 @@ export function ConflictDialog({ siteId, open, onOpenChange }: ConflictDialogPro
   const [choices, setChoices] = useState<Record<string, ConflictChoice>>({});
   const [isResolving, setIsResolving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [remoteAuthor, setRemoteAuthor] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -46,6 +48,37 @@ export function ConflictDialog({ siteId, open, onOpenChange }: ConflictDialogPro
       setIsResolving(false);
     }
   }, [open]);
+
+  // Name who made the remote revision when the service can say; otherwise the wording falls
+  // back to Sparktype Services. A failed lookup changes nothing about the conflict.
+  useEffect(() => {
+    if (!open) {
+      setRemoteAuthor(null);
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const record = await servicesSyncState.get(siteId);
+        if (!record || cancelled) return;
+        const revisions = await getServiceClient().listRevisions(record.remoteSiteId);
+        if (cancelled) return;
+        const latest = revisions.reduce<(typeof revisions)[number] | null>(
+          (best, revision) => (!best || revision.number > best.number ? revision : best),
+          null,
+        );
+        const name = latest?.author?.name?.trim();
+        if (name) setRemoteAuthor(name);
+      } catch {
+        // Fall back to the generic wording.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, siteId]);
 
   // A path that is no longer conflicting cannot be resolved; drop only its stale choice so the
   // choices for the paths that still conflict survive a status change or a refreshed list.
@@ -61,6 +94,9 @@ export function ConflictDialog({ siteId, open, onOpenChange }: ConflictDialogPro
 
   const allChosen =
     conflicts.length > 0 && conflicts.every((path) => Boolean(choices[path]));
+  const remoteLabel = remoteAuthor
+    ? `Use the version from ${remoteAuthor}`
+    : 'Use the version from Sparktype Services';
 
   const choose = (path: string, choice: ConflictChoice) => {
     setChoices((current) => ({ ...current, [path]: choice }));
@@ -132,7 +168,7 @@ export function ConflictDialog({ siteId, open, onOpenChange }: ConflictDialogPro
                       className="h-4 w-4"
                     />
                     <label htmlFor={`${path}-accept-remote`} className="text-sm">
-                      Use the version from Sparktype Services
+                      {remoteLabel}
                     </label>
                   </div>
                 </div>

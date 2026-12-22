@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ServiceError } from '@/core/services/sync/serviceClient';
 import { mapSiteOnlineError } from '../siteOnlineError';
 import {
+  OWNER_UNAVAILABLE,
   SITE_NOT_READY,
   SITE_ONLINE_FAILED,
   SITE_SUSPENDED,
@@ -20,6 +21,14 @@ describe('mapSiteOnlineError', () => {
       message: SITE_SUSPENDED,
       fixBilling: true,
     });
+  });
+
+  it('says the owner is unavailable and offers no billing action', () => {
+    expect(mapSiteOnlineError(new ServiceError('owner_unavailable', 403))).toEqual({
+      message: OWNER_UNAVAILABLE,
+      fixBilling: false,
+    });
+    expect(OWNER_UNAVAILABLE).toBe("Changes can't be published right now. Contact the site owner");
   });
 
   it('asks for another try when the service is offline or failing', () => {

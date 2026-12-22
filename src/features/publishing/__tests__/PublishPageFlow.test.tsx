@@ -284,6 +284,30 @@ describe('PublishPageFlow review rows', () => {
     ).toBeInTheDocument();
   });
 
+  test('an editor has no online switch or billing row on a shared site', async () => {
+    h.online = { ...CLOUD_OFFLINE, role: 'editor' };
+    h.remoteSiteId = h.client.addSite('Test').id;
+    const user = userEvent.setup();
+    renderFlow();
+
+    await openReview(user);
+
+    expect(screen.queryByText('Make site live too')).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Make site live too' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Fix billing' })).not.toBeInTheDocument();
+  });
+
+  test('an editor of a suspended site sees no suspension or billing row', async () => {
+    h.online = { ...CLOUD_OFFLINE, role: 'editor', suspended: true };
+    const user = userEvent.setup();
+    renderFlow();
+
+    await openReview(user);
+
+    expect(screen.queryByText('Your site is suspended')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Fix billing' })).not.toBeInTheDocument();
+  });
+
   test('a cloud online site has no site row', async () => {
     h.online = CLOUD_ONLINE;
     const user = userEvent.setup();

@@ -461,6 +461,28 @@ describe('MoveToCloudDialog', () => {
     expect(await screen.findByRole('heading', { name: 'Payment needed' })).toBeInTheDocument();
   });
 
+  test('cloud_sites_not_allowed explains the block and leaves the site on this device', async () => {
+    connectMock.mockRejectedValue(new ServiceError('cloud_sites_not_allowed', 403));
+    const user = userEvent.setup();
+    renderDialog();
+
+    expect(await screen.findByText(/is available/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Move to Sparktype Cloud' }));
+
+    expect(
+      await screen.findByRole('heading', {
+        name: "Cloud sites aren't available on this account yet",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('This site stays on this device. You can keep working on it here.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('Address')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Move to Sparktype Cloud' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onOpenChangeMock).toHaveBeenCalledWith(false);
+  });
+
   test('unauthorized asks to sign in again and keeps the intent', async () => {
     connectMock.mockRejectedValue(new ServiceError('unauthorized', 401));
     const user = userEvent.setup();

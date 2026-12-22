@@ -13,12 +13,24 @@ export interface SiteOnlineState {
   suspended: boolean;
   siteUrl: string | null;
   goingOnline: boolean;
+  /** The signed-in account's role on the cloud site; missing means `owner`. */
+  role?: 'owner' | 'editor';
+  /** The owner's display name for a shared site. */
+  ownerName?: string;
 }
 
 export { GOING_ONLINE_WINDOW_MS };
 
 export function deriveSiteOnlineState(
-  remote: { online?: boolean; onlineAt?: string | null; url?: string } | undefined,
+  remote:
+    | {
+        online?: boolean;
+        onlineAt?: string | null;
+        url?: string;
+        role?: 'owner' | 'editor';
+        ownerName?: string;
+      }
+    | undefined,
   suspended: boolean,
   now: number,
 ): SiteOnlineState {
@@ -26,7 +38,15 @@ export function deriveSiteOnlineState(
   const online = remote.online === true && !suspended;
   const onlineAt = remote.onlineAt ? Date.parse(remote.onlineAt) : Number.NaN;
   const goingOnline = online && Number.isFinite(onlineAt) && now - onlineAt < GOING_ONLINE_WINDOW_MS;
-  return { kind: 'cloud', online, suspended, siteUrl: remote.url ?? null, goingOnline };
+  return {
+    kind: 'cloud',
+    online,
+    suspended,
+    siteUrl: remote.url ?? null,
+    goingOnline,
+    ...(remote.role === 'editor' ? { role: 'editor' as const } : {}),
+    ...(remote.ownerName ? { ownerName: remote.ownerName } : {}),
+  };
 }
 
 /** The online state for one local site id, from its row in the sites model. */
@@ -43,5 +63,7 @@ export function useSiteOnlineState(siteId: string): SiteOnlineState {
     suspended,
     siteUrl: row.siteUrl ?? null,
     goingOnline: row.status?.label === 'Going live',
+    ...(row.role === 'editor' ? { role: 'editor' as const } : {}),
+    ...(row.ownerName ? { ownerName: row.ownerName } : {}),
   };
 }

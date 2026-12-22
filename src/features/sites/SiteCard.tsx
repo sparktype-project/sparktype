@@ -78,7 +78,15 @@ export function SiteCard({
 }: SiteCardProps) {
   const thumbnailUrl = useSiteThumbnail(row.localSiteId);
   const isCloud = row.kind !== 'local';
-  const suspended = row.status?.label === 'Suspended';
+  const isEditor = row.role === 'editor';
+  const suspended = !isEditor && row.status?.label === 'Suspended';
+  const showStatus = row.status !== undefined && !(isEditor && row.status.label === 'Suspended');
+  const showAddress = !isEditor && row.address !== undefined;
+  const sharedLabel = isEditor
+    ? row.ownerName
+      ? `Shared by ${row.ownerName}`
+      : 'Shared with you'
+    : null;
   const handleOpen = () => (row.kind === 'cloud-remote-only' ? onOpenRemote(row) : onOpen(row));
 
   return (
@@ -93,7 +101,7 @@ export function SiteCard({
         )}
       </div>
 
-      {row.status ? (
+      {showStatus && row.status ? (
         <span className="absolute left-2 top-2 flex items-center gap-1.5 rounded-full bg-background px-2.5 py-0.5 text-xs font-medium shadow-sm">
           <span className={cn('h-2 w-2 shrink-0 rounded-full', TONE_DOT[row.status.tone])} aria-hidden="true" />
           <span className={cn(suspended && 'text-destructive')}>{row.status.label}</span>
@@ -127,7 +135,11 @@ export function SiteCard({
             </button>
           </h3>
 
-          {row.address ? (
+          {sharedLabel ? (
+            <span className="truncate text-[13px] text-muted-foreground">{sharedLabel}</span>
+          ) : null}
+
+          {showAddress && row.address ? (
             <a
               href={row.address.href}
               target="_blank"
@@ -142,7 +154,7 @@ export function SiteCard({
             <span className="truncate text-[13px] text-muted-foreground">{row.subline}</span>
           ) : null}
 
-          {row.status?.note ? (
+          {showStatus && row.status?.note ? (
             <span className={cn('text-[13px]', row.status.tone === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
               {row.status.note}
             </span>
@@ -191,7 +203,7 @@ export function SiteCard({
                 Edit site
               </DropdownMenuItem>
             ) : null}
-            {row.actions.visit && row.address ? (
+            {!isEditor && row.actions.visit && row.address ? (
               <DropdownMenuItem onSelect={() => onVisit(row)}>
                 <ExternalLink className="h-4 w-4" aria-hidden="true" />
                 Visit site
@@ -203,19 +215,19 @@ export function SiteCard({
                 Site settings
               </DropdownMenuItem>
             ) : null}
-            {row.actions.takeOnline ? (
+            {!isEditor && row.actions.takeOnline ? (
               <DropdownMenuItem onSelect={() => onTakeOnline(row)}>
                 <Globe className="h-4 w-4" aria-hidden="true" />
                 Go live
               </DropdownMenuItem>
             ) : null}
-            {row.actions.takeOffline ? (
+            {!isEditor && row.actions.takeOffline ? (
               <DropdownMenuItem onSelect={() => onTakeOffline(row)}>
                 <Power className="h-4 w-4" aria-hidden="true" />
                 Unpublish site
               </DropdownMenuItem>
             ) : null}
-            {row.actions.downloadLocalCopy ? (
+            {!isEditor && row.actions.downloadLocalCopy ? (
               <DropdownMenuItem onSelect={() => onDownloadLocalCopy(row)}>
                 <Download className="h-4 w-4" aria-hidden="true" />
                 Download a local copy
@@ -233,7 +245,7 @@ export function SiteCard({
                 Back up site
               </DropdownMenuItem>
             ) : null}
-            {row.actions.delete ? (
+            {!isEditor && row.actions.delete ? (
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem variant="destructive" onSelect={() => onDelete(row)}>

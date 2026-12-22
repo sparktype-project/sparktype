@@ -70,6 +70,22 @@ export function SiteStatusBadge({ siteId }: SiteStatusBadgeProps) {
 
   if (state.kind !== 'cloud') return null;
 
+  // An editor cannot switch the site's online state, and the owner's address, billing and
+  // suspension are the owner's business: show the live state as plain text only.
+  if (state.role === 'editor') {
+    if (state.suspended) return null;
+    const online = state.online;
+    return (
+      <span className="flex items-center gap-1.5 px-2 text-sm font-medium text-muted-foreground">
+        <span
+          className={cn('h-2 w-2 shrink-0 rounded-full', online ? 'bg-emerald-500' : 'bg-muted-foreground')}
+          aria-hidden="true"
+        />
+        {online ? 'Live' : 'Unpublished'}
+      </span>
+    );
+  }
+
   const status: SiteStatus = state.suspended ? 'suspended' : state.online ? 'online' : 'offline';
   const label = STATUS_LABEL[status];
   const address = addressLabel(state.siteUrl);

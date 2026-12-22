@@ -797,6 +797,32 @@ describe('CreateSiteDialog', () => {
     ).not.toBeInTheDocument();
   });
 
+  test('cloud_sites_not_allowed explains the block and still offers a site on this device', async () => {
+    connectMock.mockRejectedValue(new ServiceError('cloud_sites_not_allowed', 403));
+    const user = await openCloudReady();
+
+    await user.click(screen.getByRole('button', { name: 'Create site' }));
+
+    expect(
+      await screen.findByText("Cloud sites aren't available on this account yet."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /On this device/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(screen.getByRole('radio', { name: /On Sparktype Cloud/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(deleteSiteAndStateMock).toHaveBeenCalledWith('site-1');
+
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByText('Name your site')).toBeInTheDocument();
+    expect(screen.getByLabelText('Site name')).toHaveValue('Harbour café');
+    await user.click(screen.getByRole('button', { name: 'Create site' }));
+    await waitFor(() => expect(createLocalSiteMock).toHaveBeenCalledWith({ title: 'Harbour café' }));
+  });
+
   test('email_not_verified opens the verify dialog instead of a generic error', async () => {
     useAccountStore.setState({ email: 'alex@example.com' });
     connectMock.mockRejectedValue(new ServiceError('email_not_verified', 403));

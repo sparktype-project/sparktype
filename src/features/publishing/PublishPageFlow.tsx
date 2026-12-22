@@ -172,8 +172,11 @@ function PageFlowBody({ siteId, site, file, collection, onClose }: PageFlowBodyP
     ? `/sites/${siteId}/collections/${collection.id}`
     : `/sites/${siteId}/pages`;
 
-  const showSiteRow = siteState.kind === 'cloud' && !siteState.online && !siteState.suspended;
-  const showSuspendedRow = siteState.kind === 'cloud' && siteState.suspended;
+  const isEditor = siteState.role === 'editor';
+  // Taking the site online is the owner's choice, and the owner's billing state is not shown.
+  const showSiteRow =
+    !isEditor && siteState.kind === 'cloud' && !siteState.online && !siteState.suspended;
+  const showSuspendedRow = !isEditor && siteState.kind === 'cloud' && siteState.suspended;
 
   const whenLabel = (() => {
     if (when === 'scheduled') {

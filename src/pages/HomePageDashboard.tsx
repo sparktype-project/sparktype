@@ -61,7 +61,7 @@ import {
 } from '@/features/sites/siteToasts';
 import { deleteCloudSite, DeviceCopyNotDeletedError } from '@/features/sites/deleteCloudSite';
 import { downloadRemoteSite } from '@/features/sites/downloadRemoteSite';
-import { filterRows, type SiteFilter, type SiteRow } from '@/features/sites/siteRows';
+import { canSeeBillingBanner, filterRows, type SiteFilter, type SiteRow } from '@/features/sites/siteRows';
 
 /** Shown when a destructive row action is confirmed after the site became a cloud site. */
 const CLOUD_ROW_NOTICE = 'This site is now on Sparktype Cloud. Remove it from its settings.';
@@ -510,6 +510,7 @@ export default function HomePageDashboard() {
   const showSearch = counts.total >= 5;
   const cloudUsage = cloudCountKnown ? `${cloudCount} of ${maxSites} cloud ${maxSites === 1 ? 'site' : 'sites'}` : null;
   const title = filter === 'cloud' ? 'Sparktype Cloud' : filter === 'local' ? 'On this device' : 'All sites';
+  const showBilling = billing !== null && canSeeBillingBanner(rows);
 
   const handleBackUpSites = () => {
     if (localRows.length === 1 && localRows[0].localSiteId) void exportBackup(localRows[0].localSiteId);
@@ -655,7 +656,7 @@ export default function HomePageDashboard() {
 
         <div className="flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-[1000px] space-y-6 p-6 md:p-10">
-            {billing ? <BillingBanner billing={billing} onFixBilling={() => void fixBilling()} /> : null}
+            {showBilling && billing ? <BillingBanner billing={billing} onFixBilling={() => void fixBilling()} /> : null}
 
             <div>
               <h1 className="text-3xl font-bold">{title}</h1>

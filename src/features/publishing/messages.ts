@@ -9,6 +9,7 @@ export const SITE_ONLINE_FAILED =
   "We couldn't make your site live. Check your connection and try again.";
 export const SITE_NOT_READY = "Your site isn't ready yet. Give it a minute and try again.";
 export const SITE_SUSPENDED = 'Your site is suspended.';
+export const OWNER_UNAVAILABLE = "Changes can't be published right now. Contact the site owner";
 export const SITE_ONLINE_VERIFY_REQUIRED =
   "Your site isn't live yet. Verify your email and try again.";
 export const SITE_ONLINE_SUCCESS = 'Your site is live';

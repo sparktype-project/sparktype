@@ -69,6 +69,7 @@ function mergeSyncStates(
     merged[siteId] = {
       remoteSiteId: entry.remoteSiteId,
       ...(entry.ownerId ? { ownerId: entry.ownerId } : {}),
+      ...(entry.role ? { role: entry.role } : {}),
       // The store is the freshest signal; storage is only the fallback after a reload.
       status: live[siteId]?.status ?? entry.status,
       ...(entry.lastSyncedAt !== null ? { lastSyncedAt: entry.lastSyncedAt } : {}),

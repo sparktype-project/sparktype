@@ -465,6 +465,21 @@ export default function PublishSiteFlow() {
     return <Navigate to={pagesPath} replace />;
   }
 
+  if (online.role === 'editor') {
+    return (
+      <FlowShell name={FLOW_NAME} title="Only the site owner can take this site online" onClose={close}>
+        <div className="mt-8 space-y-6">
+          <p className="text-sm text-muted-foreground">
+            You can still edit pages and publish them to the site.
+          </p>
+          <Button type="button" variant="secondary" onClick={close}>
+            Back to pages
+          </Button>
+        </div>
+      </FlowShell>
+    );
+  }
+
   if (inviteSignedOut) {
     return <ComingSoonFlow onClose={close} />;
   }

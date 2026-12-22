@@ -110,6 +110,7 @@ export function CreateSiteDialog({
   const [forcedLimit, setForcedLimit] = useState(false);
   const [forcedSuspended, setForcedSuspended] = useState(false);
   const [forcedPayment, setForcedPayment] = useState(false);
+  const [cloudNotAllowed, setCloudNotAllowed] = useState(false);
   const [availabilityOverride, setAvailabilityOverride] = useState<SlugAvailability | null>(null);
 
   const initialRef = useRef(initial);
@@ -142,6 +143,7 @@ export function CreateSiteDialog({
     setForcedLimit(false);
     setForcedSuspended(false);
     setForcedPayment(false);
+    setCloudNotAllowed(false);
     setAvailabilityOverride(null);
     setResumeCheckout(Boolean(start?.resumeCheckout && start.name && start.slug));
     creatingRef.current = false;
@@ -161,7 +163,7 @@ export function CreateSiteDialog({
   const limit = billing?.limits?.maxSites ?? 10;
   const limitReached = forcedLimit || refusalReason === 'site-limit';
   const lapsed = forcedSuspended || refusalReason === 'suspended';
-  const cloudDisabled = limitReached || lapsed;
+  const cloudDisabled = limitReached || lapsed || cloudNotAllowed;
   const needsPayment =
     forcedPayment || (billing?.enforced === true && billing.state === 'none');
 
@@ -351,6 +353,11 @@ export function CreateSiteDialog({
               return;
             case 'suspended':
               setForcedSuspended(true);
+              setKind('local');
+              setStep(1);
+              return;
+            case 'cloud_sites_not_allowed':
+              setCloudNotAllowed(true);
               setKind('local');
               setStep(1);
               return;
@@ -570,7 +577,18 @@ export function CreateSiteDialog({
                 </div>
               ) : null}
 
-              {!inviteOnly && limitReached && (
+              {!inviteOnly && cloudNotAllowed && (
+                <>
+                  <p className="mt-1 text-sm font-medium text-amber-600 dark:text-amber-400">
+                    Cloud sites aren&apos;t available on this account yet.
+                  </p>
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    You can still make a site on this device.
+                  </p>
+                </>
+              )}
+
+              {!inviteOnly && !cloudNotAllowed && limitReached && (
                 <>
                   <p className="mt-1 text-sm font-medium text-amber-600 dark:text-amber-400">
                     All {limit} cloud sites used
@@ -593,7 +611,7 @@ export function CreateSiteDialog({
                 </>
               )}
 
-              {!inviteOnly && !limitReached && lapsed && (
+              {!inviteOnly && !cloudNotAllowed && !limitReached && lapsed && (
                 <>
                   <p className="mt-1 text-sm font-medium text-amber-600 dark:text-amber-400">
                     Payment needed
@@ -615,7 +633,7 @@ export function CreateSiteDialog({
                 </>
               )}
 
-              {!inviteOnly && !limitReached && !lapsed && (
+              {!inviteOnly && !cloudNotAllowed && !limitReached && !lapsed && (
                 <>
                   <p className="mt-1 text-sm font-medium">{CLOUD_PRICE_LABEL}</p>
                   <p className="mt-2 text-sm text-muted-foreground">

@@ -61,6 +61,34 @@ describe('CloudPublishing', () => {
     useServicesSyncStore.setState({ statuses: {} });
   });
 
+  test('an editor sees no address, local copy or remove section', async () => {
+    getSyncStateMock.mockResolvedValue({ ...connectedState, role: 'editor' });
+    renderSection();
+    expect(await screen.findByText('person@example.com')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Address' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'notebook.sparktype.site' })).not.toBeInTheDocument();
+    expect(screen.queryByText('No address yet.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Download a local copy' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove from Sparktype Cloud' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Local copy' })).not.toBeInTheDocument();
+  });
+
+  test('an owner sees the address, local copy and remove section', async () => {
+    renderSection();
+    expect(await screen.findByRole('heading', { name: 'Address' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download a local copy' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove from Sparktype Cloud' })).toBeInTheDocument();
+  });
+
+  test('owner_unavailable shows the exact plain message on Sync now', async () => {
+    syncNowMock.mockRejectedValue(new ServiceError('owner_unavailable', 403));
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Sync now' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Changes can't be published right now. Contact the site owner",
+    );
+  });
+
   test('shows the address as a link that opens the live site', async () => {
     renderSection();
     const link = await screen.findByRole('link', { name: 'notebook.sparktype.site' });

@@ -103,6 +103,7 @@ export function MoveToCloudDialog({
   const [forcedLimit, setForcedLimit] = useState(false);
   const [forcedSuspended, setForcedSuspended] = useState(false);
   const [forcedPayment, setForcedPayment] = useState(false);
+  const [cloudNotAllowed, setCloudNotAllowed] = useState(false);
   const [isSignInOpen, setIsSignInOpen] = useState(false);
   const [isVerifyOpen, setIsVerifyOpen] = useState(false);
   const [startingPayment, setStartingPayment] = useState(false);
@@ -134,6 +135,7 @@ export function MoveToCloudDialog({
     setForcedLimit(false);
     setForcedSuspended(false);
     setForcedPayment(false);
+    setCloudNotAllowed(false);
     setIsSignInOpen(false);
     setIsVerifyOpen(false);
     setStartingPayment(false);
@@ -152,7 +154,7 @@ export function MoveToCloudDialog({
   const needsPayment = forcedPayment || (billing?.enforced === true && billing.state === 'none');
 
   const checkedAvailability = useSlugAvailability(slug, {
-    enabled: open && view === 'choose' && !signedOut && !inviteOnly && !limitReached && !lapsed,
+    enabled: open && view === 'choose' && !signedOut && !inviteOnly && !cloudNotAllowed && !limitReached && !lapsed,
   });
   const availability = availabilityOverride ?? checkedAvailability;
 
@@ -227,6 +229,10 @@ export function MoveToCloudDialog({
             return;
           case 'suspended':
             setForcedSuspended(true);
+            setView('choose');
+            return;
+          case 'cloud_sites_not_allowed':
+            setCloudNotAllowed(true);
             setView('choose');
             return;
           case 'unauthorized':
@@ -362,7 +368,7 @@ export function MoveToCloudDialog({
     (!signedOut && !availableForMove);
 
   // The notice states end with their own Close; two controls with that name would confuse.
-  const noticeOnly = view === 'choose' && (limitReached || lapsed);
+  const noticeOnly = view === 'choose' && (limitReached || lapsed || cloudNotAllowed);
 
   const title =
     view === 'done'
@@ -371,9 +377,11 @@ export function MoveToCloudDialog({
         ? `Couldn't move ${site.name}`
         : view === 'uploading'
           ? `Moving ${site.name}`
-          : lapsed
-            ? 'Payment needed'
-            : `Move ${site.name} to Sparktype Cloud`;
+          : cloudNotAllowed
+            ? "Cloud sites aren't available on this account yet"
+            : lapsed
+              ? 'Payment needed'
+              : `Move ${site.name} to Sparktype Cloud`;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -391,14 +399,20 @@ export function MoveToCloudDialog({
             )}
             {title}
           </DialogTitle>
-          {view === 'choose' && !inviteOnly && !limitReached && !lapsed && (
+          {view === 'choose' && !inviteOnly && !cloudNotAllowed && !limitReached && !lapsed && (
             <DialogDescription>
               It stays on this device and starts syncing.
             </DialogDescription>
           )}
         </DialogHeader>
 
-        {view === 'choose' && limitReached && (
+        {view === 'choose' && cloudNotAllowed && (
+          <p className="text-sm text-muted-foreground">
+            This site stays on this device. You can keep working on it here.
+          </p>
+        )}
+
+        {view === 'choose' && !cloudNotAllowed && limitReached && (
           <div className="space-y-2">
             <p className="text-sm font-medium text-amber-600 dark:text-amber-400">
               All {limit} cloud sites used.
@@ -409,7 +423,7 @@ export function MoveToCloudDialog({
           </div>
         )}
 
-        {view === 'choose' && !limitReached && lapsed && (
+        {view === 'choose' && !cloudNotAllowed && !limitReached && lapsed && (
           <p className="text-sm text-muted-foreground">
             Your sites are offline. Fix your billing to create or move cloud sites.
           </p>
@@ -419,7 +433,7 @@ export function MoveToCloudDialog({
           <CloudComingSoon onHaveInvite={openInviteSignIn} />
         )}
 
-        {view === 'choose' && !inviteOnly && !limitReached && !lapsed && (
+        {view === 'choose' && !inviteOnly && !cloudNotAllowed && !limitReached && !lapsed && (
           <div className="space-y-4 pt-2">
             <AddressField
               value={slug}
@@ -516,13 +530,19 @@ export function MoveToCloudDialog({
         )}
 
         <DialogFooter className="sm:justify-end">
-          {view === 'choose' && limitReached && (
+          {view === 'choose' && cloudNotAllowed && (
             <Button type="button" onClick={() => handleOpenChange(false)}>
               Close
             </Button>
           )}
 
-          {view === 'choose' && !limitReached && lapsed && (
+          {view === 'choose' && !cloudNotAllowed && limitReached && (
+            <Button type="button" onClick={() => handleOpenChange(false)}>
+              Close
+            </Button>
+          )}
+
+          {view === 'choose' && !cloudNotAllowed && !limitReached && lapsed && (
             <>
               <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
                 Close
@@ -539,7 +559,7 @@ export function MoveToCloudDialog({
             </Button>
           )}
 
-          {view === 'choose' && !inviteOnly && !limitReached && !lapsed && (
+          {view === 'choose' && !inviteOnly && !cloudNotAllowed && !limitReached && !lapsed && (
             <>
               <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
                 Cancel

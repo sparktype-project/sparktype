@@ -1,5 +1,6 @@
 import {
   buildSiteRows,
+  canSeeBillingBanner,
   countCloudSites,
   filterRows,
   relativeTime,
@@ -165,6 +166,7 @@ describe('row kinds', () => {
       localSiteId: 'l1',
       remoteSiteId: 'r1',
       name: 'Harbour Cafe',
+      role: 'owner',
       address: { label: 'harbour-cafe.sparktype.site', href: 'https://harbour-cafe.sparktype.site' },
       status: { label: 'Live', tone: 'live' },
       online: true,
@@ -194,6 +196,7 @@ describe('row kinds', () => {
         kind: 'cloud-remote-only',
         remoteSiteId: 'r1',
         name: 'Harbour Cafe',
+        role: 'owner',
         address: { label: 'harbour-cafe.sparktype.site', href: 'https://harbour-cafe.sparktype.site' },
         subline: 'Not on this device yet',
         status: { label: 'Live', tone: 'live' },
@@ -271,6 +274,103 @@ describe('row kinds', () => {
 
     const mergedLong = cloudRow({ localSites: [localSite({ name: long })] });
     expect(mergedLong.name).toBe(long);
+  });
+});
+
+describe('roles', () => {
+  test('an owner row keeps the address, online switch, local copy and delete', () => {
+    const row = cloudRow();
+    expect(row.role).toBe('owner');
+    expect(row.ownerName).toBeUndefined();
+    expect(row.address).toBeDefined();
+    expect(row.actions).toMatchObject({
+      visit: true,
+      downloadLocalCopy: true,
+      delete: true,
+      takeOffline: true,
+    });
+  });
+
+  test('an editor row hides the address, online switch, local copy and delete and keeps editing', () => {
+    const row = cloudRow({
+      remoteSites: [remoteSite({ role: 'editor', ownerName: 'Sam Taylor' })],
+    });
+    expect(row.role).toBe('editor');
+    expect(row.ownerName).toBe('Sam Taylor');
+    expect(row.address).toBeUndefined();
+    expect(row.siteUrl).toBeUndefined();
+    expect(row.actions).toEqual({
+      open: true,
+      visit: false,
+      settings: true,
+      downloadLocalCopy: false,
+      moveToCloud: false,
+      export: false,
+      delete: false,
+      takeOnline: false,
+      takeOffline: false,
+    });
+  });
+
+  test('a remote-only editor row has no address, visit, delete or local copy action', () => {
+    const rows = build({
+      remoteSites: [remoteSite({ role: 'editor', ownerName: 'Sam Taylor', online: false })],
+    });
+    expect(rows[0].role).toBe('editor');
+    expect(rows[0].ownerName).toBe('Sam Taylor');
+    expect(rows[0].address).toBeUndefined();
+    expect(rows[0].actions).toEqual({
+      open: true,
+      visit: false,
+      settings: false,
+      downloadLocalCopy: false,
+      moveToCloud: false,
+      export: false,
+      delete: false,
+      takeOnline: false,
+      takeOffline: false,
+    });
+  });
+
+  test('an editor role is known from the sync record before the remote list loads', () => {
+    const row = cloudRow({
+      syncStates: { l1: syncEntry({ role: 'editor' }) },
+      remoteSites: null,
+    });
+    expect(row.role).toBe('editor');
+    expect(row.actions).toEqual({
+      open: true,
+      visit: false,
+      settings: true,
+      downloadLocalCopy: false,
+      moveToCloud: false,
+      export: false,
+      delete: false,
+      takeOnline: false,
+      takeOffline: false,
+    });
+  });
+
+  test('an editor does not see the owner’s billing suspension or a payment sync chip', () => {
+    const row = cloudRow({
+      remoteSites: [remoteSite({ role: 'editor', ownerName: 'Sam Taylor', online: true, onlineAt: null })],
+      account: signedIn({ billingBanner: { kind: 'suspended' } }),
+      syncStates: { l1: syncEntry({ status: 'error' }) },
+    });
+    expect(row.status).toEqual({ label: 'Live', tone: 'live' });
+    expect(row.sync).toEqual({ label: 'Not synced', tone: 'error' });
+  });
+
+  test('the billing banner is hidden when the account only edits shared sites', () => {
+    const editorRows = build({
+      remoteSites: [remoteSite({ role: 'editor', ownerName: 'Sam Taylor' })],
+    });
+    const ownerRows = build({ remoteSites: [remoteSite({ role: 'owner' })] });
+    const localRows = build({ localSites: [localSite()] });
+    expect(canSeeBillingBanner(editorRows)).toBe(false);
+    expect(canSeeBillingBanner(ownerRows)).toBe(true);
+    expect(canSeeBillingBanner(localRows)).toBe(true);
+    expect(canSeeBillingBanner([...editorRows, ...ownerRows])).toBe(true);
   });
 });
 

@@ -177,6 +177,53 @@ describe('SiteCard', () => {
     expect(h.onDelete).toHaveBeenCalledWith(row);
   });
 
+  test('an editor site is marked with the owner’s name and hides owner-only controls', async () => {
+    const editorActions: SiteRowActions = {
+      open: true, visit: false, settings: true, downloadLocalCopy: false,
+      moveToCloud: false, export: false, delete: false, takeOnline: false, takeOffline: false,
+    };
+    renderCard(
+      cloudRow({
+        role: 'editor',
+        ownerName: 'Sam Taylor',
+        address: undefined,
+        actions: editorActions,
+        status: { label: 'Suspended', tone: 'error', note: 'Offline. Read only.' },
+      }),
+    );
+    expect(screen.getByText('Shared by Sam Taylor')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /harbour\.sparktype\.site/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Fix billing' })).toBeNull();
+    await openMenu('Harbour Cafe');
+    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Edit site', 'Site settings',
+    ]);
+    expect(screen.queryByRole('menuitem', { name: 'Unpublish site' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Go live' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Download a local copy' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Delete site' })).toBeNull();
+  });
+
+  test('an editor site never shows the address or owner actions even if a row carries them', async () => {
+    renderCard(cloudRow({ role: 'editor', ownerName: 'Sam Taylor' }));
+    expect(screen.getByText('Shared by Sam Taylor')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /harbour\.sparktype\.site/ })).toBeNull();
+    await openMenu('Harbour Cafe');
+    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Edit site', 'Site settings',
+    ]);
+  });
+
+  test('an owner site shows the address and owner actions', async () => {
+    renderCard(cloudRow({ role: 'owner' }));
+    expect(screen.getByRole('link', { name: /harbour\.sparktype\.site/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Shared by/)).toBeNull();
+    await openMenu('Harbour Cafe');
+    expect(screen.getByRole('menuitem', { name: 'Unpublish site' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Download a local copy' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Delete site' })).toBeInTheDocument();
+  });
+
   test('a long name is clamped and kept whole in its title', () => {
     const name = 'The Hartley Community Newsletter and Archive of Local History';
     renderCard(localRow({ name }));

@@ -230,6 +230,25 @@ describe('PublishSiteFlow redirects', () => {
     expect(h.toastSuccess).not.toHaveBeenCalled();
   });
 
+  test('an editor cannot take the site online and sees no address or billing controls', async () => {
+    h.online = { ...CLOUD_OFFLINE, role: 'editor' };
+    const user = userEvent.setup();
+    renderFlow();
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'Only the site owner can take this site online',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Go live' })).not.toBeInTheDocument();
+    expect(screen.queryByText('test.sparktype.site')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Fix billing' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Back to pages' }));
+    expect(await screen.findByText('Pages list')).toBeInTheDocument();
+  });
+
   test('a suspended site shows one screen with Fix billing and Back to pages', async () => {
     h.online = { ...CLOUD_OFFLINE, suspended: true };
     const user = userEvent.setup();

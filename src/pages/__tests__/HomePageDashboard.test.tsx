@@ -594,6 +594,18 @@ describe('HomePageDashboard', () => {
     expect(banner.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  test('an editor-only account sees no billing banner; an owner does', () => {
+    h.rowsState.billing = { kind: 'past-due', graceUntil: null };
+    setRows([cloudRow({ role: 'editor', ownerName: 'Sam Taylor' })]);
+    const { unmount } = renderPage();
+    expect(screen.queryByTestId('billing-banner')).not.toBeInTheDocument();
+    unmount();
+
+    setRows([cloudRow({ role: 'owner' })]);
+    renderPage();
+    expect(screen.getByTestId('billing-banner')).toBeInTheDocument();
+  });
+
   test('the create dialog offers manage cloud sites and fix billing', async () => {
     const user = userEvent.setup();
     setRows([cloudRow(), localRow()]);

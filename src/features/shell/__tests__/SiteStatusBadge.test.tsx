@@ -54,6 +54,24 @@ describe('SiteStatusBadge', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  test('an editor gets a read-only status with no address, online switch or billing', () => {
+    h.onlineState.mockReturnValue(onlineState({ role: 'editor', online: true }));
+    renderBadge();
+
+    expect(screen.getByText('Live')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByText('my-test-site.sparktype.site')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Unpublish site' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Fix billing' })).not.toBeInTheDocument();
+  });
+
+  test('an editor of a suspended site sees no billing state', () => {
+    h.onlineState.mockReturnValue(onlineState({ role: 'editor', suspended: true }));
+    const { container } = renderBadge();
+
+    expect(container).toBeEmptyDOMElement();
+  });
+
   test('the unpublished badge opens the unpublished popover and takes the site online', async () => {
     h.onlineState.mockReturnValue(onlineState({ online: false }));
     const user = userEvent.setup();
