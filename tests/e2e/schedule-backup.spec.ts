@@ -74,6 +74,7 @@ test('a backup export updates the Last backed up line', async ({ page }) => {
   await page.goto(`/#/sites/${siteId}/settings`);
   await expect(lastBackedUp).toHaveText('Never backed up');
 
+  await page.getByRole('link', { name: 'Back to site', exact: true }).click();
   await backToSites(page);
   await page.getByRole('button', { name: `Actions for ${siteTitle}` }).click();
   const downloadPromise = page.waitForEvent('download');

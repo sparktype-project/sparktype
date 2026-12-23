@@ -61,9 +61,9 @@ export async function gotoDashboard(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'All sites' })).toBeVisible();
 }
 
-/** From inside a site, back to the all-sites page (the Sites link in the header). */
+/** From inside a site, back to the all-sites page (the Sites link, in the sidebar on wide screens). */
 export async function backToSites(page: Page): Promise<void> {
-  await page.getByRole('banner').getByRole('link', { name: 'Sites' }).click();
+  await page.getByRole('link', { name: 'Sites', exact: true }).click();
   await expect(page).toHaveURL(/#\/?$/);
   await expect(page.getByRole('heading', { name: 'All sites' })).toBeVisible();
 }

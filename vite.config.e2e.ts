@@ -1,13 +1,15 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 
 export default defineConfig({
-  plugins: [react()],
+  // Tailwind is here so the tests see the layout people do. Without it, a late thumbnail shows at
+  // full size and pushes the control being clicked off the screen.
+  plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
-      [path.resolve(__dirname, './src/globals.css')]: path.resolve(__dirname, './tests/e2e/empty.css'),
     },
   },
   server: {
