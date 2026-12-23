@@ -68,6 +68,10 @@ The application uses Zustand with a slice-based pattern:
 - **Themes**: Template system with Handlebars rendering
 - **Images**: Multi-service support (local, Cloudinary) with presets
 
+### Themes
+- Bundled theme sources live in `themes/<id>/src/`; `npm run themes:build` writes them to `public/themes/` (generated, git-ignored). Edit `themes/`, not `public/themes/`.
+- Use `npm run themes:new|layout|sync|validate|pack|watch` (see the README and `.claude/skills/sparktype-theme`).
+
 ### Build Configuration
 - **Vite Config**: `vite.config.ts` (app), `vite.config.e2e.ts` (Playwright)
 - **TypeScript**: Strict mode with path mapping (`@/*` → `./src/*`)

@@ -172,6 +172,21 @@ describe('localImage.service', () => {
     ]);
   });
 
+  test('ignores resized copies made before transparency was kept', async () => {
+    const manifest = { siteId: 'site-1', theme: { name: 'starter', config: {} }, structure: [] } as unknown as Manifest;
+    const url = await localImageService.getDisplayUrl(
+      manifest, { serviceId: 'local', src: 'assets/originals/logo.png' }, { width: 300 }, true,
+    );
+    const current = url.replace('/_site/', 'site-1/');
+    const stale = 'site-1/assets/derivatives/logo_w300_hauto_c-scale_g-center.png';
+    expect(current).not.toBe(stale);
+
+    getAllCacheKeysMock.mockResolvedValue([stale, current]);
+    getCachedDerivativeMock.mockResolvedValue(new Blob(['derivative']));
+    const assets = await localImageService.getExportableAssets('site-1', []);
+    expect(assets.map((asset) => asset.path)).toEqual([url.slice(1)]);
+  });
+
   test('registers a generated derivative during preview but not during export', async () => {
     const manifest: Manifest = {
       siteId: 'site-1',

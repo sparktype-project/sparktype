@@ -72,6 +72,21 @@ const isOutsideOptions = (field: unknown, value: unknown): boolean => {
   return options !== null && !options.includes(value);
 };
 
+// Drops the settings still at the old theme's default. New sites save every default, so without this
+// the old theme's look would follow the user to a new theme as if they had chosen it.
+const withoutDefaults = <T extends Record<string, unknown>>(saved: T, oldSchema: unknown): T => {
+  const defaults = isPlainObject(oldSchema) ? extractDefaultsFromSchema(oldSchema as RJSFSchema) : {};
+  return Object.fromEntries(
+    Object.entries(saved).filter(
+      ([key, value]) => !(key in defaults) || JSON.stringify(value) !== JSON.stringify(defaults[key]),
+    ),
+  ) as T;
+};
+
+// The theme being switched away from, or null if it can't be read (it may have been deleted).
+const getPreviousTheme = (themeName: string, siteId?: string): Promise<Record<string, unknown> | null> =>
+  getThemeData(themeName, siteId).catch(() => null);
+
 // Smart field-by-field config merging
 const getMergedThemeConfig = (
   themeSchema: RJSFSchema,
@@ -153,7 +168,9 @@ export const getMergedThemeDataForForm = async (
     const isThemeChange = Boolean(currentThemeName && currentThemeName !== themeName);
     
     // Use smart merging logic
-    const mergedConfig = getMergedThemeConfig(schema, savedConfig, isThemeChange);
+    const previousTheme = isThemeChange ? await getPreviousTheme(currentThemeName!, siteId) : null;
+    const chosenConfig = withoutDefaults(savedConfig, previousTheme?.appearanceSchema);
+    const mergedConfig = getMergedThemeConfig(schema, chosenConfig, isThemeChange);
     
     return {
       schema,
@@ -186,7 +203,9 @@ export const getMergedThemeDataFieldsForForm = async (
     const isThemeChange = Boolean(currentThemeName && currentThemeName !== themeName);
     
     // Use smart merging logic
-    const mergedData = getMergedThemeData(schema, savedThemeData, isThemeChange);
+    const previousTheme = isThemeChange ? await getPreviousTheme(currentThemeName!, siteId) : null;
+    const chosenData = withoutDefaults(savedThemeData, previousTheme?.themeDataSchema);
+    const mergedData = getMergedThemeData(schema, chosenData, isThemeChange);
     
     return {
       schema,

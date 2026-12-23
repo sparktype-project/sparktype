@@ -34,3 +34,10 @@ tsconfig.tsbuildinfo
 
 # Wrangler local state
 .wrangler/
+
+# Core themes are built from themes/ by `npm run themes:build`
+public/themes/
+dist-zips/
+
+# Build benchmark fixtures and results (generated)
+/bench/

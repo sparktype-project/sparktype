@@ -1,0 +1,6 @@
+{{! Kind of book, reader and finish date. Called with a review's frontmatter as its context. }}
+<div class="review-details">
+    {{#if genre}}<span>{{genre}}</span>{{/if}}
+    {{#if age_range}}<span>For {{age_range}}</span>{{/if}}
+    {{#if read_on}}<span>Finished {{formatDate read_on}}</span>{{/if}}
+</div>

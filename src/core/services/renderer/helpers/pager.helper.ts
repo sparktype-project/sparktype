@@ -45,22 +45,17 @@ export const pagerHelper: SparktypeHelper = () => ({
     const prevPageUrl = pagination.prevPageUrl ?? '#';
     const nextPageUrl = pagination.nextPageUrl ?? '#';
 
-    const prevLink = pagination.hasPrevPage
-      ? `<a href="${prevPageUrl}" class="link dim br-pill ph3 pv2 ba b--black-10 black">‹ Previous</a>`
-      : `<span class="br-pill ph3 pv2 ba b--black-10 moon-gray o-50 cursor-not-allowed">‹ Previous</span>`;
-
-    const nextLink = pagination.hasNextPage
-      ? `<a href="${nextPageUrl}" class="link dim br-pill ph3 pv2 ba b--black-10 black">Next ›</a>`
-      : `<span class="br-pill ph3 pv2 ba b--black-10 moon-gray o-50 cursor-not-allowed">Next ›</span>`;
-    
-    const pageIndicator = `<div class="f6 mid-gray">Page ${pagination.currentPage} of ${pagination.totalPages}</div>`;
+    // Styled by `sparktype-pager` in each theme's blocks.css.
+    const link = (url: string | undefined, rel: 'prev' | 'next', label: string) => url
+      ? `<a href="${Handlebars.escapeExpression(url)}" rel="${rel}" class="sparktype-pager__link">${label}</a>`
+      : `<span class="sparktype-pager__link sparktype-pager__link--disabled" aria-disabled="true">${label}</span>`;
 
     const pagerHtml = `
-      <div class="flex items-center justify-between mt4 pt3 bt b--black-10">
-        <div>${prevLink}</div>
-        <div>${pageIndicator}</div>
-        <div>${nextLink}</div>
-      </div>
+      <nav class="sparktype-pager" aria-label="Pagination">
+        ${link(pagination.hasPrevPage ? prevPageUrl : undefined, 'prev', '‹ Previous')}
+        <span class="sparktype-pager__status">Page ${pagination.currentPage} of ${pagination.totalPages}</span>
+        ${link(pagination.hasNextPage ? nextPageUrl : undefined, 'next', 'Next ›')}
+      </nav>
     `;
 
     return new Handlebars.SafeString(pagerHtml);

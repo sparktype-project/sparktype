@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    {{!-- The head partial receives its own scoped context --}}
+    {{> head headContext}}
+</head>
+<body>
+    <div class="flex flex-col min-h-screen">
+        {{> header}}
+        <main class="flex-1">
+            {{!-- The body content is pre-rendered by the render service --}}
+            {{{body}}}
+        </main>
+        {{> footer}}
+    </div>
+</body>
+</html>

@@ -1,0 +1,32 @@
+{{! Lists a collection. Each item is drawn by its own item layout's card (or full) partial. }}
+<section class="wrap page-content">
+    <header class="page-top">
+        <h1>{{contentFile.frontmatter.title}}</h1>
+        {{#if contentFile.frontmatter.listing_intro}}<p>{{contentFile.frontmatter.listing_intro}}</p>{{/if}}
+    </header>
+
+    {{#if collectionItems}}
+        <div class="collection-grid">
+            {{#each collectionItems}}
+                {{#if ../contentFile.frontmatter.layoutConfig.displayType}}
+                    {{> (concat ../itemLayoutId "/partials/" ../contentFile.frontmatter.layoutConfig.displayType) this}}
+                {{else}}
+                    {{> (concat ../itemLayoutId "/partials/card") this}}
+                {{/if}}
+            {{/each}}
+        </div>
+
+        {{#if (gt pagination.totalPages 1)}}
+            <nav class="pagination" aria-label="{{contentFile.frontmatter.title}} pages">
+                {{#if pagination.hasPrevPage}}<a href="{{pagination.prevPageUrl}}" class="button secondary" rel="prev">Previous page</a>{{/if}}
+                <p aria-current="page">Page {{pagination.currentPage}} of {{pagination.totalPages}}</p>
+                {{#if pagination.hasNextPage}}<a href="{{pagination.nextPageUrl}}" class="button secondary" rel="next">Next page</a>{{/if}}
+            </nav>
+        {{/if}}
+    {{else}}
+        <div class="empty">
+            <h2>No reviews yet</h2>
+            <p>Reviews will appear here once they’re published.</p>
+        </div>
+    {{/if}}
+</section>

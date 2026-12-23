@@ -1,0 +1,8 @@
+{{! A whole review inside a listing. 'this' is a collection item. }}
+<article class="review-full">
+    {{> stars rating=this.frontmatter.rating}}
+    <h2><a href="{{this.url}}">{{this.frontmatter.title}}</a></h2>
+    {{#if this.frontmatter.author}}<p class="author">by {{this.frontmatter.author}}</p>{{/if}}
+    {{> review-details this.frontmatter}}
+    {{> review-answers this.frontmatter}}
+</article>

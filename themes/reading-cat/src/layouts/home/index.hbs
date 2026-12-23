@@ -1,0 +1,16 @@
+{{!-- Banner: title, description and featured image, then the page body.
+     The "original" size is the only one that keeps a PNG's transparent background. --}}
+<section class="hero">
+    <div class="hero-inner wrap">
+        <div class="hero-copy">
+            <h1>{{contentFile.frontmatter.title}}</h1>
+            {{#if contentFile.frontmatter.description}}<p>{{contentFile.frontmatter.description}}</p>{{/if}}
+        </div>
+        {{#if contentFile.frontmatter.featured_image}}
+            {{{image fieldname="featured_image" preset="original" class="hero-art" lazy=false}}}
+        {{/if}}
+    </div>
+</section>
+<section class="home-content wrap prose prose-lg">
+    {{{content}}}
+</section>

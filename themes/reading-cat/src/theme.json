@@ -1,0 +1,203 @@
+{
+  "name": "Reading Cat",
+  "version": "1.0.0",
+  "files": [
+    { "path": "theme.json", "type": "manifest" },
+    { "path": "base.hbs", "type": "base" },
+    { "path": "font-faces.css", "type": "stylesheet" },
+    { "path": "styles.css", "type": "stylesheet" },
+    { "path": "partials/footer.hbs", "type": "partial", "name": "footer" },
+    { "path": "partials/head.hbs", "type": "partial", "name": "head" },
+    { "path": "partials/header.hbs", "type": "partial", "name": "header" },
+    { "path": "partials/review-answers.hbs", "type": "partial", "name": "review-answers" },
+    { "path": "partials/review-details.hbs", "type": "partial", "name": "review-details" },
+    { "path": "partials/stars.hbs", "type": "partial", "name": "stars" }
+  ],
+  "stylesheets": [
+    {
+      "path": "font-faces.css",
+      "type": "addon"
+    },
+    {
+      "path": "styles.css",
+      "type": "main"
+    }
+  ],
+  "layouts": [
+    "page",
+    "home",
+    "review",
+    "book-grid"
+  ],
+  "palette": [
+    {
+      "name": "white",
+      "label": "White",
+      "bg": "#ffffff",
+      "fg": "#17223d",
+      "border": "#dce1ed"
+    },
+    {
+      "name": "soft",
+      "label": "Soft blue",
+      "bg": "#eff2ff",
+      "fg": "#17223d",
+      "border": "#dce1ed"
+    },
+    {
+      "name": "blue",
+      "label": "Sky blue",
+      "bg": "#bacbff",
+      "fg": "#17223d",
+      "border": "#879dcb"
+    },
+    {
+      "name": "yellow",
+      "label": "Sunny yellow",
+      "bg": "#ffe16b",
+      "fg": "#17223d",
+      "border": "#b5911f"
+    },
+    {
+      "name": "paper",
+      "label": "Paper",
+      "bg": "#fffdf6",
+      "fg": "#17223d",
+      "border": "#e8e4d8"
+    },
+    {
+      "name": "ink",
+      "label": "Ink",
+      "bg": "#17223d",
+      "fg": "#ffffff",
+      "border": "#17223d"
+    }
+  ],
+  "appearanceSchema": {
+    "title": "Theme customisation",
+    "description": "Customise the core fonts and colors of your site.",
+    "type": "object",
+    "properties": {
+      "--color-page": {
+        "type": "string",
+        "title": "Page background",
+        "format": "color",
+        "default": "#ffffff"
+      },
+      "--color-ink": {
+        "type": "string",
+        "title": "Text",
+        "format": "color",
+        "default": "#17223d",
+        "description": "Also the footer background."
+      },
+      "--color-heading": {
+        "type": "string",
+        "title": "Headings",
+        "format": "color",
+        "default": "#17223d"
+      },
+      "--color-quiet": {
+        "type": "string",
+        "title": "Quiet text",
+        "format": "color",
+        "default": "#5e6880",
+        "description": "Authors, dates and captions."
+      },
+      "--color-banner": {
+        "type": "string",
+        "title": "Header and banner",
+        "format": "color",
+        "default": "#bacbff"
+      },
+      "--color-button": {
+        "type": "string",
+        "title": "Buttons",
+        "format": "color",
+        "default": "#ffe16b"
+      },
+      "--color-soft": {
+        "type": "string",
+        "title": "Soft buttons and notices",
+        "format": "color",
+        "default": "#eff2ff"
+      },
+      "--color-card": {
+        "type": "string",
+        "title": "Review cards",
+        "format": "color",
+        "default": "#fffdf6"
+      },
+      "--color-stars": {
+        "type": "string",
+        "title": "Stars",
+        "format": "color",
+        "default": "#b57b00"
+      },
+      "--font-headings": {
+        "type": "string",
+        "title": "Headings style",
+        "description": "Choose the font family for all headlines.",
+        "enum": [
+          "var(--font-family-system-sans)",
+          "var(--font-family-system-serif)",
+          "var(--font-family-trebuchet)",
+          "var(--font-family-fraunces)"
+        ],
+        "enumNames": [
+          "System sans",
+          "System serif",
+          "Trebuchet",
+          "Fraunces"
+        ],
+        "default": "var(--font-family-fraunces)"
+      },
+      "--font-body": {
+        "type": "string",
+        "title": "Body text style",
+        "description": "Choose the font family for all paragraphs and lists.",
+        "enum": [
+          "var(--font-family-system-sans)",
+          "var(--font-family-system-serif)",
+          "var(--font-family-trebuchet)",
+          "var(--font-family-fraunces)"
+        ],
+        "enumNames": [
+          "System sans",
+          "System serif",
+          "Trebuchet",
+          "Fraunces"
+        ],
+        "default": "var(--font-family-trebuchet)"
+      }
+    }
+  },
+  "themeDataSchema": {
+    "title": "Header and footer",
+    "description": "Footer words and the link back from each review.",
+    "type": "object",
+    "properties": {
+      "footer_words": {
+        "type": "string",
+        "title": "Footer words",
+        "format": "textarea",
+        "default": "Made of books, big ideas, and a little cat hair."
+      },
+      "bookshelf_address": {
+        "type": "string",
+        "title": "Bookshelf page address",
+        "description": "The address of the page that lists your reviews, without slashes. Leave empty to hide the links back to it.",
+        "default": "bookshelf"
+      }
+    }
+  },
+  "image_presets": {
+    "social": {
+      "width": 1200,
+      "height": 630,
+      "crop": "fill",
+      "gravity": "center",
+      "description": "Social media sharing image"
+    }
+  }
+}

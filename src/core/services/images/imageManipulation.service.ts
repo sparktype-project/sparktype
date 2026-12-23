@@ -110,27 +110,34 @@ const calculateCropDimensions = (
   };
 };
 
+function hasTransparentPixels(ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
+  const { data } = ctx.getImageData(0, 0, width, height);
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] < 255) return true;
+  }
+  return false;
+}
+
 /**
  * Crops and resizes an image blob using HTML5 Canvas
  * @param sourceBlob - The source image blob
  * @param options - Transform options including width, height, crop mode, and gravity
- * @param outputFormat - Output format (defaults to 'image/jpeg')
+ * @param outputFormat - Output format. By default an image with transparency keeps it (WebP stays
+ *   WebP, anything else becomes PNG) and an opaque one becomes a JPEG, which is far smaller.
  * @param quality - Output quality for JPEG (0-1, defaults to 0.85)
  * @returns Promise<Blob> - The processed image blob
  */
 export async function cropAndResizeImage(
   sourceBlob: Blob,
   options: ImageTransformOptions,
-  outputFormat: string = 'image/jpeg',
+  outputFormat?: string,
   quality: number = 0.85
 ): Promise<Blob> {
   const { width, height, crop = 'scale', gravity = 'center' } = options;
   
-  console.log(`[ImageManipulation] cropAndResizeImage called with: ${width}x${height}, crop: ${crop}, gravity: ${gravity}`);
   
   // If no dimensions specified, return original
   if (!width && !height) {
-    console.log(`[ImageManipulation] No dimensions specified, returning original`);
     return sourceBlob;
   }
   
@@ -145,7 +152,6 @@ export async function cropAndResizeImage(
     const targetHeight = height || Math.round((width! * sourceHeight) / sourceWidth);
     
     // Calculate crop/resize parameters
-    console.log(`[ImageManipulation] Source: ${sourceWidth}x${sourceHeight}, Target: ${targetWidth}x${targetHeight}`);
     const cropParams = calculateCropDimensions(
       sourceWidth,
       sourceHeight,
@@ -154,7 +160,6 @@ export async function cropAndResizeImage(
       crop,
       gravity
     );
-    console.log(`[ImageManipulation] Crop params:`, cropParams);
     
     // Create canvas and context
     const canvas = document.createElement('canvas');
@@ -176,7 +181,6 @@ export async function cropAndResizeImage(
       throw new Error(`Invalid canvas dimensions: ${canvasWidth}x${canvasHeight}`);
     }
 
-    console.log(`[ImageManipulation] Canvas dimensions set to: ${canvasWidth}x${canvasHeight}`);
     
     // Enable image smoothing for better quality
     ctx.imageSmoothingEnabled = true;
@@ -195,7 +199,6 @@ export async function cropAndResizeImage(
       throw new Error(`Invalid draw dimensions: source ${srcWidth}x${srcHeight}, dest ${destWidth}x${destHeight}`);
     }
 
-    console.log(`[ImageManipulation] Drawing image: source(${sourceX},${sourceY},${srcWidth},${srcHeight}) -> dest(${destX},${destY},${destWidth},${destHeight})`);
 
     // Draw the cropped/resized image
     ctx.drawImage(
@@ -210,6 +213,14 @@ export async function cropAndResizeImage(
       destHeight
     );
     
+    let format = outputFormat;
+    if (!format) {
+      const isTransparent =
+        sourceBlob.type !== 'image/jpeg' && hasTransparentPixels(ctx, canvas.width, canvas.height);
+      const transparentFormat = sourceBlob.type === 'image/webp' ? 'image/webp' : 'image/png';
+      format = isTransparent ? transparentFormat : 'image/jpeg';
+    }
+
     // Convert canvas to blob with timeout protection
     return new Promise((resolve, reject) => {
       // Add timeout to prevent hanging
@@ -221,13 +232,12 @@ export async function cropAndResizeImage(
         (blob) => {
           clearTimeout(timeout);
           if (blob) {
-            console.log(`[ImageManipulation] Canvas to blob complete: ${sourceBlob.size} -> ${blob.size} bytes`);
             resolve(blob);
           } else {
             reject(new Error('Failed to convert canvas to blob'));
           }
         },
-        outputFormat,
+        format,
         quality
       );
     });

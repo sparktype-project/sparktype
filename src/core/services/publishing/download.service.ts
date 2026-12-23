@@ -17,11 +17,14 @@ import { buildSiteBundle } from '../siteBuilder.service';
 export async function exportSiteToZip(siteData: LocalSiteData): Promise<Blob> {
     try {
         console.log(`[SiteExporter] Starting site export for: ${siteData.siteId}`);
+        // User Timing marks: unlike the logs, these survive production builds. The build benchmark reads them.
+        performance.mark('sparktype:export:start');
 
         // 1. Call the builder service to generate the complete site bundle in memory.
         console.log(`[SiteExporter] Building site bundle...`);
         const bundle = await buildSiteBundle(siteData);
         console.log(`[SiteExporter] ✅ Site bundle completed with ${Object.keys(bundle).length} files`);
+        performance.mark('sparktype:export:bundle-done', { detail: { files: Object.keys(bundle).length } });
 
         // 2. Create a new ZIP instance.
         console.log(`[SiteExporter] Creating ZIP archive...`);
@@ -41,6 +44,7 @@ export async function exportSiteToZip(siteData: LocalSiteData): Promise<Blob> {
 
         // 4. Generate the final ZIP blob and return it.
         console.log(`[SiteExporter] Generating ZIP blob...`);
+        performance.mark('sparktype:export:zip-start');
         const zipBlob = await zip.generateAsync({
             type: 'blob',
             compression: 'DEFLATE',
@@ -49,6 +53,7 @@ export async function exportSiteToZip(siteData: LocalSiteData): Promise<Blob> {
             },
         });
 
+        performance.mark('sparktype:export:zip-done');
         console.log(`[SiteExporter] ✅ ZIP export completed! Size: ${(zipBlob.size / 1024 / 1024).toFixed(2)} MB`);
         return zipBlob;
 

@@ -1,0 +1,36 @@
+<article class="wrap page-content review-page">
+    {{#if (themeData 'bookshelf_address' 'bookshelf')}}
+        <a class="back-link" href="{{#if @root.options.isExport}}{{@root.options.relativeAssetPath}}{{themeData 'bookshelf_address' 'bookshelf'}}/index.html{{else}}/{{themeData 'bookshelf_address' 'bookshelf'}}{{/if}}">Back to my bookshelf</a>
+    {{/if}}
+    <header class="review-header">
+        {{#if contentFile.frontmatter.featured_image}}
+            <div class="review-cover">{{{image fieldname="featured_image" preset="full" lazy=false}}}</div>
+        {{/if}}
+        <div>
+            {{> stars rating=contentFile.frontmatter.rating}}
+            <h1>{{contentFile.frontmatter.title}}</h1>
+            {{#if contentFile.frontmatter.author}}<p>by {{contentFile.frontmatter.author}}</p>{{/if}}
+            {{#if contentFile.frontmatter.illustrator}}<p class="author">Illustrated by {{contentFile.frontmatter.illustrator}}</p>{{/if}}
+            {{> review-details contentFile.frontmatter}}
+        </div>
+    </header>
+
+    {{#if contentFile.frontmatter.contains_spoilers}}
+        <p class="notice">This review gives away some surprises in the story.</p>
+    {{/if}}
+
+    {{> review-answers contentFile.frontmatter}}
+
+    {{#if contentFile.content}}<div class="review-extra prose prose-lg">{{{content}}}</div>{{/if}}
+
+    {{#if contentFile.frontmatter.drawing}}
+        <figure class="artwork">
+            <h2>My story in a drawing</h2>
+            {{{image fieldname="drawing" preset="full"}}}
+            {{#if contentFile.frontmatter.drawing_caption}}<figcaption>{{contentFile.frontmatter.drawing_caption}}</figcaption>{{/if}}
+        </figure>
+    {{/if}}
+    {{#if (themeData 'bookshelf_address' 'bookshelf')}}
+        <a class="all-reviews" href="{{#if @root.options.isExport}}{{@root.options.relativeAssetPath}}{{themeData 'bookshelf_address' 'bookshelf'}}/index.html{{else}}/{{themeData 'bookshelf_address' 'bookshelf'}}{{/if}}">All reviews</a>
+    {{/if}}
+</article>

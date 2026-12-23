@@ -376,6 +376,9 @@ export const SECURITY_CONFIG = {
     // Other popular font CDNs
     'fonts.adobe.com',
     'cloud.typography.com', // Hoefler & Co.
+
+    // Fontsource via jsDelivr (used by the bundled themes' self-hosted font files)
+    'cdn.jsdelivr.net',
   ] as const,
 
   /**

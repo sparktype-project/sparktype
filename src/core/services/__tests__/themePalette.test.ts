@@ -13,12 +13,12 @@ describe('buildThemePalette', () => {
     expect(palette.bodyFontName).toBe('Gentium Book Plus');
   });
 
-  test('copes with Sparkdocs, which has six colours and differently named options', () => {
+  test('reads Sparkdocs, which has six colours', () => {
     const palette = buildThemePalette(sparkdocs as unknown as ThemeManifest);
     expect(palette.swatches).toEqual(['#ffffff', '#1f2937', '#111827', '#3b82f6', '#e5e7eb', '#ffffff']);
     expect(palette.headingColor).toBe('#111827');
-    expect(palette.headingFontName).toBe('Inter (Sans)');
-    expect(palette.bodyFontName).toBe('Gentium Book Plus (Serif)');
+    expect(palette.headingFontName).toBe('Inter');
+    expect(palette.bodyFontName).toBe('Gentium Book Plus');
   });
 
   test('a theme with no appearance options still gives a usable palette', () => {

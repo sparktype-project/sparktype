@@ -4,6 +4,7 @@ import Handlebars from 'handlebars';
 import type { LocalSiteData, ParsedMarkdownFile } from '@/core/types';
 import { getCollection, selectCollectionItems } from '@/core/services/collections.service';
 import { getLayoutManifest } from '@/core/services/config/configHelpers.service';
+import { getItemUrl } from './pagePaths';
 import type { RenderOptions } from './render.types';
 import { renderTemplate } from './templateRuntime';
 
@@ -20,7 +21,8 @@ export async function postProcessCollectionDirectives(
   htmlContent: string,
   siteData: LocalSiteData,
   renderOptions: RenderOptions,
-  currentPageFile: ParsedMarkdownFile
+  currentPageFile: ParsedMarkdownFile,
+  pageNumber?: number
 ): Promise<string> {
   // Find all collection directive placeholders
   const directiveRegex = /<div[^>]*data-collection-directive="true"[^>]*>/g;
@@ -89,7 +91,7 @@ export async function postProcessCollectionDirectives(
           // Add computed properties for template use
           items = items.map(item => ({
             ...item,
-            url: `/${item.path.replace(/^content\//, '').replace(/\.md$/, '')}`,
+            url: getItemUrl(siteData, item, renderOptions, currentPageFile, pageNumber),
           }));
 
           try {
@@ -131,7 +133,8 @@ export async function postProcessCollectionDirectives(
                     root: {
                       ...item,
                       options: renderOptions,
-                      contentFile: currentPageFile
+                      contentFile: currentPageFile,
+                      pageNumber
                     }
                   }
                 });
@@ -142,9 +145,10 @@ export async function postProcessCollectionDirectives(
             // Wrap the rendered items in a container
             // Validate layoutId contains only safe characters to prevent class injection
             const safeLayoutId = /^[a-z0-9-]+$/i.test(config.layout) ? config.layout : 'list';
+            // The layout's own class lets a theme style each of its list layouts differently.
             const containerClass = safeLayoutId.includes('grid')
-              ? 'collection-grid grid gap-4 not-prose'
-              : 'collection-list space-y-4 not-prose';
+              ? `collection-grid collection-view--${safeLayoutId} grid gap-4 not-prose`
+              : `collection-list collection-view--${safeLayoutId} space-y-4 not-prose`;
 
             const renderedContent = `<div class="${containerClass}">\n${renderedItems.join('\n')}\n</div>`;
 

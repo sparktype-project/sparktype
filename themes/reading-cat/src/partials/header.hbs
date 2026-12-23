@@ -1,0 +1,27 @@
+<header class="site-header">
+    <nav class="nav wrap" aria-label="Main navigation">
+        <a href="{{#if @root.options.isExport}}{{@root.options.relativeAssetPath}}index.html{{else}}/{{/if}}" class="brand">
+            {{#if @root.headContext.logo}}
+                {{{image fieldname="logo" preset="original" class="brand-icon" lazy=false}}}
+            {{/if}}
+            {{@root.manifest.title}}
+        </a>
+        <div class="nav-links">
+            {{#each @root.navLinks}}
+                {{#if this.children.length}}
+                    <details class="nav-menu">
+                        <summary>{{this.label}}</summary>
+                        <div class="nav-menu-items">
+                            <a href="{{this.href}}">{{this.label}}</a>
+                            {{#each this.children}}
+                                <a href="{{this.href}}">{{this.label}}</a>
+                            {{/each}}
+                        </div>
+                    </details>
+                {{else}}
+                    <a href="{{this.href}}">{{this.label}}</a>
+                {{/if}}
+            {{/each}}
+        </div>
+    </nav>
+</header>

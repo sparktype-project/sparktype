@@ -83,4 +83,41 @@ describe('imageHelper', () => {
     );
     expect(result.toString()).not.toContain('/https://res.cloudinary.com/');
   });
+
+  function renderImage(contentFile: { path: string; slug: string }, hash = {}, root = {}) {
+    const siteData = createSiteData();
+    siteData.manifest.collectionItems = [
+      { collectionId: 'blog', slug: 'mk', path: 'content/blog/mk.md', title: 'MK', url: '' },
+    ];
+    siteData.manifest.collections = [
+      { id: 'blog', name: 'Blog', contentPath: 'content/blog', defaultItemLayout: 'post' },
+    ];
+    getProcessedImageUrlMock.mockReturnValue('/_site/assets/derivatives/mk.jpg');
+    const file = { ...siteData.contentFiles![0], ...contentFile };
+    siteData.contentFiles = [file];
+    return String(imageHelper(siteData).image.call({}, {
+      hash: { fieldname: 'featured_image', ...hash },
+      data: { root: { contentFile: file, options: { isExport: true }, ...root } },
+    } as unknown as Handlebars.HelperOptions));
+  }
+
+  test.each([
+    ['page 1 of a listing', { path: 'content/shelf.md', slug: 'shelf' }, {}, '../'],
+    ['page 2 of a listing', { path: 'content/shelf.md', slug: 'shelf' }, { pageNumber: 2 }, '../../../'],
+    ['a collection item', { path: 'content/blog/mk.md', slug: 'blog/mk' }, {}, '../../'],
+    ['a nested page', { path: 'content/about/team.md', slug: 'about/team' }, {}, '../../'],
+  ])('points at the asset folder from %s', (_label, file, root, up) => {
+    expect(renderImage(file, {}, root)).toContain(`src="${up}_site/assets/derivatives/mk.jpg"`);
+  });
+
+  test('escapes alt text and class names', () => {
+    document.body.innerHTML = renderImage(
+      { path: 'content/shelf.md', slug: 'shelf' },
+      { alt: 'A "quoted" <b> & more', class: 'a" onload="x' },
+    );
+    const img = document.querySelector('img')!;
+    expect(img.alt).toBe('A "quoted" <b> & more');
+    expect(img.className).toBe('a" onload="x');
+    expect(img.hasAttribute('onload')).toBe(false);
+  });
 });

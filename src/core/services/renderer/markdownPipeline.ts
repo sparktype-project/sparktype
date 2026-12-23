@@ -4,8 +4,8 @@ import Handlebars from 'handlebars';
 import type { ImageRef, ImageService, LocalSiteData, ParsedMarkdownFile } from '@/core/types';
 import type { Node as UnistNode } from 'unist';
 import { imagePreprocessor } from '@/core/services/images/imagePreprocessor.service';
-import { getUrlForNode } from '@/core/services/urlUtils.service';
 import { getRelativePath } from '@/core/services/relativePaths.service';
+import { getExportPagePath } from './pagePaths';
 import { isAbsoluteOrSpecialImageUrl, isExternalOrDataImageUrl } from './images';
 import { remarkSparktypeCards } from './cardDirectives';
 import './cardHandlers';
@@ -199,13 +199,11 @@ export async function renderMarkdownToHtml({
           const columnGroupInfo = new Map<MdxJsxFlowElementNode, number>();
           visit(tree, 'mdxJsxFlowElement', (node) => {
             const flowNode = node as MdxJsxFlowElementNode;
-            console.log('[Render Service] Found mdxJsxFlowElement:', flowNode.name);
             if (flowNode.name === 'column_group') {
               // Count direct column children
               const columnCount = flowNode.children?.filter((child) =>
                 child.type === 'mdxJsxFlowElement' && child.name === 'column'
               ).length || 0;
-              console.log('[Render Service] column_group has', columnCount, 'columns');
               columnGroupInfo.set(flowNode, columnCount);
               columnConfigs.add(columnCount);
             }
@@ -216,7 +214,6 @@ export async function renderMarkdownToHtml({
             const flowNode = node as MdxJsxFlowElementNode;
             const flowParent = parent as MdxJsxFlowElementNode | undefined;
             if (flowNode.name === 'column_group') {
-              console.log('[Render Service] Adding class to column_group');
               // Add class for styling
               flowNode.attributes = flowNode.attributes || [];
               flowNode.attributes.push({
@@ -229,7 +226,6 @@ export async function renderMarkdownToHtml({
               const parentGroup = flowParent.type === 'mdxJsxFlowElement' && flowParent.name === 'column_group' ? flowParent : null;
               const totalColumns = parentGroup ? columnGroupInfo.get(parentGroup) || 1 : 1;
 
-              console.log('[Render Service] Adding class to column, totalColumns:', totalColumns);
 
               // Add class with column count for CSS targeting
               flowNode.attributes = flowNode.attributes || [];
@@ -280,7 +276,6 @@ export async function renderMarkdownToHtml({
           visit(tree, 'image', (node) => {
             const imageNode = node as MdastImageNode;
             if (imageNode.url && (imageNode.url.startsWith('assets/originals/') || imageNode.url.startsWith('assets/images/'))) {
-              console.log('[Render Service] Processing Sparktype markdown image:', imageNode.url);
 
               // Get preprocessed URL (page_display preset for markdown images)
               const contentPath = contentFile.path;
@@ -292,30 +287,16 @@ export async function renderMarkdownToHtml({
               );
 
               if (processedUrl) {
-                console.log('[Render Service] Using preprocessed URL:', processedUrl);
 
                 // Convert to relative path for export mode
                 if (options.isExport && !isExternalOrDataImageUrl(processedUrl)) {
-                  const currentPageNode = {
-                    type: 'page' as const,
-                    title: contentFile.frontmatter.title,
-                    path: contentFile.path,
-                    slug: contentFile.slug
-                  };
-                  const currentPagePath = getUrlForNode(
-                    currentPageNode,
-                    siteData.manifest,
-                    true,
-                    pageNumber,
-                    siteData,
-                  );
+                  const currentPagePath = getExportPagePath(siteData, contentFile, pageNumber);
 
                   // Strip leading slash from processed URL if present
                   const cleanProcessedUrl = processedUrl.startsWith('/')
                     ? processedUrl.substring(1)
                     : processedUrl;
                   processedUrl = getRelativePath(currentPagePath, cleanProcessedUrl);
-                  console.log('[Render Service] Converted to relative path for export:', processedUrl);
                 }
 
                 // Replace with preprocessed URL
@@ -330,7 +311,6 @@ export async function renderMarkdownToHtml({
               imageService.id !== 'local' &&
               !isAbsoluteOrSpecialImageUrl(imageNode.url)
             ) {
-              console.log('[Render Service] Resolving provider-backed markdown image:', imageNode.url);
               const imageRef: ImageRef = {
                 serviceId: imageService.id,
                 src: imageNode.url,
@@ -346,8 +326,6 @@ export async function renderMarkdownToHtml({
                   options.forIframe,
                 );
               })());
-            } else {
-              console.log('[Render Service] Standard image handling for:', imageNode.url);
             }
           });
 
@@ -390,7 +368,6 @@ export async function renderMarkdownToHtml({
               if (columnCount > 1) {
                 elementNode.properties = elementNode.properties || {};
                 elementNode.properties.className = ['column-group'];
-                console.log('[Render Service] Rehype: Added column-group class');
 
                 // Add classes to child columns
                 elementNode.children?.forEach((child) => {
@@ -398,7 +375,6 @@ export async function renderMarkdownToHtml({
                     child.properties = child.properties || {};
                     child.properties.className = ['column', `column-${columnCount}`];
                     child.properties.dataColumns = String(columnCount);
-                    console.log('[Render Service] Rehype: Added column classes');
                   }
                 });
               }

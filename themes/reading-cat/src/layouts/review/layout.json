@@ -1,0 +1,175 @@
+{
+  "name": "Book review",
+  "version": "1.0.0",
+  "description": "A book review with a cover, star rating, answers to six questions and a drawing.",
+  "layoutType": "item",
+  "parentLayout": "base",
+  "files": [
+    { "path": "layout.json", "type": "manifest" },
+    { "path": "index.hbs", "type": "template" },
+    { "path": "partials/card.hbs", "type": "partial" },
+    { "path": "partials/full.hbs", "type": "partial" }
+  ],
+  "partials": [
+    {
+      "path": "partials/card.hbs",
+      "name": "Book card",
+      "description": "Cover, stars, title and one opinion",
+      "isDefault": true
+    },
+    {
+      "path": "partials/full.hbs",
+      "name": "Full review",
+      "description": "The whole review"
+    }
+  ],
+  "schema": {
+    "title": "Book review",
+    "type": "object",
+    "properties": {
+      "featured_image": {
+        "type": "string",
+        "title": "Book cover",
+        "description": "A photo or image of the cover. It is also used when the review is shared."
+      },
+      "author": {
+        "type": "string",
+        "title": "Who wrote it?"
+      },
+      "illustrator": {
+        "type": "string",
+        "title": "Who drew the pictures?"
+      },
+      "genre": {
+        "type": "string",
+        "title": "What kind of book is it?",
+        "enum": [
+          "Adventure",
+          "Fantasy",
+          "Funny",
+          "Mystery",
+          "Real life",
+          "Animals",
+          "Non-fiction",
+          "Poetry",
+          "Other"
+        ]
+      },
+      "age_range": {
+        "type": "string",
+        "title": "Who is this book for?",
+        "description": "For example 7–11. Shown after the word “For”."
+      },
+      "read_on": {
+        "type": "string",
+        "title": "When did you finish it?",
+        "format": "date"
+      },
+      "rating": {
+        "type": "integer",
+        "title": "My rating (1 to 5 stars)",
+        "enum": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      },
+      "summary": {
+        "type": "string",
+        "title": "What is the story about? Keep the ending a secret!"
+      },
+      "favourite_character": {
+        "type": "string",
+        "title": "My favourite character is… because…"
+      },
+      "favourite_part": {
+        "type": "string",
+        "title": "My favourite part was… because…"
+      },
+      "feelings": {
+        "type": "string",
+        "title": "This book made me feel… because…"
+      },
+      "change": {
+        "type": "string",
+        "title": "One thing I would change…"
+      },
+      "recommendation": {
+        "type": "string",
+        "title": "I would recommend this to… because…"
+      },
+      "drawing": {
+        "type": "string",
+        "title": "My drawing",
+        "description": "A photo or scan of your artwork."
+      },
+      "drawing_caption": {
+        "type": "string",
+        "title": "Tell us about your drawing"
+      },
+      "contains_spoilers": {
+        "type": "boolean",
+        "title": "Does my review give away a surprise?",
+        "default": false
+      }
+    }
+  },
+  "uiSchema": {
+    "featured_image": {
+      "ui:widget": "imageUploader"
+    },
+    "banner_image": {
+      "ui:widget": "hidden"
+    },
+    "drawing": {
+      "ui:widget": "imageUploader"
+    },
+    "summary": {
+      "ui:widget": "textarea",
+      "ui:options": {
+        "rows": 4
+      }
+    },
+    "favourite_character": {
+      "ui:widget": "textarea",
+      "ui:options": {
+        "rows": 3
+      }
+    },
+    "favourite_part": {
+      "ui:widget": "textarea",
+      "ui:options": {
+        "rows": 3
+      }
+    },
+    "feelings": {
+      "ui:widget": "textarea",
+      "ui:options": {
+        "rows": 3
+      }
+    },
+    "change": {
+      "ui:widget": "textarea",
+      "ui:options": {
+        "rows": 3
+      }
+    },
+    "recommendation": {
+      "ui:widget": "textarea",
+      "ui:options": {
+        "rows": 3
+      }
+    },
+    "drawing_caption": {
+      "ui:widget": "textarea",
+      "ui:options": {
+        "rows": 2
+      }
+    },
+    "contains_spoilers": {
+      "ui:widget": "switch"
+    }
+  }
+}

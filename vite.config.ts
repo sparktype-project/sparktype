@@ -13,6 +13,10 @@ export default defineConfig({
   server: {
     port: 5173,
   },
+  // Production builds drop console.log calls (progress traces). warn and error are kept.
+  esbuild: {
+    pure: ['console.log'],
+  },
   build: {
     outDir: 'dist',
     sourcemap: true,

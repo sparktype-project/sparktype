@@ -2,6 +2,7 @@
 
 import type { LocalSiteData, ImageRef, ImageTransformOptions, ImagePreset, ImageService } from '@/core/types';
 import { getActiveImageService } from '@/core/services/images/images.service';
+import { getThemeAssetContent } from '@/core/services/config/configHelpers.service';
 import { BASE_IMAGE_PRESETS } from '@/config/editorConfig';
 
 // ImagePreset interface now imported from types
@@ -115,8 +116,6 @@ export class ImagePreprocessorService {
    */
   async preprocessImages(siteData: LocalSiteData, isExport: boolean, forIframe?: boolean): Promise<void> {
     const context = getRenderContext(isExport, forIframe);
-    console.log('[ImagePreprocessor] Starting image preprocessing...');
-    console.log(`[ImagePreprocessor] Context: ${context}, Site data contains ${siteData.contentFiles?.length || 0} content files`);
 
     const imageService = getActiveImageService(siteData.manifest);
 
@@ -125,7 +124,6 @@ export class ImagePreprocessorService {
 
     // Get all image references from content
     const allImageRefs = this.extractImageReferences(siteData);
-    console.log(`[ImagePreprocessor] Found ${allImageRefs.length} image references`);
 
     // Get current content paths to identify removed content
     const currentContentPaths = new Set(siteData.contentFiles?.map(file => buildProcessedImageKey(siteData.siteId, file.path)) || []);
@@ -135,7 +133,6 @@ export class ImagePreprocessorService {
     // OR if the context has changed (export vs preview)
     for (const contentKey of this.processedImages.keys()) {
       if (!currentContentPaths.has(contentKey)) {
-        console.log(`[ImagePreprocessor] Removing processed images for deleted content: ${contentKey}`);
         this.processedImages.delete(contentKey);
       } else {
         // Check if context changed for existing content
@@ -145,11 +142,15 @@ export class ImagePreprocessorService {
 
         // If context is undefined (old cache) or different from current, clear cache
         if (firstField && (existingContext === undefined || existingContext !== context)) {
-          console.log(`[ImagePreprocessor] Context changed for ${contentKey} (${existingContext || 'undefined'} -> ${context}), clearing cache`);
           this.processedImages.delete(contentKey);
         }
       }
     }
+
+    const presetsByLayout = await this.loadPresetsByLayout(
+      siteData,
+      new Set(allImageRefs.map(({ layoutPath }) => layoutPath)),
+    );
 
     // Process each image reference
     for (const { imageRef, fieldName, layoutPath, contentPath } of allImageRefs) {
@@ -157,7 +158,7 @@ export class ImagePreprocessorService {
         siteData,
         imageRef,
         fieldName,
-        layoutPath,
+        presetsByLayout.get(layoutPath)!,
         contentPath,
         imageService,
         isExport,
@@ -166,7 +167,6 @@ export class ImagePreprocessorService {
       );
     }
 
-    console.log('[ImagePreprocessor] Image preprocessing complete');
   }
 
   /**
@@ -255,28 +255,23 @@ export class ImagePreprocessorService {
     for (const contentFile of siteData.contentFiles) {
       const layoutPath = contentFile.frontmatter.layout || 'page';
 
-      console.log(`[ImagePreprocessor] Scanning ${contentFile.path} frontmatter`);
 
       // Check frontmatter for image fields
       for (const [fieldName, value] of Object.entries(contentFile.frontmatter)) {
-        console.log(`[ImagePreprocessor] Checking field '${fieldName}', type: ${typeof value}`);
 
         if (this.isImageRef(value)) {
-          console.log(`[ImagePreprocessor] ✓ Found image reference in field '${fieldName}'`);
           imageRefs.push({
             imageRef: value as ImageRef,
             fieldName,
             layoutPath,
             contentPath: contentFile.path
           });
-        } else {
-          console.log(`[ImagePreprocessor] ✗ Value in field '${fieldName}' is not an ImageRef`);
         }
       }
 
       // Extract markdown images from content body
       if (contentFile.content) {
-        const markdownImageRefs = this.extractMarkdownImages(contentFile.content, contentFile.path);
+        const markdownImageRefs = this.extractMarkdownImages(contentFile.content);
         imageRefs.push(...markdownImageRefs.map((ref, index) => ({
           imageRef: ref,
           fieldName: `markdown_image_${index}`,
@@ -288,7 +283,6 @@ export class ImagePreprocessorService {
 
     // Add manifest-level images (logo, favicon)
     if (siteData.manifest.logo) {
-      console.log('[ImagePreprocessor] Found manifest logo');
       imageRefs.push({
         imageRef: siteData.manifest.logo,
         fieldName: 'logo',
@@ -298,7 +292,6 @@ export class ImagePreprocessorService {
     }
 
     if (siteData.manifest.favicon) {
-      console.log('[ImagePreprocessor] Found manifest favicon');
       imageRefs.push({
         imageRef: siteData.manifest.favicon,
         fieldName: 'favicon',
@@ -314,7 +307,7 @@ export class ImagePreprocessorService {
    * Extracts image references from markdown content.
    * Matches markdown image syntax: ![alt](assets/originals/image.jpg) or ![alt](assets/images/image.jpg)
    */
-  private extractMarkdownImages(content: string, contentPath: string): ImageRef[] {
+  private extractMarkdownImages(content: string): ImageRef[] {
     const imageRefs: ImageRef[] = [];
 
     // Regex to match markdown images with sparktype asset paths
@@ -323,7 +316,6 @@ export class ImagePreprocessorService {
     let match;
     while ((match = markdownImageRegex.exec(content)) !== null) {
       const [, alt, src] = match;
-      console.log(`[ImagePreprocessor] Found markdown image in ${contentPath}: ${src}`);
 
       imageRefs.push({
         serviceId: 'local',
@@ -339,27 +331,18 @@ export class ImagePreprocessorService {
 
   /**
    * Processes a single image for a specific field, generating all required presets.
-   * This scans templates to find which presets are actually used.
    */
   private async processImageForField(
     siteData: LocalSiteData,
     imageRef: ImageRef,
     fieldName: string,
-    layoutPath: string,
+    presets: Record<string, ImagePreset>,
     contentPath: string,
     imageService: ImageService,
     isExport: boolean,
     forIframe?: boolean,
     context?: 'export' | 'preview' | 'iframe'
   ): Promise<void> {
-    // Get list of presets used in templates for this field
-    const presetsToGenerate = this.getPresetsForField(siteData, fieldName, layoutPath);
-
-    if (presetsToGenerate.length === 0) {
-      console.warn(`[ImagePreprocessor] No presets to generate for field '${fieldName}' in ${contentPath}`);
-      return;
-    }
-
     // Initialize storage for this content if needed
     const contentKey = buildProcessedImageKey(siteData.siteId, contentPath);
     if (!this.processedImages.has(contentKey)) {
@@ -372,10 +355,10 @@ export class ImagePreprocessorService {
     }
 
     const fieldData = contentData[fieldName];
-    const sourceSignature = buildImageRefSignature(imageRef);
+    // Includes the sizes, so switching or updating a theme regenerates presets it defines differently.
+    const sourceSignature = buildImageRefSignature(imageRef) + JSON.stringify(presets);
 
     if (fieldData._sourceSignature && fieldData._sourceSignature !== sourceSignature) {
-      console.log(`[ImagePreprocessor] Source changed for ${fieldName} in ${contentPath}, refreshing cached presets`);
       contentData[fieldName] = {};
     }
 
@@ -389,21 +372,9 @@ export class ImagePreprocessorService {
     contentData[fieldName]._sourceSignature = sourceSignature;
 
     // Process each preset
-    for (const presetName of presetsToGenerate) {
+    for (const [presetName, resolvedPreset] of Object.entries(presets)) {
       // Skip if already processed
       if (contentData[fieldName][presetName]) {
-        console.log(`[ImagePreprocessor] Skipping already processed ${fieldName} with preset '${presetName}'`);
-        continue;
-      }
-
-      // Resolve the preset with 3-tier inheritance: Core > Theme > Layout
-      const themeName = siteData.manifest.theme.name;
-      const themeManifest = this.getThemeManifest(siteData, themeName);
-      const layoutManifest = this.getLayoutManifest(siteData, layoutPath);
-      const resolvedPreset = this.resolvePreset(presetName, themeManifest, layoutManifest);
-
-      if (!resolvedPreset) {
-        console.warn(`[ImagePreprocessor] Could not resolve preset '${presetName}', skipping`);
         continue;
       }
 
@@ -427,12 +398,6 @@ export class ImagePreprocessorService {
         // Store the processed URL with preset name as key
         contentData[fieldName][presetName] = processedUrl;
 
-        // Truncate data URLs for logging to prevent console spam
-        const logUrl = processedUrl.startsWith('data:')
-          ? `${processedUrl.substring(0, 50)}... [${processedUrl.length} chars]`
-          : processedUrl;
-        console.log(`[ImagePreprocessor] Processed ${fieldName} with preset '${presetName}' (${resolvedPreset.width || 'auto'}x${resolvedPreset.height || 'auto'}): ${logUrl}`);
-
       } catch (error) {
         console.error(`[ImagePreprocessor] Failed to process image for field '${fieldName}' with preset '${presetName}':`, error);
       }
@@ -440,145 +405,43 @@ export class ImagePreprocessorService {
   }
 
   /**
-   * Gets the list of presets that should be generated for a field.
-   * Discovers all available presets from Core > Theme > Layout tiers.
+   * The presets for content in each layout: the built-in ones, then `image_presets` from the
+   * theme's theme.json, then from the layout's layout.json. A later tier can add presets or
+   * override properties of an earlier one.
    */
-  private getPresetsForField(
+  private async loadPresetsByLayout(
     siteData: LocalSiteData,
-    fieldName: string,
-    layoutPath: string
-  ): string[] {
-    const presetNames = new Set<string>();
+    layoutPaths: Set<string>
+  ): Promise<Map<string, Record<string, ImagePreset>>> {
+    const themePresets = await this.loadPresets(siteData, 'theme.json');
 
-    // Add core presets
-    Object.keys(BASE_IMAGE_PRESETS).forEach(name => presetNames.add(name));
+    return new Map(await Promise.all(Array.from(layoutPaths, async (layoutPath) => {
+      const layoutPresets = await this.loadPresets(siteData, `layouts/${layoutPath}/layout.json`);
+      const presets: Record<string, ImagePreset> = {};
 
-    // Add theme presets
-    const themeName = siteData.manifest.theme.name;
-    const themeManifest = this.getThemeManifest(siteData, themeName);
-    if (themeManifest?.image_presets) {
-      Object.keys(themeManifest.image_presets).forEach(name => presetNames.add(name));
-    }
+      for (const tier of [BASE_IMAGE_PRESETS, themePresets, layoutPresets]) {
+        for (const [name, preset] of Object.entries(tier)) {
+          presets[name] = { ...(presets[name] ?? { crop: 'scale', gravity: 'center' }), ...preset };
+        }
+      }
 
-    // Add layout presets
-    const layoutManifest = this.getLayoutManifest(siteData, layoutPath);
-    if (layoutManifest?.image_presets) {
-      Object.keys(layoutManifest.image_presets).forEach(name => presetNames.add(name));
-    }
-
-    // For markdown images, ensure page_display and original are included
-    if (fieldName.startsWith('markdown_image_')) {
-      presetNames.add('page_display');
-      presetNames.add('original');
-    }
-
-    return Array.from(presetNames);
+      return [layoutPath, presets] as const;
+    })));
   }
 
-  /**
-   * Gets the layout manifest for a given layout path
-   */
-  private getLayoutManifest(siteData: LocalSiteData, layoutPath: string): PresetManifest | null {
-    const layoutFile = siteData.layoutFiles?.find(
-      file => file.path === `layouts/${layoutPath}/layout.json`
-    );
-
-    if (!layoutFile) {
-      return null;
-    }
-
+  /** Reads `image_presets` from a manifest in the active theme; empty if it has none. */
+  private async loadPresets(
+    siteData: LocalSiteData,
+    manifestPath: string
+  ): Promise<Record<string, Partial<ImagePreset>>> {
     try {
-      return parsePresetManifest(layoutFile.content);
+      const content = await getThemeAssetContent(siteData, siteData.manifest.theme.name, manifestPath);
+      return (content && parsePresetManifest(content)?.image_presets) || {};
     } catch (error) {
-      console.warn(`[ImagePreprocessor] Failed to parse layout manifest for ${layoutPath}:`, error);
-      return null;
+      console.warn(`[ImagePreprocessor] Failed to read image presets from ${manifestPath}:`, error);
+      return {};
     }
   }
-
-  /**
-   * Gets the theme manifest for a given theme name
-   */
-  private getThemeManifest(siteData: LocalSiteData, themeName: string): PresetManifest | null {
-    const themeFile = siteData.themeFiles?.find(
-      file => file.path === `themes/${themeName}/theme.json`
-    );
-
-    if (!themeFile) {
-      return null;
-    }
-
-    try {
-      return parsePresetManifest(themeFile.content);
-    } catch (error) {
-      console.warn(`[ImagePreprocessor] Failed to parse theme manifest for ${themeName}:`, error);
-      return null;
-    }
-  }
-
-  /**
-   * Resolves a preset with 3-tier inheritance: Core > Theme > Layout
-   * Each tier can override properties from the previous tier.
-   */
-  private resolvePreset(
-    presetName: string,
-    themeManifest: PresetManifest | null,
-    layoutManifest: PresetManifest | null
-  ): ImagePreset | null {
-    // Layer 1: Start with core preset
-    const corePreset = BASE_IMAGE_PRESETS[presetName as keyof typeof BASE_IMAGE_PRESETS];
-
-    // Layer 2: Check theme manifest for override
-    const themePreset = themeManifest?.image_presets?.[presetName];
-
-    // Layer 3: Check layout manifest for override
-    const layoutPreset = layoutManifest?.image_presets?.[presetName];
-
-    // If preset not found anywhere, return null
-    if (!corePreset && !themePreset && !layoutPreset) {
-      console.warn(`[ImagePreprocessor] Preset '${presetName}' not found in core, theme, or layout`);
-      return null;
-    }
-
-    // Build final preset by merging layers (later layers override earlier ones)
-    let preset: ImagePreset = {
-      crop: 'scale',
-      gravity: 'center'
-    };
-
-    // Apply core preset (if exists)
-    if (corePreset) {
-      preset = {
-        ...preset,
-        ...corePreset
-      };
-    }
-
-    // Apply theme preset overrides (if exists)
-    if (themePreset) {
-      preset = {
-        ...preset,
-        ...themePreset
-      };
-    }
-
-    // Apply layout preset overrides (if exists) - highest priority
-    if (layoutPreset) {
-      preset = {
-        ...preset,
-        ...layoutPreset
-      };
-    }
-
-    console.log(`[ImagePreprocessor] Resolved preset '${presetName}':`, {
-      core: corePreset ? `${'width' in corePreset ? corePreset.width : 'auto'}x${'height' in corePreset ? corePreset.height : 'auto'}` : 'none',
-      theme: themePreset ? `${themePreset.width || 'auto'}x${themePreset.height || 'auto'}` : 'none',
-      layout: layoutPreset ? `${layoutPreset.width || 'auto'}x${layoutPreset.height || 'auto'}` : 'none',
-      final: `${preset.width || 'auto'}x${preset.height || 'auto'}`
-    });
-
-    return preset;
-  }
-
 
   /**
    * Type guard to check if a value is an ImageRef
@@ -592,10 +455,6 @@ export class ImagePreprocessorService {
       typeof value.serviceId === 'string' &&
       typeof value.src === 'string'
     );
-
-    if (!isValid && value && typeof value === 'object') {
-      console.log(`[ImagePreprocessor] isImageRef failed - object keys:`, Object.keys(value));
-    }
 
     return isValid;
   }

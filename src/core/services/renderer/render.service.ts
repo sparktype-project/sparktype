@@ -9,7 +9,6 @@ import { getMergedThemeDataForForm } from '@/core/services/config/theme.service'
 import { prepareRenderEnvironment } from './asset.service';
 import { assemblePageContext, assembleBaseContext } from './context.service';
 import { imagePreprocessor } from '@/core/services/images/imagePreprocessor.service';
-import { getUrlForNode } from '@/core/services/urlUtils.service';
 import { replaceCloudinaryHostedVideos } from './cloudinaryVideoPlayer';
 import { assertCustomThemeSafe } from './customThemeCheck';
 import { sanitizeHtml } from './sanitize';
@@ -22,6 +21,7 @@ import {
     postProcessSparkTypeImagesForExport,
 } from './images';
 import type { RenderOptions } from './render.types';
+import { getExportPagePath } from './pagePaths';
 import { renderTemplate } from './templateRuntime';
 
 // `RenderOptions` lives in a dependency leaf (render.types) so services that feed the
@@ -38,7 +38,6 @@ export async function render(
     resolution: PageResolutionResult,
     options: RenderOptions
 ): Promise<string> {
-    console.log('[Render Service] Using unified markdown renderer');
     clearAssetContentCache();
     
     if (resolution.type === PageType.NotFound) {
@@ -67,9 +66,7 @@ export async function render(
     }
 
     // 2.5. Pre-process all images based on manifest presets
-    console.log('[Render Service] Pre-processing images...');
     await imagePreprocessor.preprocessImages(synchronizedSiteData, options.isExport, options.forIframe);
-    console.log('[Render Service] Image pre-processing complete');
 
     // 2.6. Populate collection items and pagination for list layout types
     const { resolution: enrichedResolution, itemLayoutId } = enrichListLayoutResolution(
@@ -91,8 +88,6 @@ export async function render(
 
     // Markdown source for this page; empty content skips the whole HTML pipeline.
     const markdownContent = enrichedResolution.contentFile.content || '';
-    console.log('[Render Service] Raw markdown content:', markdownContent);
-    console.log('[Render Service] Content contains directive:', markdownContent.includes('::collection_view'));
     
     let processedContent: string;
     if (markdownContent.trim()) {
@@ -108,7 +103,6 @@ export async function render(
             imageService,
             options,
         });
-        console.log('[Render Service] After remark processing:', processedContent.substring(0, 500));
 
         // Post-process HTML to convert collection directives. This must happen before
         // sanitization: the expanded items are page content and have to cross the security
@@ -118,9 +112,9 @@ export async function render(
           processedContent,
           synchronizedSiteData,
           options,
-          enrichedResolution.contentFile
+          enrichedResolution.contentFile,
+          enrichedResolution.pageNumber
         );
-        console.log('[Render Service] After directive processing:', processedContent.substring(0, 500));
 
         processedContent = replaceCloudinaryHostedVideos(processedContent, synchronizedSiteData.manifest);
 
@@ -131,22 +125,6 @@ export async function render(
         // Nothing that injects HTML may be added after this point except the image URL
         // rewrite below, which only substitutes URLs.
         processedContent = sanitizeHtml(processedContent);
-        console.log('[Render Service] After security sanitization');
-        
-        // Calculate current page path for relative asset paths
-        const currentPageNode = {
-          type: 'page' as const,
-          title: enrichedResolution.contentFile.frontmatter.title,
-          path: enrichedResolution.contentFile.path,
-          slug: enrichedResolution.contentFile.slug
-        };
-        const currentPagePath = getUrlForNode(
-          currentPageNode,
-          synchronizedSiteData.manifest,
-          options.isExport,
-          enrichedResolution.pageNumber,
-          synchronizedSiteData,
-        );
         
         // --- Image URL rewriting (preview vs export) --------------------------------------
         // Deliberately after sanitisation. Both branches only replace the `src` of
@@ -156,17 +134,13 @@ export async function render(
         // paths that survive being written to disk.
         if (!options.isExport) {
           // For preview: convert asset paths to blob URLs or data URLs
-          console.log('[Render Service] Processing images for preview, content before:', processedContent.substring(0, 500));
           processedContent = await postProcessSparkTypeImages(processedContent, synchronizedSiteData, imageService, options.forIframe);
-          console.log('[Render Service] Content after image processing:', processedContent.substring(0, 500));
         } else {
           // For export: convert asset paths to relative paths
-          console.log('[Render Service] Processing images for export, content before:', processedContent.substring(0, 500));
+          const currentPagePath = getExportPagePath(synchronizedSiteData, enrichedResolution.contentFile, enrichedResolution.pageNumber);
           processedContent = await postProcessSparkTypeImagesForExport(processedContent, synchronizedSiteData, imageService, currentPagePath);
-          console.log('[Render Service] Content after export image processing:', processedContent.substring(0, 500));
         }
         
-        console.log('[Render Service] Processed markdown content, length:', processedContent.length);
     } else {
         processedContent = '';
     }
@@ -180,7 +154,6 @@ export async function render(
     const bodyHtml = renderTemplate(bodyTemplateSource, contentContext);
 
     // 6. Use nested layout rendering (Jekyll-style inheritance)
-    console.log(`[Render Service] Starting nested layout rendering for: ${enrichedResolution.layoutPath}`);
 
     const fullContext = { ...baseContext, ...contentContext };
     const finalHtml = await renderLayoutHierarchy(
@@ -190,6 +163,5 @@ export async function render(
         bodyHtml
     );
 
-    console.log(`[Render Service] Nested layout rendering complete`);
     return finalHtml;
 }

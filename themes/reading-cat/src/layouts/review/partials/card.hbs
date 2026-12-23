@@ -1,0 +1,20 @@
+{{! One review on the bookshelf or in a collection block. 'this' is a collection item. }}
+<article class="book-card">
+    <a class="book-link" href="{{this.url}}" aria-label="Read the review of {{this.frontmatter.title}}">
+        <div class="cover-stage">
+            {{#if this.frontmatter.featured_image}}
+                {{{image fieldname="featured_image" preset="full"}}}
+            {{else}}
+                <div class="cover-placeholder">{{this.frontmatter.title}}</div>
+            {{/if}}
+        </div>
+        {{> stars rating=this.frontmatter.rating}}
+        <h3>{{this.frontmatter.title}}</h3>
+        {{#if this.frontmatter.author}}<p class="author">by {{this.frontmatter.author}}</p>{{/if}}
+    </a>
+    <p class="book-opinion">{{#if this.frontmatter.feelings}}{{this.frontmatter.feelings}}{{else if this.frontmatter.summary}}{{this.frontmatter.summary}}{{else}}A new adventure on my bookshelf.{{/if}}</p>
+    <div class="card-foot">
+        <a href="{{this.url}}" aria-label="Read my review of {{this.frontmatter.title}}">Read my review</a>
+        {{#if this.frontmatter.genre}}<span>{{this.frontmatter.genre}}</span>{{/if}}
+    </div>
+</article>

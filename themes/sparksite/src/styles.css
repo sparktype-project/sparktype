@@ -1,0 +1,142 @@
+@import "tailwindcss";
+@import './blocks.css';
+
+@plugin "@tailwindcss/typography";
+
+@theme {
+  --color-primary: #0d6efd;
+  --color-background: #f8f9fa;
+  --color-text: #212529;
+  --color-headings: #000000;
+  --color-muted: #6b7280;
+  --font-headings: var(--font-family-inter);
+  --font-body: var(--font-family-gentium-book-plus);
+  --font-sans: var(--font-body);
+  --font-serif: var(--font-body);
+  --font-mono: var(--font-family-geist-mono);
+}
+
+html {
+  font-size: 16px;
+}
+
+@layer base {
+  :root {
+    --font-stack-system-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol';
+    --font-stack-system-serif: ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif;
+    --font-stack-system-mono: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+    --font-family-system-sans: var(--font-stack-system-sans);
+    --font-family-system-serif: var(--font-stack-system-serif);
+    --font-family-inter: 'Inter', var(--font-stack-system-sans);
+    --font-family-geist: 'Geist', var(--font-stack-system-sans);
+    --font-family-geist-mono: 'Geist Mono', var(--font-stack-system-mono);
+    --font-family-special-gothic: 'Special Gothic', var(--font-stack-system-sans);
+    --font-family-ibm-plex-sans: 'IBM Plex Sans', var(--font-stack-system-sans);
+    --font-family-ibm-plex-serif: 'IBM Plex Serif', var(--font-stack-system-serif);
+    --font-family-ibm-plex-mono: 'IBM Plex Mono', var(--font-stack-system-mono);
+    --font-family-instrument-serif: 'Instrument Serif', var(--font-stack-system-serif);
+    --font-family-instrument-sans: 'Instrument Sans', var(--font-stack-system-sans);
+    --font-family-gentium-book-plus: 'Gentium Book Plus', var(--font-stack-system-serif);
+    --font-family-playfair-display: 'Playfair Display', var(--font-stack-system-serif);
+    --font-headings: var(--font-family-inter);
+    --font-body: var(--font-family-gentium-book-plus);
+  }
+
+  body {
+    background-color: var(--color-background);
+    font-family: var(--font-body);
+    color: var(--color-text);
+  }
+
+  .bg-primary {
+    background-color: var(--color-primary);
+  }
+
+  .text-primary {
+    color: var(--color-primary);
+  }
+
+  a,
+  a:link,
+  a:visited {
+    color: var(--color-primary);
+  }
+
+  .bg-background {
+    background-color: var(--color-background);
+  }
+
+  .text-muted {
+    color: var(--color-muted);
+  }
+
+  .font-headings {
+    font-family: var(--font-headings);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-headings);
+    font-weight: 700;
+    color: var(--color-headings);
+  }
+
+  .prose,
+  .prose-lg {
+    --tw-prose-body: var(--color-text);
+    --tw-prose-headings: var(--color-headings);
+    --tw-prose-lead: var(--color-text);
+    --tw-prose-links: var(--color-primary);
+    --tw-prose-bold: var(--color-headings);
+    --tw-prose-counters: var(--color-primary);
+    --tw-prose-bullets: var(--color-primary);
+    --tw-prose-quotes: var(--color-headings);
+    --tw-prose-quote-borders: var(--color-primary);
+    --tw-prose-captions: var(--color-muted);
+    --tw-prose-code: var(--color-headings);
+    --tw-prose-kbd: var(--color-headings);
+  }
+}
+
+@layer components {
+  .column-group {
+  @apply flex flex-col gap-4 mb-4;
+
+  
+}
+
+
+.collection-grid {
+    @apply grid grid-cols-2 md:grid-cols-3 gap-4;
+  }
+
+  .column {
+    @apply w-full;
+  }
+
+  .column h3 {
+    @apply !mt-0;
+  }
+
+  @media (min-width: 768px) {
+    .column-group {
+      @apply flex-row;
+    }
+
+    .column-2 {
+      @apply w-[calc(50%-0.5rem)];
+    }
+
+    .column-3 {
+      @apply w-[calc(33.333%-0.667rem)];
+    }
+
+    .column-4 {
+      @apply w-[calc(25%-0.75rem)];
+    }
+  }
+}

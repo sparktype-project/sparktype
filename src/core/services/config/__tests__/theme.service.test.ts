@@ -8,7 +8,7 @@ vi.mock('../configHelpers.service', () => ({
   getJsonAsset: getJsonAssetMock,
 }));
 
-import { getMergedThemeDataForForm } from '../theme.service';
+import { getMergedThemeDataFieldsForForm, getMergedThemeDataForForm } from '../theme.service';
 
 describe('theme.service', () => {
   const fetchMock = vi.fn();
@@ -81,5 +81,41 @@ describe('theme.service', () => {
 
     // The colour has no list of options, so it carries over. The font value is not in the new list.
     expect(result.initialConfig).toEqual({ '--font-body': 'Inter, sans-serif', '--color-primary': '#ff0000' });
+  });
+
+  describe('switching between themes with different defaults', () => {
+    const schema = (properties: Record<string, unknown>) => ({ type: 'object', properties });
+    const themes: Record<string, unknown> = {
+      sparksite: {
+        appearanceSchema: schema({ '--color-text': { default: '#111' }, '--color-primary': { default: '#222' } }),
+        themeDataSchema: schema({ footer: { default: 'Old footer' }, header: { default: '' } }),
+      },
+      mine: {
+        appearanceSchema: schema({ '--color-text': { default: '#aaa' }, '--color-primary': { default: '#bbb' } }),
+        themeDataSchema: schema({ footer: { default: 'New footer' }, header: { default: 'New header' } }),
+      },
+    };
+
+    beforeEach(() => {
+      getJsonAssetMock.mockImplementation(async (_site: unknown, _type: string, name: string) => themes[name] ?? null);
+      fetchMock.mockResolvedValue({ ok: false });
+    });
+
+    test('settings left at the old default take the new default, and changed ones carry over', async () => {
+      const { initialConfig } = await getMergedThemeDataForForm(
+        'mine', { '--color-text': '#111', '--color-primary': '#f00' }, 'sparksite', 'site-1',
+      );
+      expect(initialConfig).toEqual({ '--color-text': '#aaa', '--color-primary': '#f00' });
+
+      const { initialData } = await getMergedThemeDataFieldsForForm(
+        'mine', { footer: 'Old footer', header: 'My header' }, 'sparksite', 'site-1',
+      );
+      expect(initialData).toEqual({ footer: 'New footer', header: 'My header' });
+    });
+
+    test('when the old theme cannot be read, everything carries over', async () => {
+      const { initialConfig } = await getMergedThemeDataForForm('mine', { '--color-text': '#111' }, 'gone', 'site-1');
+      expect(initialConfig).toEqual({ '--color-text': '#111', '--color-primary': '#bbb' });
+    });
   });
 });

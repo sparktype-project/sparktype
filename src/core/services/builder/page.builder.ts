@@ -42,7 +42,6 @@ export async function generateHtmlPages(siteData: LocalSiteData): Promise<Record
         }
 
         const outputPath = generateExportUrl(node, manifest, undefined, siteData, undefined, true);
-        console.log(`[PageBuilder] Generating page for node: ${node.path} -> ${outputPath}`);
 
         const relativeAssetPath = '../'.repeat((outputPath.match(/\//g) || []).length);
 
@@ -53,7 +52,6 @@ export async function generateHtmlPages(siteData: LocalSiteData): Promise<Record
                 relativeAssetPath,
             });
             htmlPages[outputPath] = finalHtml;
-            console.log(`[PageBuilder] ✅ Successfully generated ${outputPath} (${finalHtml.length} characters)`);
         } catch (error) {
             console.error(`[PageBuilder] ❌ Failed to render page ${outputPath}:`, error);
             throw error; // Re-throw to stop the build process
@@ -81,7 +79,6 @@ export async function generateHtmlPages(siteData: LocalSiteData): Promise<Record
                         relativeAssetPath: paginatedRelativeAssetPath,
                     });
                     htmlPages[paginatedOutputPath] = finalHtml;
-                    console.log(`[PageBuilder] ✅ Successfully generated ${paginatedOutputPath} (${finalHtml.length} characters)`);
                 } catch (error) {
                     console.error(`[PageBuilder] ❌ Failed to render paginated page ${paginatedOutputPath}:`, error);
                     throw error;
@@ -105,7 +102,6 @@ export async function generateHtmlPages(siteData: LocalSiteData): Promise<Record
         }
 
         const outputPath = generateExportUrl(itemRef, manifest, undefined, siteData, undefined, true);
-        console.log(`[PageBuilder] Generating collection item: ${itemRef.path} -> ${outputPath}`);
 
         const relativeAssetPath = '../'.repeat((outputPath.match(/\//g) || []).length);
 
@@ -116,7 +112,6 @@ export async function generateHtmlPages(siteData: LocalSiteData): Promise<Record
                 relativeAssetPath,
             });
             htmlPages[outputPath] = finalHtml;
-            console.log(`[PageBuilder] ✅ Successfully generated collection item ${outputPath} (${finalHtml.length} characters)`);
         } catch (error) {
             console.error(`[PageBuilder] ❌ Failed to render collection item ${outputPath}:`, error);
             throw error; // Re-throw to stop the build process

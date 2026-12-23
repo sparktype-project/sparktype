@@ -1,0 +1,27 @@
+{
+  "name": "Book grid",
+  "version": "1.0.0",
+  "description": "A grid of review cards.",
+  "layoutType": "list",
+  "parentLayout": "base",
+  "files": [
+    { "path": "layout.json", "type": "manifest" },
+    { "path": "index.hbs", "type": "template" }
+  ],
+  "schema": {
+    "title": "Listing options",
+    "type": "object",
+    "properties": {
+      "listing_intro": {
+        "type": "string",
+        "title": "Introduction",
+        "description": "A line of text under the page title."
+      }
+    }
+  },
+  "uiSchema": {
+    "listing_intro": {
+      "ui:widget": "textarea"
+    }
+  }
+}

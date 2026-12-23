@@ -200,8 +200,8 @@ export default function ThemePage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Switch to {pending?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Your pages and content stay as they are. Colours, fonts and header and footer content carry over where
-              {' '}{pending?.name} has a matching option.
+              Your pages and content stay as they are. Colours, fonts and header and footer content you&apos;ve
+              changed carry over where {pending?.name} has a matching option.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
