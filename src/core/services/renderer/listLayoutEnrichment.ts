@@ -9,7 +9,7 @@ import {
   isPaginationEnabled,
 } from '@/core/services/collectionPagination.service';
 import { generateExportUrl, generatePreviewUrl } from '@/core/services/urlUtils.service';
-import { getRelativePath } from '@/core/services/relativePaths.service';
+import { getPageLink } from '@/core/services/relativePaths.service';
 import type { RenderOptions } from './render.types';
 
 /**
@@ -116,7 +116,7 @@ export function enrichListLayoutResolution(
         undefined,
         true,
       );
-      return getRelativePath(currentPagePath, exportFilePath);
+      return getPageLink(currentPagePath, exportFilePath);
     }
 
     return generatePreviewUrl(

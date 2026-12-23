@@ -1,7 +1,7 @@
 // src/core/services/navigationStructure.service.ts
 import { type LocalSiteData, type NavLinkItem, type StructureNode } from '@/core/types';
 import { generatePreviewUrl, generateExportUrl } from '@/core/services/urlUtils.service';
-import { getRelativePath } from '@/core/services/relativePaths.service';
+import { getPageLink } from '@/core/services/relativePaths.service';
 import { type RenderOptions } from '@/core/services/renderer/render.types';
 import { getPageListing } from '@/core/services/collectionPage.service';
 
@@ -35,10 +35,10 @@ function buildNavLinks(
           href = exportUrl === '' ? '/' : exportUrl;
         } else if (exportUrl === '') {
           // Homepage - calculate relative path to homepage
-          href = getRelativePath(currentPagePath, 'index.html');
+          href = getPageLink(currentPagePath, 'index.html');
         } else {
           // Other pages - calculate relative path
-          href = getRelativePath(currentPagePath, `${exportUrl}/index.html`);
+          href = getPageLink(currentPagePath, `${exportUrl}/index.html`);
         }
       } else {
         // For preview mode, generate direct hash-based URLs

@@ -275,7 +275,7 @@ describe('buildSiteBundle publication filtering', () => {
     expect(Object.keys(bundle)).not.toContain('posts/page/2/index.html');
 
     // Navigation comes from the same filtered structure.
-    expect(bundle['index.html']).toContain('<a href="./posts/index.html">Posts</a>');
+    expect(bundle['index.html']).toContain('<a href="./posts/">Posts</a>');
     expect(bundle['index.html']).not.toContain('about');
 
     // Markdown sources.

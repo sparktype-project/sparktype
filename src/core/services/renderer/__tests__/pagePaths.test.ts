@@ -51,8 +51,8 @@ describe('getItemUrl', () => {
   const exporting = { siteRootPath: '/', isExport: true };
 
   test('is relative to the page showing the item in an export', () => {
-    expect(getItemUrl(site, matilda, exporting, home)).toBe('./reviews/matilda/index.html');
-    expect(getItemUrl(site, matilda, exporting, shelf, 2)).toBe('../../../reviews/matilda/index.html');
+    expect(getItemUrl(site, matilda, exporting, home)).toBe('./reviews/matilda/');
+    expect(getItemUrl(site, matilda, exporting, shelf, 2)).toBe('../../../reviews/matilda/');
   });
 
   test('is rooted at the site root in a preview', () => {
@@ -60,6 +60,6 @@ describe('getItemUrl', () => {
   });
 
   test('does not mistake a collection whose folder starts with another one', () => {
-    expect(getItemUrl(site, extra, exporting, home)).toBe('./reviews-archive/old/index.html');
+    expect(getItemUrl(site, extra, exporting, home)).toBe('./reviews-archive/old/');
   });
 });

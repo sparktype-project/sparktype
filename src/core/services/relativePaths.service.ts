@@ -50,3 +50,12 @@ export function getRelativePath(fromPath: string, toPath: string): string {
 
   return upPath + downPath;
 }
+
+/**
+ * The link from one exported page to another. Servers answer a folder with its `index.html`, so
+ * links name the folder: `../about/`, not `../about/index.html`. The trailing slash matters:
+ * without it, relative links on the page would start from the wrong folder.
+ */
+export function getPageLink(fromPagePath: string, toPagePath: string): string {
+  return getRelativePath(fromPagePath, toPagePath).replace(/(^|\/)index\.html$/, '$1') || './';
+}

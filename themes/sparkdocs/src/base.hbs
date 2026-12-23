@@ -98,7 +98,7 @@
 
       {{!-- Mobile header --}}
       <div class="flex items-center justify-between p-6 border-b border-slate-200 dark:border-slate-800">
-        <a href="{{#if @root.options.isExport}}{{@root.options.relativeAssetPath}}index.html{{else}}/{{/if}}"
+        <a href="{{#if @root.options.isExport}}{{#if @root.options.relativeAssetPath}}{{@root.options.relativeAssetPath}}{{else}}./{{/if}}{{else}}/{{/if}}"
            class="flex items-center space-x-2">
           {{#if @root.headContext.logoUrl}}
             <img src="{{@root.headContext.logoUrl}}" alt="{{@root.manifest.title}} logo" class="h-9 w-auto">

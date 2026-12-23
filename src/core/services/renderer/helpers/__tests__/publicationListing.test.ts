@@ -162,7 +162,7 @@ describe('query', () => {
     expect(run(site, 'posts', {
       contentFile: site.contentFiles![0],
       options: { isExport: true, siteRootPath: '/' },
-    })).toBe('Draft Post=./posts/draft/index.html');
+    })).toBe('Draft Post=./posts/draft/');
     expect(run(site, 'posts', {
       contentFile: site.contentFiles![0],
       options: { isExport: false, siteRootPath: '/' },

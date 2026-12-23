@@ -2,7 +2,7 @@
 
 import type { CollectionItemRef, LocalSiteData, ParsedMarkdownFile, StructureNode } from '@/core/types';
 import { isPathWithinCollectionDirectory } from '@/core/state/slices/content/slugPaths';
-import { getRelativePath } from '@/core/services/relativePaths.service';
+import { getPageLink } from '@/core/services/relativePaths.service';
 import { getUrlForNode } from '@/core/services/urlUtils.service';
 import type { RenderOptions } from './render.types';
 
@@ -49,6 +49,6 @@ export function getItemUrl(
   const itemPath = getUrlForNode(itemRef, manifest, options.isExport, undefined, siteData, true);
 
   return options.isExport
-    ? getRelativePath(getExportPagePath(siteData, currentPage, pageNumber), itemPath)
+    ? getPageLink(getExportPagePath(siteData, currentPage, pageNumber), itemPath)
     : `${options.siteRootPath.replace(/\/$/, '')}/${itemPath}`;
 }

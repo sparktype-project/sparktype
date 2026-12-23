@@ -37,7 +37,7 @@ describe('postProcessCollectionDirectives', () => {
       directive('list-view'), site, { siteRootPath: '/', isExport: true }, site.contentFiles![0], 2,
     );
 
-    expect(html).toMatch(/href="(\.\/|\.\.\/)[^"]*posts\/launch-day\/index\.html"/);
+    expect(html).toMatch(/href="(\.\/|\.\.\/)[^"]*posts\/launch-day\/"/);
     expect(html).not.toContain('href="/');
     // The image helper reads the page number from the root context.
     expect(html).toContain('p2');

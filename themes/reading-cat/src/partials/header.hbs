@@ -1,6 +1,6 @@
 <header class="site-header">
     <nav class="nav wrap" aria-label="Main navigation">
-        <a href="{{#if @root.options.isExport}}{{@root.options.relativeAssetPath}}index.html{{else}}/{{/if}}" class="brand">
+        <a href="{{#if @root.options.isExport}}{{#if @root.options.relativeAssetPath}}{{@root.options.relativeAssetPath}}{{else}}./{{/if}}{{else}}/{{/if}}" class="brand">
             {{#if @root.headContext.logo}}
                 {{{image fieldname="logo" preset="original" class="brand-icon" lazy=false}}}
             {{/if}}

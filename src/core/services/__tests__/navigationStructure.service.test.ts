@@ -1,20 +1,14 @@
 import type { LocalSiteData, ParsedMarkdownFile, StructureNode } from '@/core/types';
 import { generateNavLinks } from '../navigationStructure.service';
 import { generateExportUrl, generatePreviewUrl } from '../urlUtils.service';
-import { getRelativePath } from '../relativePaths.service';
 
 vi.mock('../urlUtils.service', () => ({
   generateExportUrl: vi.fn(),
   generatePreviewUrl: vi.fn(),
 }));
 
-vi.mock('../relativePaths.service', () => ({
-  getRelativePath: vi.fn(),
-}));
-
 const mockGenerateExportUrl = vi.mocked(generateExportUrl);
 const mockGeneratePreviewUrl = vi.mocked(generatePreviewUrl);
-const mockGetRelativePath = vi.mocked(getRelativePath);
 
 function createContentFile(path: string, overrides: Partial<ParsedMarkdownFile['frontmatter']> = {}): ParsedMarkdownFile {
   return {
@@ -210,7 +204,6 @@ describe('navigationStructure.service', () => {
     ]);
 
     mockGenerateExportUrl.mockReturnValueOnce('').mockReturnValueOnce('about');
-    mockGetRelativePath.mockReturnValueOnce('../../index.html').mockReturnValueOnce('../../about/index.html');
 
     const result = generateNavLinks(siteData, 'nested/page/index.html', {
       isExport: true,
@@ -219,11 +212,9 @@ describe('navigationStructure.service', () => {
     });
 
     expect(result).toEqual([
-      { href: '../../index.html', label: 'Home', children: [] },
-      { href: '../../about/index.html', label: 'About', children: [] },
+      { href: '../../', label: 'Home', children: [] },
+      { href: '../../about/', label: 'About', children: [] },
     ]);
-    expect(mockGetRelativePath).toHaveBeenNthCalledWith(1, 'nested/page/index.html', 'index.html');
-    expect(mockGetRelativePath).toHaveBeenNthCalledWith(2, 'nested/page/index.html', 'about/index.html');
     expect(mockGeneratePreviewUrl).not.toHaveBeenCalled();
   });
 
@@ -245,6 +236,5 @@ describe('navigationStructure.service', () => {
       { href: '/', label: 'Home', children: [] },
       { href: 'docs', label: 'Docs', children: [] },
     ]);
-    expect(mockGetRelativePath).not.toHaveBeenCalled();
   });
 });

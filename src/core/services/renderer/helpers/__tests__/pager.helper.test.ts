@@ -7,7 +7,7 @@ import { pagerHelper } from '../pager.helper';
 const pager = (data: unknown) => String(pagerHelper({} as LocalSiteData).pager(data, {}));
 const middle = {
   currentPage: 2, totalPages: 3, totalItems: 9, itemsPerPage: 3,
-  hasPrevPage: true, hasNextPage: true, prevPageUrl: '../index.html', nextPageUrl: '../3/index.html',
+  hasPrevPage: true, hasNextPage: true, prevPageUrl: '../', nextPageUrl: '../3/',
 };
 
 describe('pager', () => {
@@ -15,8 +15,8 @@ describe('pager', () => {
     document.body.innerHTML = pager(middle);
     const nav = document.querySelector('nav')!;
     expect(nav).toHaveAttribute('aria-label', 'Pagination');
-    expect(nav.querySelector('a[rel="prev"]')).toHaveAttribute('href', '../index.html');
-    expect(nav.querySelector('a[rel="next"]')).toHaveAttribute('href', '../3/index.html');
+    expect(nav.querySelector('a[rel="prev"]')).toHaveAttribute('href', '../');
+    expect(nav.querySelector('a[rel="next"]')).toHaveAttribute('href', '../3/');
     expect(nav).toHaveTextContent('Page 2 of 3');
   });
 

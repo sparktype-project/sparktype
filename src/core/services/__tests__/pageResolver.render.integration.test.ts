@@ -769,7 +769,7 @@ describe('page resolver and render integration', () => {
     });
 
     const normalized = compactHtml(html);
-    expect(normalized).toContain('data-prev="../../index.html"');
+    expect(normalized).toContain('data-prev="../../"');
     expect(normalized).toContain('data-next=""');
   });
 

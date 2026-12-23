@@ -16,7 +16,7 @@
 
   {{!-- Logo --}}
   <div class="relative flex grow basis-0 items-center">
-    <a href="{{#if @root.options.isExport}}{{@root.options.relativeAssetPath}}index.html{{else}}/{{/if}}"
+    <a href="{{#if @root.options.isExport}}{{#if @root.options.relativeAssetPath}}{{@root.options.relativeAssetPath}}{{else}}./{{/if}}{{else}}/{{/if}}"
        class="flex items-center space-x-2">
       {{#if @root.headContext.logo}}
         {{{image fieldname="logo" preset="logo" class="h-9 w-auto"}}}

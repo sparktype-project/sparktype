@@ -1,6 +1,6 @@
 <article class="wrap page-content review-page">
     {{#if (themeData 'bookshelf_address' 'bookshelf')}}
-        <a class="back-link" href="{{#if @root.options.isExport}}{{@root.options.relativeAssetPath}}{{themeData 'bookshelf_address' 'bookshelf'}}/index.html{{else}}/{{themeData 'bookshelf_address' 'bookshelf'}}{{/if}}">Back to my bookshelf</a>
+        <a class="back-link" href="{{#if @root.options.isExport}}{{@root.options.relativeAssetPath}}{{themeData 'bookshelf_address' 'bookshelf'}}/{{else}}/{{themeData 'bookshelf_address' 'bookshelf'}}{{/if}}">Back to my bookshelf</a>
     {{/if}}
     <header class="review-header">
         {{#if contentFile.frontmatter.featured_image}}
@@ -31,6 +31,6 @@
         </figure>
     {{/if}}
     {{#if (themeData 'bookshelf_address' 'bookshelf')}}
-        <a class="all-reviews" href="{{#if @root.options.isExport}}{{@root.options.relativeAssetPath}}{{themeData 'bookshelf_address' 'bookshelf'}}/index.html{{else}}/{{themeData 'bookshelf_address' 'bookshelf'}}{{/if}}">All reviews</a>
+        <a class="all-reviews" href="{{#if @root.options.isExport}}{{@root.options.relativeAssetPath}}{{themeData 'bookshelf_address' 'bookshelf'}}/{{else}}/{{themeData 'bookshelf_address' 'bookshelf'}}{{/if}}">All reviews</a>
     {{/if}}
 </article>
