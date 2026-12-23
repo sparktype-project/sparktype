@@ -1,0 +1,9 @@
+{{! The six questions. Called with a review's frontmatter as its context. }}
+<div class="review-prose">
+    {{#if summary}}<section><h2>What’s the story?</h2><p>{{summary}}</p></section>{{/if}}
+    {{#if favourite_character}}<section><h2>My favourite character</h2><p>{{favourite_character}}</p></section>{{/if}}
+    {{#if favourite_part}}<section><h2>My favourite part</h2><p>{{favourite_part}}</p></section>{{/if}}
+    {{#if feelings}}<section><h2>How it made me feel</h2><p>{{feelings}}</p></section>{{/if}}
+    {{#if change}}<section><h2>One thing I would change</h2><p>{{change}}</p></section>{{/if}}
+    {{#if recommendation}}<section><h2>Who would love this book?</h2><p>{{recommendation}}</p></section>{{/if}}
+</div>

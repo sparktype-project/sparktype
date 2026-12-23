@@ -1,0 +1,29 @@
+@font-face {
+  font-family: 'Fraunces';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src:
+    url('https://cdn.jsdelivr.net/fontsource/fonts/fraunces@latest/latin-400-normal.woff2') format('woff2'),
+    url('https://cdn.jsdelivr.net/fontsource/fonts/fraunces@latest/latin-400-normal.woff') format('woff');
+}
+
+@font-face {
+  font-family: 'Fraunces';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src:
+    url('https://cdn.jsdelivr.net/fontsource/fonts/fraunces@latest/latin-700-normal.woff2') format('woff2'),
+    url('https://cdn.jsdelivr.net/fontsource/fonts/fraunces@latest/latin-700-normal.woff') format('woff');
+}
+
+@font-face {
+  font-family: 'Fraunces';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src:
+    url('https://cdn.jsdelivr.net/fontsource/fonts/fraunces@latest/latin-800-normal.woff2') format('woff2'),
+    url('https://cdn.jsdelivr.net/fontsource/fonts/fraunces@latest/latin-800-normal.woff') format('woff');
+}

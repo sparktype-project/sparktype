@@ -1,0 +1,12 @@
+<article class="wrap page-content narrow">
+    <header class="page-top">
+        <h1>{{contentFile.frontmatter.title}}</h1>
+        {{#if contentFile.frontmatter.description}}<p>{{contentFile.frontmatter.description}}</p>{{/if}}
+    </header>
+    {{#if contentFile.frontmatter.featured_image}}
+        {{{image fieldname="featured_image" preset="full" class="page-image"}}}
+    {{/if}}
+    <div class="prose prose-lg">
+        {{{content}}}
+    </div>
+</article>

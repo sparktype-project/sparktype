@@ -1,0 +1,4 @@
+{{!-- Pass rating=, a number from 1 to 5. Anything else shows nothing. --}}
+{{#if (gt rating 0)}}
+<div class="stars" role="img" aria-label="{{rating}} out of 5 stars"><span aria-hidden="true">★<span{{#if (lt rating 2)}} class="off"{{/if}}>★</span><span{{#if (lt rating 3)}} class="off"{{/if}}>★</span><span{{#if (lt rating 4)}} class="off"{{/if}}>★</span><span{{#if (lt rating 5)}} class="off"{{/if}}>★</span></span></div>
+{{/if}}

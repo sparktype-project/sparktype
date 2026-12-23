@@ -1,0 +1,204 @@
+@import "tailwindcss";
+@import './blocks.css';
+
+@plugin "@tailwindcss/typography";
+
+@theme static {
+  --color-page: #ffffff;
+  --color-ink: #17223d;
+  --color-heading: #17223d;
+  --color-quiet: #5e6880;
+  --color-banner: #bacbff;
+  --color-button: #ffe16b;
+  --color-soft: #eff2ff;
+  --color-card: #fffdf6;
+  --color-stars: #b57b00;
+  /* Names the shared card styles in blocks.css look for. */
+  --color-muted: var(--color-quiet);
+  --color-primary: var(--color-banner);
+  --color-line: #dce1ed;
+  --color-card-line: #e8e4d8;
+  --font-headings: var(--font-family-fraunces);
+  --font-body: var(--font-family-trebuchet);
+  --font-sans: var(--font-body);
+  --font-serif: var(--font-headings);
+}
+
+@layer base {
+  :root {
+    --font-stack-system-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol';
+    --font-stack-system-serif: ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif;
+    --font-stack-system-mono: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+    --font-family-system-sans: var(--font-stack-system-sans);
+    --font-family-system-serif: var(--font-stack-system-serif);
+    --font-family-trebuchet: 'Trebuchet MS', Arial, sans-serif;
+    --font-family-fraunces: 'Fraunces', var(--font-stack-system-serif);
+    --font-headings: var(--font-family-fraunces);
+    --font-body: var(--font-family-trebuchet);
+  }
+
+  body { background: var(--color-page); color: var(--color-ink); font: 17px/1.6 var(--font-body); }
+  h1, h2, h3, h4 { font-family: var(--font-headings); color: var(--color-heading); font-weight: 700; line-height: 1.12; letter-spacing: -.035em; }
+  h1 { font-size: clamp(2.8rem, 5vw, 4.6rem); font-weight: 800; }
+  h2 { font-size: 2.5rem; }
+  h3 { font-size: 1.65rem; }
+  a { color: inherit; text-decoration: underline; text-underline-offset: 4px; outline-offset: 5px; }
+  :focus-visible { outline: 3px solid #5167cf; }
+
+  @media (max-width: 620px) { h2 { font-size: 2.15rem; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+}
+
+@layer components {
+  .wrap { width: 100%; max-width: 1200px; margin-inline: auto; padding-inline: 36px; }
+  .narrow, .review-page { max-width: 950px; }
+  .skip-link { position: absolute; left: 20px; top: -90px; z-index: 100; padding: 12px; background: #fff; color: #17223d; }
+  .skip-link:focus { top: 10px; }
+
+  /* Header and footer */
+  .site-header { background: var(--color-banner); }
+  .nav { display: flex; align-items: center; gap: 32px; min-height: 100px; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font: 800 2rem var(--font-headings); letter-spacing: -.05em; }
+  .brand-icon { width: 58px; height: 58px; object-fit: contain; flex-shrink: 0; }
+  .nav-links { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; font-weight: 600; }
+  .nav-links a { text-decoration: none; }
+  .nav-links a:hover { text-decoration: underline; }
+  .nav-menu { position: relative; }
+  .nav-menu summary { cursor: pointer; }
+  .nav-menu-items { position: absolute; right: 0; z-index: 50; display: grid; gap: 10px; min-width: 200px; margin-top: 10px; padding: 16px 20px; background: var(--color-page); border: 1px solid var(--color-line); border-radius: 12px; }
+  .site-footer { background: var(--color-ink); color: #fff; padding-block: 28px; font-size: 15px; }
+
+  /* Buttons */
+  .button { display: inline-flex; align-items: center; justify-content: center; padding: 15px 23px; border: 1px solid transparent; border-radius: 12px; background: var(--color-button); color: var(--color-ink); font-weight: 700; line-height: 1.3; text-decoration: none; transition: transform .15s, filter .15s; }
+  .button:hover { filter: brightness(.96); transform: translateY(-2px); }
+  .button.secondary { background: var(--color-soft); border-color: var(--color-line); }
+
+  /* Home banner */
+  .hero { position: relative; background: var(--color-banner); }
+  .hero::after { content: ''; position: absolute; bottom: -1px; width: 100%; height: 14px; background: var(--color-page); clip-path: polygon(0 45%, 8% 70%, 17% 40%, 25% 60%, 38% 20%, 46% 45%, 61% 20%, 75% 55%, 87% 30%, 100% 60%, 100% 100%, 0 100%); }
+  .hero-inner { display: grid; grid-template-columns: 1.1fr 1fr; align-items: center; gap: 36px; min-height: 345px; padding-top: 24px; padding-bottom: 36px; }
+  .hero-copy { padding-block: 12px 36px; }
+  .hero-copy h1 { max-width: 680px; }
+  .hero-copy p { max-width: 590px; margin-top: 24px; font-size: 1.3rem; line-height: 1.65; }
+  .hero-art { width: 100%; height: 330px; object-fit: contain; align-self: end; }
+
+  /* Review cards: used by the bookshelf and by the collection block's Grid option */
+  .collection-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; margin-top: 32px; }
+  .collection-list { display: grid; gap: 28px; margin-top: 32px; }
+  .book-card { min-width: 0; font-size: 17px; line-height: 1.6; padding: 26px; background: var(--color-card); border: 1px solid var(--color-card-line); border-radius: 5px; box-shadow: 0 3px 12px #17223d08; text-align: center; transition: transform .2s; }
+  .collection-grid > .book-card:nth-child(3n+1) { transform: rotate(-.6deg); }
+  .collection-grid > .book-card:nth-child(3n+3) { transform: rotate(.6deg); }
+  .collection-grid > .book-card:hover { transform: translateY(-5px); }
+  .book-link { display: block; text-decoration: none; }
+  .cover-stage { display: flex; align-items: center; justify-content: center; height: 225px; margin-bottom: 16px; }
+  .cover-stage img { height: 100%; max-width: 85%; object-fit: contain; box-shadow: 5px 6px 9px #17223d26; }
+  .cover-placeholder { display: grid; place-content: center; width: 148px; height: 100%; padding: 16px; background: #dfe7fc; border-left: 8px solid #879dcb; font: 700 1.2rem var(--font-headings); }
+  .stars { color: var(--color-stars); font-size: 27px; line-height: 1.4; letter-spacing: 3px; }
+  .stars .off { color: #bac1cc; }
+  .author { margin-top: 7px; color: var(--color-quiet); font-size: 15px; }
+  .book-opinion { margin-top: 18px; font-size: 16px; line-height: 1.65; text-align: left; }
+  .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; font-size: 14px; }
+  .card-foot a { font-weight: 700; }
+
+  /* Pages */
+  .page-content { min-height: 65vh; padding-bottom: 64px; }
+  .page-top { padding-block: 50px 24px; }
+  .page-top h1 { font-size: 3rem; }
+  .page-top p { margin-top: 14px; color: var(--color-quiet); }
+  .page-image { width: 100%; margin-bottom: 32px; border-radius: 8px; }
+  .empty { margin-top: 28px; padding: 40px; border: 2px dashed var(--color-line); border-radius: 16px; }
+  .pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-top: 36px; }
+  .pagination p { color: var(--color-quiet); }
+
+  /* Reviews */
+  .back-link { display: inline-block; margin-top: 35px; font-size: 15px; font-weight: 700; }
+  .all-reviews { display: inline-block; margin-top: 35px; }
+  .review-header { display: grid; grid-template-columns: 180px 1fr; align-items: center; gap: 38px; margin: 35px 0; }
+  .review-header > :only-child { grid-column: 1 / -1; }
+  .review-cover img { width: 100%; max-height: 280px; object-fit: contain; }
+  .review-header h1 { margin: 10px 0; font-size: clamp(2.8rem, 5vw, 4.2rem); }
+  .review-details { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; color: var(--color-quiet); font-size: 15px; }
+  .review-details span + span::before { content: '· '; }
+  .review-prose { max-width: 740px; }
+  .review-prose section { margin-top: 34px; }
+  .review-prose h2 { margin-bottom: 12px; font-size: 1.85rem; }
+  .review-prose p { font-size: 18px; white-space: pre-wrap; }
+  .review-extra { margin-top: 34px; }
+  .artwork { margin-top: 38px; padding: 28px; background: var(--color-card); border: 1px solid var(--color-card-line); border-radius: 8px; }
+  .artwork img { width: 100%; max-height: 600px; margin-top: 18px; object-fit: contain; }
+  .artwork figcaption { margin-top: 15px; color: var(--color-quiet); }
+  .notice { margin: 20px 0; padding: 15px 20px; background: var(--color-soft); border-radius: 8px; font-size: 15px; }
+}
+
+/* In utilities on purpose: these adjust the typography plugin's .prose output. */
+@layer utilities {
+  .prose {
+    --tw-prose-body: var(--color-ink);
+    --tw-prose-headings: var(--color-heading);
+    --tw-prose-lead: var(--color-ink);
+    --tw-prose-links: var(--color-ink);
+    --tw-prose-bold: var(--color-heading);
+    --tw-prose-counters: var(--color-quiet);
+    --tw-prose-bullets: var(--color-quiet);
+    --tw-prose-quotes: var(--color-heading);
+    --tw-prose-quote-borders: var(--color-banner);
+    --tw-prose-captions: var(--color-quiet);
+    --tw-prose-code: var(--color-heading);
+  }
+  .home-content.prose { max-width: 1200px; padding-block: 54px 72px; }
+  .home-content.prose > h2 { margin: 0; font-size: 2.5rem; font-weight: 700; line-height: 1.12; }
+  .home-content.prose > :not(:first-child):is(h2) { margin-top: 54px; }
+  .home-content.prose > h2 + p { margin: 12px 0 0; color: var(--color-quiet); }
+  /* A link on its own line after a collection block becomes a button. */
+  .home-content.prose > :is(.collection-grid, .collection-list) + p { margin: 30px 0 0; }
+  .home-content.prose > :is(.collection-grid, .collection-list) + p > a:only-child { display: inline-flex; padding: 15px 23px; background: var(--color-soft); border: 1px solid var(--color-line); border-radius: 12px; font-size: 17px; font-weight: 700; line-height: 1.3; text-decoration: none; transition: transform .15s, filter .15s; }
+  .home-content.prose > :is(.collection-grid, .collection-list) + p > a:only-child:hover { filter: brightness(.96); transform: translateY(-2px); }
+  /* The block adds its own Tailwind gap; keep the bookshelf's spacing. */
+  .collection-grid.gap-4 { gap: 28px; }
+}
+
+/* Call-to-action card buttons. Unlayered, like blocks.css, so these win. */
+.sparktype-cta__button { padding: 15px 23px; border-radius: 12px; font-weight: 700; line-height: 1.3; }
+.sparktype-cta__button--accent { background: var(--color-button); color: var(--color-ink); }
+.sparktype-cta__button--dark { background: var(--color-ink); color: #fff; }
+.sparktype-cta__button--light { background: var(--color-soft); color: var(--color-ink); border-color: var(--color-line); }
+
+@media (max-width: 800px) {
+  .wrap { padding-inline: 24px; }
+  .nav { min-height: 84px; gap: 18px; }
+  .brand { font-size: 1.7rem; }
+  .nav-links { gap: 10px 18px; font-size: 15px; }
+  .hero-inner { gap: 15px; }
+  .hero-copy p { font-size: 1.1rem; }
+  .hero-art { height: 280px; }
+  .collection-grid, .collection-grid.gap-4 { gap: 16px; }
+  .book-card { padding: 18px; }
+  .cover-stage { height: 190px; }
+  .book-card h3 { font-size: 1.45rem; }
+}
+
+@media (max-width: 620px) {
+  .wrap { padding-inline: 20px; }
+  .nav { flex-wrap: wrap; gap: 14px; padding-block: 18px; }
+  .brand { width: 100%; font-size: 1.8rem; }
+  .brand-icon { width: 48px; height: 48px; }
+  .nav-links { width: 100%; margin: 0; justify-content: space-between; }
+  .hero-inner { grid-template-columns: 1fr; gap: 0; }
+  .hero-copy { padding-bottom: 0; }
+  .hero-copy h1 { font-size: 2.65rem; }
+  .hero-copy p { margin-top: 18px; font-size: 1.12rem; }
+  .hero-art { height: 260px; max-width: 430px; margin: auto; }
+  .home-content.prose { padding-block: 38px 48px; }
+  .home-content.prose > h2 { font-size: 2.15rem; }
+  .collection-grid, .collection-grid.gap-4 { grid-template-columns: 1fr; gap: 24px; max-width: 420px; margin-inline: auto; }
+  .book-card { padding: 26px; }
+  .cover-stage { height: 240px; }
+  .book-card h3 { font-size: 1.8rem; }
+  .book-opinion { font-size: 17px; }
+  .page-top { padding-top: 34px; }
+  .page-top h1 { font-size: 2.5rem; }
+  .review-header { grid-template-columns: 1fr; gap: 18px; }
+  .review-cover { width: 150px; }
+  .review-header h1 { font-size: 2.8rem; }
+  .review-prose p { font-size: 17px; }
+}

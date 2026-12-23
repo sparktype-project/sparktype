@@ -1,0 +1,11 @@
+{
+  "name": "Home",
+  "version": "1.0.0",
+  "description": "A big welcome banner with a picture, then the page's own content.",
+  "layoutType": "page",
+  "parentLayout": "base",
+  "files": [
+    { "path": "layout.json", "type": "manifest" },
+    { "path": "index.hbs", "type": "template" }
+  ]
+}
