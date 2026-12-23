@@ -19,7 +19,7 @@ vi.mock('@/features/editor/components/forms/LayoutSelector', () => ({
   ),
 }));
 vi.mock('@/features/editor/components/forms/PageMetaDataForm', () => ({
-  default: ({ hiddenFields }: { hiddenFields?: string[] }) => <div>Details form hiding {(hiddenFields ?? []).join(',')}</div>,
+  default: ({ placement }: { placement: string }) => <div>Details form for the {placement}</div>,
 }));
 vi.mock('@/features/editor/components/forms/SeoSettingsForm', () => ({ default: () => <div>SEO form</div> }));
 vi.mock('@/features/editor/components/forms/AddressField', () => ({ default: () => <div>Address field</div> }));
@@ -68,13 +68,13 @@ describe('FrontmatterSidebar', () => {
     expect(screen.getByTestId('layout-filter')).toHaveTextContent(expectedType);
   });
 
-  test('a page shows layout, an editable address, parent, menu settings and details without a second menu title', async () => {
+  test('a page shows layout, an editable address, parent, menu settings and details', async () => {
     renderSidebar();
     expect(await screen.findByText('Layout selector')).toBeInTheDocument();
     expect(screen.getByText('Address field')).toBeInTheDocument();
     expect(screen.getByText('Parent picker')).toBeInTheDocument();
     expect(screen.getByText('Menu settings')).toBeInTheDocument();
-    expect(screen.getByText('Details form hiding menuTitle,published')).toBeInTheDocument();
+    expect(screen.getByText('Details form for the sidebar')).toBeInTheDocument();
   });
 
   test('the Published switch is on for a published page and turns off through unpublish', async () => {

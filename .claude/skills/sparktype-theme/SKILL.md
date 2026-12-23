@@ -50,6 +50,9 @@ Source of truth: `sparktype/src/core/services/renderer/` (`context.service.ts`, 
 - **Links in exports** must be relative, or a site in a subfolder breaks. Use the `url` on items and `href` on `navLinks`; for the home page use `{{#if @root.options.isExport}}{{#if @root.options.relativeAssetPath}}{{@root.options.relativeAssetPath}}{{else}}./{{/if}}{{else}}/{{/if}}`. Link to a page by its folder with a trailing slash (`about/`), never `about/index.html`.
 - **Collection blocks** in page content render the item layout's partial inside `collection-grid` (the chosen list layout's ID contains "grid") or `collection-list`, plus `collection-view--<layout-id>`. Style those classes: the list layout's own `index.hbs` is not used there.
 
+## Custom fields
+A layout's `schema.properties` in `layout.json` adds fields to the pages or items that use it, and `uiSchema` says how each is edited. Fields go in the Page settings sidebar. To put one in the main column, between the title and the body, place it there: `"summary": { "ui:widget": "textarea", "ui:options": { "placement": "content", "rows": 4 } }`. A field's `description` shows as help text under it. Use the main column for what visitors read and the sidebar for facts about the page (dates, ratings, categories). Templates read both the same way, from `contentFile.frontmatter`.
+
 ## Image sizes
 `image_presets` in `theme.json` adds sizes for `{{{image preset="..."}}}` or changes built-in ones (`BASE_IMAGE_PRESETS` in `src/config/editorConfig.ts`). `image_presets` in a `layout.json` does the same for content using that layout. Every size is generated for every image, so define only the ones the templates use. `validate` warns about a size nothing defines.
 

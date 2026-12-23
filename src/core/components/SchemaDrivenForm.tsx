@@ -1,5 +1,6 @@
 import Form from '@rjsf/shadcn';
 import validator from '@rjsf/validator-ajv8';
+import { descriptionId } from '@rjsf/utils';
 import type {
   RJSFSchema,
   UiSchema,
@@ -21,13 +22,15 @@ interface SchemaDrivenFormProps<T = unknown> {
   liveValidate?: boolean;
   widgets?: RegistryWidgetsType<T>;
   formContext?: FormContextType & T; // <-- Use the official type and our generic
+  /** Starts each field's id. Needed when two forms share a page. */
+  idPrefix?: string;
 }
 
 
 
 // --- Custom Field Template (for better layout and labels) ---
 function CustomFieldTemplate(props: FieldTemplateProps) {
-  const { id, classNames, label, help, required, errors, children, schema } = props;
+  const { id, classNames, label, help, required, errors, children, schema, rawDescription } = props;
 
   if (props.hidden) {
     return <div className="hidden">{children}</div>;
@@ -51,6 +54,13 @@ function CustomFieldTemplate(props: FieldTemplateProps) {
 
 
       {children}
+
+      {/* The form's own description is not help for a field. */}
+      {rawDescription && schema.type !== 'object' && (
+        <p id={descriptionId(id)} className="mt-1.5 text-xs text-muted-foreground">
+          {rawDescription}
+        </p>
+      )}
 
       {errors}
 
@@ -90,7 +100,8 @@ export default function SchemaDrivenForm<T>({
   onFormChange,
   liveValidate = false,
   widgets,
-  formContext
+  formContext,
+  idPrefix,
 }: SchemaDrivenFormProps<T>) {
 
   const safeFormData = formData || {};
@@ -103,6 +114,7 @@ export default function SchemaDrivenForm<T>({
 
   return (
     <Form
+      idPrefix={idPrefix}
       schema={schema}
       uiSchema={uiSchema}
       formData={safeFormData}

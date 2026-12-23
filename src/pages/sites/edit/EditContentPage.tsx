@@ -20,11 +20,14 @@ import { TipTapEditor, type TipTapEditorRef } from '@/components/editor/tiptap/T
 import FrontmatterSidebar from '@/features/editor/components/FrontmatterSidebar';
 import PrimaryContentFields from '@/features/editor/components/PrimaryContentFields';
 import EditorStatus from '@/features/editor/components/EditorStatus';
+import PageMetadataForm from '@/features/editor/components/forms/PageMetaDataForm';
+import { countContentFieldWords } from '@/features/editor/components/forms/metadataSchema';
 import BannerImageRow from '@/features/editor/components/BannerImageRow';
 import CollectionConfigForm from '@/features/editor/components/forms/CollectionConfigForm';
 
 // Modular Hooks
 import { usePageIdentifier } from '@/features/editor/hooks/usePageIdentifier';
+import { useLayoutManifest } from '@/features/editor/hooks/useLayoutManifest';
 import { useFileContent } from '@/features/editor/hooks/useFileContent';
 import { useFilePersistence } from '@/features/editor/hooks/useFilePersistence';
 import Loader from '@/core/components/ui/Loader';
@@ -96,7 +99,16 @@ function EditContentPageInternal() {
   const { status, frontmatter, slug, setSlug, handleFrontmatterChange, replaceFrontmatter, onContentModified, applyPendingSlugChange, resetSlugChange } = useFileContent(siteId, filePath, isNewFileMode, collectionContext);
   const editorRef = useRef<TipTapEditorRef>(null);
   const navigate = useNavigate();
-  const [wordCount, setWordCount] = useState(0);
+  const layoutManifest = useLayoutManifest(
+    siteId,
+    site?.manifest,
+    collectionContext.isCollectionItem ? collectionContext.collection?.defaultItemLayout : frontmatter?.layout,
+  );
+  const [bodyWordCount, setWordCount] = useState(0);
+  const wordCount = useMemo(
+    () => bodyWordCount + countContentFieldWords(layoutManifest, frontmatter),
+    [bodyWordCount, layoutManifest, frontmatter],
+  );
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [isUnpublishDialogOpen, setIsUnpublishDialogOpen] = useState(false);
   const initializedEditorSignatureRef = useRef<string | null>(null);
@@ -280,6 +292,17 @@ function EditContentPageInternal() {
     return normalizeEditorContentForLoad(fileData.content || '');
   }, [filePath, isNewFileMode, site?.contentFiles]);
 
+  /**
+   * The page's body as it should be saved. The editor is empty until its text loads, and a page
+   * that lists a collection has no body editor; both keep the stored body.
+   */
+  const getBodyMarkdown = useCallback(() => {
+    const isLoaded =
+      !shouldReinitializeEditorSession(initializedEditorSignatureRef.current, filePath, isNewFileMode) ||
+      hasUserEditedEditorSession(editedEditorSessionKeyRef.current, filePath, isNewFileMode);
+    return editorRef.current && isLoaded ? editorRef.current.getMarkdown() : (initialSavedContent ?? '');
+  }, [filePath, isNewFileMode, initialSavedContent]);
+
   const { handleDelete } = useFilePersistence({
     siteId,
     filePath,
@@ -288,13 +311,8 @@ function EditContentPageInternal() {
     slug,
     initialSavedContent,
     holdEdits,
-    getEditorContent: () => {
-      // Get content from editor ref if available
-      if (editorRef.current) {
-        return editorRef.current.getMarkdown();
-      }
-      return '';
-    },
+    // A new function each render, on purpose: it is how the hook notices typing and puts off autosave.
+    getEditorContent: () => getBodyMarkdown(),
     applyPendingSlugChange
   });
 
@@ -343,7 +361,7 @@ function EditContentPageInternal() {
     if (!frontmatter || isNewFileMode) return;
 
     const nextFrontmatter = { ...frontmatter, published: false };
-    const content = editorRef.current?.getMarkdown() ?? '';
+    const content = getBodyMarkdown();
     const storedSlug = site?.contentFiles?.find((f) => f.path === filePath)?.slug ?? '';
 
     try {
@@ -386,6 +404,7 @@ function EditContentPageInternal() {
     site?.contentFiles,
     siteId,
     filePath,
+    getBodyMarkdown,
     applyPendingSlugChange,
     replaceFrontmatter,
     setContentHash,
@@ -456,6 +475,9 @@ function EditContentPageInternal() {
     // Collection display pages do not have a body editor.
     if (isCollectionDisplayPage) {
       console.log('Skipping editor initialization - collection layout page');
+      // If the page stops listing a collection, its new editor must load the body again.
+      initializedEditorSignatureRef.current = null;
+      editedEditorSessionKeyRef.current = null;
       return;
     }
 
@@ -671,6 +693,14 @@ function EditContentPageInternal() {
                   <PrimaryContentFields
                     frontmatter={{ title: frontmatter.title }}
                     onFrontmatterChange={handleFrontmatterChange as (newData: Partial<MarkdownFrontmatter>) => void}
+                  />
+
+                  <PageMetadataForm
+                    siteId={siteId}
+                    frontmatter={frontmatter}
+                    onFrontmatterChange={handleFrontmatterChange}
+                    layoutManifest={layoutManifest}
+                    placement="content"
                   />
                 </div>
                 <div className="mt-6 flex-1 min-h-0">

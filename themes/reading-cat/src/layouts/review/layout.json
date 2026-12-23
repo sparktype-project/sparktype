@@ -129,36 +129,42 @@
     "summary": {
       "ui:widget": "textarea",
       "ui:options": {
+        "placement": "content",
         "rows": 4
       }
     },
     "favourite_character": {
       "ui:widget": "textarea",
       "ui:options": {
+        "placement": "content",
         "rows": 3
       }
     },
     "favourite_part": {
       "ui:widget": "textarea",
       "ui:options": {
+        "placement": "content",
         "rows": 3
       }
     },
     "feelings": {
       "ui:widget": "textarea",
       "ui:options": {
+        "placement": "content",
         "rows": 3
       }
     },
     "change": {
       "ui:widget": "textarea",
       "ui:options": {
+        "placement": "content",
         "rows": 3
       }
     },
     "recommendation": {
       "ui:widget": "textarea",
       "ui:options": {
+        "placement": "content",
         "rows": 3
       }
     },

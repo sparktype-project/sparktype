@@ -1,4 +1,4 @@
-import type { WidgetProps } from '@rjsf/utils';
+import { ariaDescribedByIds, type WidgetProps } from '@rjsf/utils';
 import { Switch } from '@/core/components/ui/switch';
 import { Label } from '@/core/components/ui/label';
 
@@ -14,6 +14,7 @@ export default function SwitchWidget(props: WidgetProps) {
       <Switch
         id={id}
         checked={Boolean(value)}
+        aria-describedby={ariaDescribedByIds(id)}
         onCheckedChange={(checked) => onChange(checked)}
       />
     </div>

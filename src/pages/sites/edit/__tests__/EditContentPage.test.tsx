@@ -1,5 +1,5 @@
 import { forwardRef, useImperativeHandle, type ReactNode } from 'react';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -86,6 +86,20 @@ vi.mock('@/features/editor/components/BannerImageRow', () => ({
 
 vi.mock('@/features/editor/components/PrimaryContentFields', () => ({
   default: () => <div data-testid="primary-content-fields" />,
+}));
+
+vi.mock('@/features/editor/components/forms/PageMetaDataForm', () => ({
+  default: ({ layoutManifest }: { layoutManifest: { id: string } | null }) => (
+    <div data-testid="content-fields">{layoutManifest?.id}</div>
+  ),
+}));
+
+vi.mock('@/features/editor/hooks/useLayoutManifest', () => ({
+  useLayoutManifest: (_siteId: string, _manifest: unknown, layoutId?: string) => ({
+    id: layoutId,
+    schema: { type: 'object', properties: { summary: { type: 'string' } } },
+    uiSchema: { summary: { 'ui:options': { placement: 'content' } } },
+  }),
 }));
 
 vi.mock('@/features/editor/components/forms/CollectionConfigForm', () => ({
@@ -400,6 +414,16 @@ describe('EditContentPage', () => {
     expect(screen.getByTestId('tiptap-editor')).toHaveAttribute('data-placeholder', 'Start writing');
   });
 
+  test('content fields sit between the title and the body, using the layout of the page', () => {
+    useBodyPage({ layout: 'page' });
+    renderPage();
+    const fields = screen.getByTestId('content-fields');
+    expect(fields).toHaveTextContent('page');
+    const FOLLOWING = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(screen.getByTestId('primary-content-fields').compareDocumentPosition(fields) & FOLLOWING).toBeTruthy();
+    expect(fields.compareDocumentPosition(screen.getByTestId('tiptap-editor')) & FOLLOWING).toBeTruthy();
+  });
+
   test('the page settings go in the drawer and there is no page tree', () => {
     useBodyPage();
     renderPage();
@@ -415,6 +439,12 @@ describe('EditContentPage', () => {
     editorState.content = 'one two three';
     act(() => screen.getByTestId('tiptap-editor').click());
     expect(screen.getByText('3 words')).toBeInTheDocument();
+  });
+
+  test('the word count includes the content fields', async () => {
+    useBodyPage({ summary: 'A clever girl' });
+    renderPage();
+    expect(await screen.findByText('5 words')).toBeInTheDocument();
   });
 
   test('the banner row shows the page banner_image and writes changes back to the frontmatter', async () => {
@@ -785,16 +815,35 @@ describe('EditContentPage', () => {
   test('Unpublish writes the working copy with published: false', async () => {
     useBodyPage({ published: true });
     renderPage();
+    await screen.findByText('2 words'); // The page's text has loaded.
+    editorState.content = 'Edited copy';
 
     await userEvent.click(screen.getByRole('button', { name: 'Unpublish' }));
 
     await waitFor(() => expect(updateContentFileOnly).toHaveBeenCalled());
     const [, savedFile] = updateContentFileOnly.mock.calls[0];
     expect(savedFile.frontmatter.published).toBe(false);
-    expect(savedFile.content).toBe('Body copy');
+    expect(savedFile.content).toBe('Edited copy');
     expect(fileContent.replaceFrontmatter).toHaveBeenCalledWith(
       expect.objectContaining({ published: false }),
     );
+  });
+
+  test('Unpublish before the text has loaded keeps the stored body', async () => {
+    editorState.content = '';
+    useBodyPage({ published: true });
+    renderPage();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unpublish' }));
+
+    await waitFor(() => expect(updateContentFileOnly).toHaveBeenCalled());
+    expect(updateContentFileOnly.mock.calls[0][1].content).toBe('Intro copy');
+  });
+
+  test('a page that lists a collection has no body editor, and saving keeps its stored body', () => {
+    renderPage();
+    expect(screen.queryByTestId('tiptap-editor')).not.toBeInTheDocument();
+    expect(mockUseFilePersistence.mock.lastCall?.[0].getEditorContent()).toBe('Intro copy');
   });
 
   test('a published cloud page with no held edits offers Unpublish but not Update', () => {

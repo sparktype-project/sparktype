@@ -11,6 +11,8 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/setupTests.ts'],
+    // Its imports of `lodash/pick` lack the extension Node needs, so Vite resolves them instead.
+    server: { deps: { inline: ['@rjsf/shadcn'] } },
     include: [
       'src/**/*.{test,spec}.{ts,tsx}',
       'src/**/__tests__/**/*.{ts,tsx}',

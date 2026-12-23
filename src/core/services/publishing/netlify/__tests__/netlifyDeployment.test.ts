@@ -59,8 +59,11 @@ class FakeNetlify {
   }
 }
 
-/** Runs fake timers until the promise settles; the hashing runs off the timer queue. */
-async function settle<T>(promise: Promise<T>): Promise<{ value?: T; error?: Error }> {
+/**
+ * Runs fake timers until the promise settles; the hashing runs off the timer queue. A long wait
+ * needs a bigger step: 10 minutes in 50ms steps is slow enough to time out on a busy machine.
+ */
+async function settle<T>(promise: Promise<T>, stepMs = 50): Promise<{ value?: T; error?: Error }> {
   let outcome: { value?: T; error?: Error } | undefined;
   promise.then(
     (value) => (outcome = { value }),
@@ -68,7 +71,7 @@ async function settle<T>(promise: Promise<T>): Promise<{ value?: T; error?: Erro
   );
   for (let i = 0; i < 100_000 && !outcome; i++) {
     await new Promise((resolve) => setImmediate(resolve));
-    await vi.advanceTimersByTimeAsync(50);
+    await vi.advanceTimersByTimeAsync(stepMs);
   }
   if (!outcome) throw new Error('deployFiles never settled');
   return outcome;
@@ -293,7 +296,7 @@ describe('deployFiles', () => {
   test('times out after 10 minutes of preparing', async () => {
     const fake = new FakeNetlify([{ state: 'preparing' }]);
 
-    const { error } = await settle(deployFiles(fake.client, 'site-1', files({ 'x.html': 'x' })));
+    const { error } = await settle(deployFiles(fake.client, 'site-1', files({ 'x.html': 'x' })), 2_000);
 
     expect(error?.message).toBe(TIMEOUT_MESSAGE);
     expect(fake.getDeploy.mock.calls.length).toBeGreaterThan(250);
@@ -302,7 +305,7 @@ describe('deployFiles', () => {
   test('times out after 10 minutes of processing', async () => {
     const fake = new FakeNetlify([{ state: 'prepared', required: [] }, { state: 'processing' }]);
 
-    const { error } = await settle(deployFiles(fake.client, 'site-1', files({ 'x.html': 'x' })));
+    const { error } = await settle(deployFiles(fake.client, 'site-1', files({ 'x.html': 'x' })), 2_000);
 
     expect(error?.message).toBe(TIMEOUT_MESSAGE);
   });

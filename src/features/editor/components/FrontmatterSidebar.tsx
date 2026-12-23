@@ -27,9 +27,6 @@ import AddressField from '@/features/editor/components/forms/AddressField';
 import ParentPagePicker from '@/features/editor/components/forms/ParentPagePicker';
 import MenuSettings from '@/features/editor/components/forms/MenuSettings';
 
-/** Edited by the controls above the schema form, so left out of it. */
-const HIDDEN_METADATA_FIELDS = ['menuTitle', 'published'];
-
 interface FrontmatterSidebarProps {
   siteId: string;
   filePath: string;
@@ -243,7 +240,7 @@ export default function FrontmatterSidebar({
             frontmatter={frontmatter}
             onFrontmatterChange={onFrontmatterChange}
             layoutManifest={isCollectionItem ? itemLayoutManifest : currentLayoutManifest}
-            hiddenFields={HIDDEN_METADATA_FIELDS}
+            placement="sidebar"
           />
         </section>
 
