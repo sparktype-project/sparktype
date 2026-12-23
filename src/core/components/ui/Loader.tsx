@@ -33,9 +33,10 @@ export default function Loader({
 
   // Randomly switch colors with random timing between 50-100ms
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
     const scheduleNextColorChange = () => {
       const randomDelay = Math.floor(Math.random() * 51) + 50; // 50-100ms
-      setTimeout(() => {
+      timer = setTimeout(() => {
         const randomIndex = Math.floor(Math.random() * COLORS.length);
         setCurrentColor(COLORS[randomIndex]);
         scheduleNextColorChange(); // Schedule the next change
@@ -44,7 +45,7 @@ export default function Loader({
 
     scheduleNextColorChange();
 
-    // No cleanup needed since we're not using setInterval
+    return () => clearTimeout(timer);
   }, []);
 
   const loaderContent = (
