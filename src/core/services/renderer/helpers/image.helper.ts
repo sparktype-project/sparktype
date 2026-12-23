@@ -2,17 +2,20 @@
 
 import Handlebars from 'handlebars';
 import type { SparktypeHelper } from './types';
-import type { ImageRef, LocalSiteData, MarkdownFrontmatter, StructureNode } from '@/core/types';
+import type { ImageRef, LocalSiteData, MarkdownFrontmatter } from '@/core/types';
 import { imagePreprocessor } from '@/core/services/images/imagePreprocessor.service';
-import { getUrlForNode } from '@/core/services/urlUtils.service';
 import { getRelativePath } from '@/core/services/relativePaths.service';
 import { isExternalOrDataImageUrl } from '../images';
+import { getExportPagePath } from '../pagePaths';
 
 interface RootTemplateContext {
   contentFile?: {
     path: string;
+    slug: string;
     frontmatter: MarkdownFrontmatter;
   };
+  /** Set on page 2 onwards of a listing, which is exported into a deeper folder. */
+  pageNumber?: number;
   headContext?: {
     [key: string]: unknown;
   };
@@ -115,16 +118,8 @@ export const imageHelper: SparktypeHelper = (siteData: LocalSiteData) => {
 
       // Convert to relative path for export mode
       if (rootContext.options.isExport && rootContext.contentFile && !isExternalOrDataImageUrl(processedUrl)) {
-        // Calculate current page path (the page being rendered, not the content file containing the image)
-        const currentPageNode: StructureNode = {
-          type: 'page' as const,
-          title: rootContext.contentFile.frontmatter?.title || '',
-          path: rootContext.contentFile.path,
-          slug: rootContext.contentFile.path.split('/').pop()?.replace('.md', '') || ''
-        };
-
-        // Pass forFilePath=true (6th parameter) to get full path with index.html
-        const currentPagePath = getUrlForNode(currentPageNode, siteData.manifest, true, undefined, siteData, true);
+        // Relative to the page being rendered, not the content file containing the image
+        const currentPagePath = getExportPagePath(siteData, rootContext.contentFile, rootContext.pageNumber);
         // Strip leading slash from processed URL if present
         const cleanProcessedUrl = processedUrl.startsWith('/')
           ? processedUrl.substring(1)
@@ -145,8 +140,8 @@ export const imageHelper: SparktypeHelper = (siteData: LocalSiteData) => {
         const className = options.hash.class || '';
         const lazy = options.hash.lazy !== false ? 'loading="lazy"' : '';
         
-        const altAttr = `alt="${alt}"`;
-        const classAttr = className ? `class="${className}"` : '';
+        const altAttr = `alt="${Handlebars.escapeExpression(alt)}"`;
+        const classAttr = className ? `class="${Handlebars.escapeExpression(className)}"` : '';
         
         const imgTag = `<img src="${processedUrl}" ${altAttr} ${classAttr} ${lazy}>`;
         return new Handlebars.SafeString(imgTag);

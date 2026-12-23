@@ -6,7 +6,7 @@ import type { ReactNodeViewProps } from '@tiptap/react';
 import { CollectionViewNode } from '../CollectionView';
 import { renderCollectionViewDirective } from '../../helpers';
 import { useAppStore } from '@/core/state/useAppStore';
-import { getLayoutManifest } from '@/core/services/config/configHelpers.service';
+import { getAvailableLayouts, getLayoutManifest } from '@/core/services/config/configHelpers.service';
 
 vi.mock('@/core/state/useAppStore', () => ({
   useAppStore: vi.fn(),
@@ -20,6 +20,7 @@ vi.mock('@/core/services/config/configHelpers.service', async () => {
   return {
     ...actual,
     getLayoutManifest: vi.fn(),
+    getAvailableLayouts: vi.fn(async () => []),
   };
 });
 
@@ -280,6 +281,23 @@ describe('CollectionViewNode', () => {
     expect(screen.getByText('Guides')).toBeInTheDocument();
     expect(screen.getByText('Alpha')).toBeInTheDocument();
     expect(screen.queryByText('EMEA')).not.toBeInTheDocument();
+  });
+
+  test("offers the theme's own list layouts beside List and Grid", async () => {
+    vi.mocked(getAvailableLayouts).mockResolvedValue([
+      { id: 'list-view', name: 'List view', layoutType: 'list' },
+      { id: 'book-grid', name: 'Book grid', layoutType: 'list' },
+      { id: 'page', name: 'Page', layoutType: 'page' },
+    ] as Awaited<ReturnType<typeof getAvailableLayouts>>);
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const props = createSelectedProps();
+    render(<CollectionViewNode {...props} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Book grid' }));
+    expect(props.updateAttributes).toHaveBeenCalledWith({ layout: 'book-grid' });
+
+    const group = screen.getByRole('group', { name: 'Layout' });
+    expect([...group.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['List', 'Grid', 'Book grid']);
   });
 
   test('keeps the placeholder when no collection is selected', () => {

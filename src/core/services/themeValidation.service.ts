@@ -1,7 +1,7 @@
 // src/core/services/themeValidation.service.ts
 
 import Handlebars from 'handlebars';
-import { SECURITY_CONFIG } from '@/config/editorConfig';
+import { BASE_IMAGE_PRESETS, SECURITY_CONFIG } from '@/config/editorConfig';
 import type { ThemeManifest } from '@/core/types';
 import { checkThemeThumbnail, hasThumbnailExtension } from '@/core/services/themeThumbnail';
 
@@ -502,6 +502,46 @@ export function validateThemeStructure(
 }
 
 /**
+ * Warns about templates asking for an image size that neither Sparktype, the theme nor the
+ * template's layout defines: the image would be missing from the page.
+ */
+async function findUnknownImagePresets(
+  manifestText: string,
+  files: Map<string, string | Blob>
+): Promise<string[]> {
+  const readText = async (content: string | Blob) => (typeof content === 'string' ? content : content.text());
+  const presetNames = (json: string): string[] => {
+    try {
+      return Object.keys((JSON.parse(json) as { image_presets?: object } | null)?.image_presets ?? {});
+    } catch {
+      return []; // A broken manifest is reported by the checks that need it.
+    }
+  };
+
+  const themeWide = [...Object.keys(BASE_IMAGE_PRESETS), ...presetNames(manifestText)];
+  const warnings: string[] = [];
+
+  for (const [path, content] of files) {
+    if (!path.endsWith('.hbs')) continue;
+    const layoutId = /^layouts\/([^/]+)\//.exec(path)?.[1];
+    const layoutManifest = layoutId ? files.get(`layouts/${layoutId}/layout.json`) : undefined;
+    const known = new Set([
+      ...themeWide,
+      ...(layoutManifest ? presetNames(await readText(layoutManifest)) : []),
+    ]);
+
+    const template = (await readText(content)).replace(/\{\{!--[\s\S]*?--\}\}/g, '');
+    for (const [, , preset] of template.matchAll(/\{\{\{?~?\s*image\s[^}]*?\bpreset=(["'])(.*?)\1/g)) {
+      if (!known.has(preset)) {
+        warnings.push(`${path}: The image size "${preset}" isn't defined, so the image won't appear. Add it to image_presets in theme.json.`);
+      }
+    }
+  }
+
+  return warnings;
+}
+
+/**
  * Main validation function for a complete theme package.
  * Orchestrates all validation checks.
  */
@@ -546,6 +586,8 @@ export async function validateThemePackage(
   if (structureValidation.warnings) {
     allWarnings.push(...structureValidation.warnings);
   }
+
+  allWarnings.push(...await findUnknownImagePresets(manifestText, files));
 
   // 2b. The thumbnail never blocks a theme: an unusable one is dropped with a warning.
   const thumbnail = await checkThemeThumbnail(manifest.thumbnail, files);

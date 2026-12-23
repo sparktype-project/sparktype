@@ -7,8 +7,6 @@ import type {
     ParsedMarkdownFile,
     ImageService,
     LayoutManifest,
-    CollectionItemRef,
-    StructureNode,
     Tag,
     ThemeManifest,
 } from '@/core/types';
@@ -17,7 +15,8 @@ import { generateNavLinks } from '@/core/services/navigationStructure.service';
 import { getUrlForNode } from '@/core/services/urlUtils.service';
 import { generateStyleOverrides } from './asset.service';
 import { type RenderOptions } from './render.types';
-import { getRelativePath } from '@/core/services/relativePaths.service';
+import { getExportPagePath, getItemUrl, getUrlNode } from './pagePaths';
+import { resolveThemeStylesheets } from './themeStylesheets';
 import { getTagsByIds } from '@/core/services/tags.service';
 import { getJsonAsset } from '@/core/services/config/configHelpers.service';
 import { mergePalette } from '@/core/services/palette.service';
@@ -72,52 +71,12 @@ export async function assemblePageContext(
         return resolution;
     }
 
-    const { manifest } = siteData;
-
     // When rendering a collection page, we need to process its items.
     const processedCollectionItems = resolution.collectionItems
         ? await Promise.all(resolution.collectionItems.map(async (item: ParsedMarkdownFile) => {
-            // Create a lightweight `CollectionItemRef` on-the-fly to pass to the URL service.
-            const collectionId = manifest.collections?.find(c => item.path.startsWith(c.contentPath))?.id || '';
-            const itemRef: CollectionItemRef = {
-                collectionId: collectionId,
-                path: item.path,
-                slug: item.slug,
-                title: item.frontmatter.title,
-                url: '' // Will be generated next
-            };
-
-            // For collection item URLs, we need forFilePath=true to get full paths with index.html
-            const urlSegment = getUrlForNode(itemRef, manifest, options.isExport, undefined, siteData, true);
-
-            // Create a `StructureNode` for the current (parent) page to get its path.
-            const currentPageNode: StructureNode = {
-              type: 'page',
-              title: resolution.contentFile.frontmatter.title,
-              path: resolution.contentFile.path,
-              slug: resolution.contentFile.slug
-            };
-            // Also need forFilePath=true for the current page path
-            const currentPagePath = getUrlForNode(
-              currentPageNode,
-              manifest,
-              options.isExport,
-              resolution.pageNumber,
-              siteData,
-              true,
-            );
-
-            let itemUrl: string;
-            if (options.isExport) {
-                itemUrl = getRelativePath(currentPagePath, urlSegment);
-            } else {
-                const path = `/${urlSegment}`.replace(/\/$/, '') || '/';
-                itemUrl = `${options.siteRootPath}${path === '/' ? '' : path}`;
-            }
-
             return {
                 ...item,
-                url: itemUrl,
+                url: getItemUrl(siteData, item, options, resolution.contentFile, resolution.pageNumber),
                 resolvedTags: resolveContentTags(item, siteData),
             };
         }))
@@ -154,38 +113,12 @@ export async function assembleBaseContext(
         manifest.theme.name,
         'theme.json'
     );
-    const themeStylesheets = (themeManifest?.stylesheets ?? [{ path: 'styles.css', type: 'main' as const }])
-        .map((stylesheet) => ({
-            ...stylesheet,
-            href: options.isExport
-                ? `${options.relativeAssetPath ?? ''}_site/themes/${manifest.theme.name}/${stylesheet.path}`
-                : `/themes/${manifest.theme.name}/${stylesheet.path}`,
-        }));
+    const themeStylesheets = await resolveThemeStylesheets(siteData, manifest.theme.name, themeManifest, options);
 
     const siteOrigin = getSiteOrigin(manifest);
     const socialImage = resolveSocialImage(siteData, resolution.contentFile, siteOrigin, options.isExport);
 
-    // CORRECTED: Create the appropriate `StructureNode` or `CollectionItemRef` before passing to `getUrlForNode`.
-    // We check the manifest to see if the resolved content file is a known collection item.
-    const isItem = manifest.collectionItems?.some(item => item.path === resolution.contentFile.path);
-    let urlNode: StructureNode | CollectionItemRef;
-    if (isItem) {
-      const itemRef = manifest.collectionItems?.find(item => item.path === resolution.contentFile.path);
-      urlNode = itemRef ?? {
-        collectionId: '',
-        path: resolution.contentFile.path,
-        slug: resolution.contentFile.slug,
-        title: resolution.contentFile.frontmatter.title,
-        url: '',
-      };
-    } else {
-      urlNode = {
-        type: 'page',
-        title: resolution.contentFile.frontmatter.title,
-        path: resolution.contentFile.path,
-        slug: resolution.contentFile.slug,
-      };
-    }
+    const urlNode = getUrlNode(siteData, resolution.contentFile);
 
     const canonicalUrl = resolveCanonicalUrl(
         resolution.contentFile,
@@ -204,7 +137,7 @@ export async function assembleBaseContext(
 
     // For navigation link calculation, we need the full file path (with index.html)
     // to correctly calculate relative paths from the current page
-    const currentPagePath = getUrlForNode(urlNode, manifest, true, resolution.pageNumber, siteData, true);
+    const currentPagePath = getExportPagePath(siteData, resolution.contentFile, resolution.pageNumber);
 
     // Logo and favicon are now handled by the image helper system via preprocessing
     return {

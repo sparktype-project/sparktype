@@ -220,3 +220,31 @@
   border-color: #d1d5db;
 }
 /* sparktype-cta: end */
+
+/* sparktype-pager: begin */
+.sparktype-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  margin-top: 2rem;
+}
+
+.sparktype-pager__link {
+  display: inline-block;
+  padding: 0.5rem 1rem;
+  border: 1px solid currentColor;
+  border-radius: 0.375rem;
+  text-decoration: none;
+}
+
+.sparktype-pager__link--disabled {
+  opacity: 0.4;
+}
+
+.sparktype-pager__status {
+  font-size: 0.875rem;
+}
+/* sparktype-pager: end */

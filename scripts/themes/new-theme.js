@@ -7,6 +7,7 @@ import readline from 'readline/promises';
 import { fileURLToPath } from 'url';
 import { REPO_ROOT, THEMES_DIR, listThemeIds, resolveThemeContext } from './lib/context.js';
 import { ALL_FONTS, WEB_FONTS, pickFonts, fontSchemaProperty, fontStacksCss, fontFacesCss } from './lib/fonts.js';
+import { blockStylesPath } from './lib/blockStyles.js';
 import { syncManifests } from './lib/sync.js';
 
 const TEMPLATE_DIR = fileURLToPath(new URL('./templates/theme', import.meta.url));
@@ -82,6 +83,7 @@ async function main() {
 
     const src = path.join(themeRoot, 'src');
     await fs.writeFile(path.join(src, 'font-faces.css'), fontFacesCss(fonts));
+    await fs.copyFile(blockStylesPath, path.join(src, 'blocks.css'));
 
     // Font pickers in theme.json come from the same catalogue as the CSS.
     const manifestPath = path.join(src, 'theme.json');

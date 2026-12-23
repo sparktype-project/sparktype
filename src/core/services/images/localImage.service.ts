@@ -38,6 +38,17 @@ interface CompressionOptions {
   maxHeight?: number;
 }
 
+/**
+ * Marks resized copies of images that can be transparent. Copies made before transparency was kept
+ * have a white background, and lack this suffix: they are never reused or exported.
+ */
+const ALPHA_SAFE_SUFFIX = '_v2';
+
+const isJpegPath = (path: string) => /\.jpe?g$/i.test(path);
+
+const isStaleDerivative = (path: string) =>
+  !isJpegPath(path) && !path.slice(0, path.lastIndexOf('.')).endsWith(ALPHA_SAFE_SUFFIX);
+
 // Using getImageDimensionsFromBlob from imageManipulation.service
 
 /**
@@ -226,7 +237,7 @@ class LocalImageService implements ImageService {
 
     // Extract just the filename (remove assets/originals/ or assets/images/ prefix)
     const baseFilename = pathWithoutExt.replace(/^assets\/(originals|images)\//, '');
-    const derivativeFilename = `${baseFilename}_w${width || 'auto'}_h${height || 'auto'}_c-${crop}_g-${gravity}${ext}`;
+    const derivativeFilename = `${baseFilename}_w${width || 'auto'}_h${height || 'auto'}_c-${crop}_g-${gravity}${isJpegPath(ref.src) ? '' : ALPHA_SAFE_SUFFIX}${ext}`;
     const cacheKey = `${manifest.siteId}/assets/derivatives/${derivativeFilename}`;
 
     const finalBlob = await this.getOrProcessDerivative(manifest.siteId, ref.src, cacheKey, options, isExport);
@@ -474,6 +485,7 @@ class LocalImageService implements ImageService {
       for (const key of derivativeKeys) {
         // Extract the path after siteId/ (should be assets/derivatives/filename)
         const relativePath = key.substring(siteId.length + 1);
+        if (isStaleDerivative(relativePath)) continue;
         const bundlePath = `_site/${relativePath}`;
         if (!exportableMap.has(bundlePath)) {
           try {

@@ -4,7 +4,7 @@
 --}}
 <header class="px-4 md:px-6">
     <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3">
-        <a href="{{#if @root.options.isExport}}/index.html{{else}}/{{/if}}" class="flex items-center gap-2 no-underline">
+        <a href="{{#if @root.options.isExport}}{{@root.options.relativeAssetPath}}index.html{{else}}/{{/if}}" class="flex items-center gap-2 no-underline">
             {{#if @root.headContext.logo}}
                 {{{image fieldname="logo" preset="logo" class="h-9 w-auto"}}}
             {{/if}}

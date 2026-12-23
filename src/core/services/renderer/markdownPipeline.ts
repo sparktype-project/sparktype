@@ -4,8 +4,8 @@ import Handlebars from 'handlebars';
 import type { ImageRef, ImageService, LocalSiteData, ParsedMarkdownFile } from '@/core/types';
 import type { Node as UnistNode } from 'unist';
 import { imagePreprocessor } from '@/core/services/images/imagePreprocessor.service';
-import { getUrlForNode } from '@/core/services/urlUtils.service';
 import { getRelativePath } from '@/core/services/relativePaths.service';
+import { getExportPagePath } from './pagePaths';
 import { isAbsoluteOrSpecialImageUrl, isExternalOrDataImageUrl } from './images';
 import { remarkSparktypeCards } from './cardDirectives';
 import './cardHandlers';
@@ -290,19 +290,7 @@ export async function renderMarkdownToHtml({
 
                 // Convert to relative path for export mode
                 if (options.isExport && !isExternalOrDataImageUrl(processedUrl)) {
-                  const currentPageNode = {
-                    type: 'page' as const,
-                    title: contentFile.frontmatter.title,
-                    path: contentFile.path,
-                    slug: contentFile.slug
-                  };
-                  const currentPagePath = getUrlForNode(
-                    currentPageNode,
-                    siteData.manifest,
-                    true,
-                    pageNumber,
-                    siteData,
-                  );
+                  const currentPagePath = getExportPagePath(siteData, contentFile, pageNumber);
 
                   // Strip leading slash from processed URL if present
                   const cleanProcessedUrl = processedUrl.startsWith('/')

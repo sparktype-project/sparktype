@@ -110,18 +110,27 @@ const calculateCropDimensions = (
   };
 };
 
+function hasTransparentPixels(ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
+  const { data } = ctx.getImageData(0, 0, width, height);
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] < 255) return true;
+  }
+  return false;
+}
+
 /**
  * Crops and resizes an image blob using HTML5 Canvas
  * @param sourceBlob - The source image blob
  * @param options - Transform options including width, height, crop mode, and gravity
- * @param outputFormat - Output format (defaults to 'image/jpeg')
+ * @param outputFormat - Output format. By default an image with transparency keeps it (WebP stays
+ *   WebP, anything else becomes PNG) and an opaque one becomes a JPEG, which is far smaller.
  * @param quality - Output quality for JPEG (0-1, defaults to 0.85)
  * @returns Promise<Blob> - The processed image blob
  */
 export async function cropAndResizeImage(
   sourceBlob: Blob,
   options: ImageTransformOptions,
-  outputFormat: string = 'image/jpeg',
+  outputFormat?: string,
   quality: number = 0.85
 ): Promise<Blob> {
   const { width, height, crop = 'scale', gravity = 'center' } = options;
@@ -204,6 +213,14 @@ export async function cropAndResizeImage(
       destHeight
     );
     
+    let format = outputFormat;
+    if (!format) {
+      const isTransparent =
+        sourceBlob.type !== 'image/jpeg' && hasTransparentPixels(ctx, canvas.width, canvas.height);
+      const transparentFormat = sourceBlob.type === 'image/webp' ? 'image/webp' : 'image/png';
+      format = isTransparent ? transparentFormat : 'image/jpeg';
+    }
+
     // Convert canvas to blob with timeout protection
     return new Promise((resolve, reject) => {
       // Add timeout to prevent hanging
@@ -220,7 +237,7 @@ export async function cropAndResizeImage(
             reject(new Error('Failed to convert canvas to blob'));
           }
         },
-        outputFormat,
+        format,
         quality
       );
     });

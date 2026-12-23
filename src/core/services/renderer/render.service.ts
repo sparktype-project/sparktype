@@ -9,7 +9,6 @@ import { getMergedThemeDataForForm } from '@/core/services/config/theme.service'
 import { prepareRenderEnvironment } from './asset.service';
 import { assemblePageContext, assembleBaseContext } from './context.service';
 import { imagePreprocessor } from '@/core/services/images/imagePreprocessor.service';
-import { getUrlForNode } from '@/core/services/urlUtils.service';
 import { replaceCloudinaryHostedVideos } from './cloudinaryVideoPlayer';
 import { sanitizeHtml } from './sanitize';
 import { renderMarkdownToHtml } from './markdownPipeline';
@@ -21,6 +20,7 @@ import {
     postProcessSparkTypeImagesForExport,
 } from './images';
 import type { RenderOptions } from './render.types';
+import { getExportPagePath } from './pagePaths';
 import { renderTemplate } from './templateRuntime';
 
 // `RenderOptions` lives in a dependency leaf (render.types) so services that feed the
@@ -109,7 +109,8 @@ export async function render(
           processedContent,
           synchronizedSiteData,
           options,
-          enrichedResolution.contentFile
+          enrichedResolution.contentFile,
+          enrichedResolution.pageNumber
         );
 
         processedContent = replaceCloudinaryHostedVideos(processedContent, synchronizedSiteData.manifest);
@@ -122,21 +123,6 @@ export async function render(
         // rewrite below, which only substitutes URLs.
         processedContent = sanitizeHtml(processedContent);
         
-        // Calculate current page path for relative asset paths
-        const currentPageNode = {
-          type: 'page' as const,
-          title: enrichedResolution.contentFile.frontmatter.title,
-          path: enrichedResolution.contentFile.path,
-          slug: enrichedResolution.contentFile.slug
-        };
-        const currentPagePath = getUrlForNode(
-          currentPageNode,
-          synchronizedSiteData.manifest,
-          options.isExport,
-          enrichedResolution.pageNumber,
-          synchronizedSiteData,
-        );
-        
         // --- Image URL rewriting (preview vs export) --------------------------------------
         // Deliberately after sanitisation. Both branches only replace the `src` of
         // `<img data-sparktype-asset="true">` tags with URLs DOMPurify would otherwise reject
@@ -148,6 +134,7 @@ export async function render(
           processedContent = await postProcessSparkTypeImages(processedContent, synchronizedSiteData, imageService, options.forIframe);
         } else {
           // For export: convert asset paths to relative paths
+          const currentPagePath = getExportPagePath(synchronizedSiteData, enrichedResolution.contentFile, enrichedResolution.pageNumber);
           processedContent = await postProcessSparkTypeImagesForExport(processedContent, synchronizedSiteData, imageService, currentPagePath);
         }
         

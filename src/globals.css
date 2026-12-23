@@ -307,7 +307,7 @@
   }
 
   .card-settings__segments {
-    @apply inline-flex items-center gap-1;
+    @apply inline-flex flex-wrap items-center gap-1;
   }
 
   .card-settings__stepper {

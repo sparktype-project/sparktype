@@ -141,3 +141,41 @@ describe('listing paths agree about drafts', () => {
     expect(fromRenderCollection).toEqual(['Published Post']);
   });
 });
+
+describe('query', () => {
+  const run = (site: LocalSiteData, source: string, root = {}) => {
+    Handlebars.registerHelper(queryHelper(site));
+    return Handlebars.compile(
+      `{{#query source_collection="${source}" limit=1}}{{#each this}}{{frontmatter.title}}={{url}}{{/each}}{{else}}none{{/query}}`,
+      { noEscape: true },
+    )(root);
+  };
+
+  test('finds a collection that has no listing page', () => {
+    const site = createListingSite();
+    site.manifest.structure = site.manifest.structure.filter((node) => node.slug !== 'posts');
+    expect(run(site, 'posts')).toContain('Draft Post');
+  });
+
+  test('gives each item a link that works from the page showing it', () => {
+    const site = createListingSite();
+    expect(run(site, 'posts', {
+      contentFile: site.contentFiles![0],
+      options: { isExport: true, siteRootPath: '/' },
+    })).toBe('Draft Post=./posts/draft/index.html');
+    expect(run(site, 'posts', {
+      contentFile: site.contentFiles![0],
+      options: { isExport: false, siteRootPath: '/' },
+    })).toBe('Draft Post=/posts/draft');
+  });
+
+  test('still lists the pages under a page that is not a collection', () => {
+    const site = createListingSite();
+    site.manifest.collections = [];
+    expect(run(site, 'posts')).toContain('Draft Post');
+  });
+
+  test('renders the else block for an unknown source', () => {
+    expect(run(createListingSite(), 'nope')).toBe('none');
+  });
+});

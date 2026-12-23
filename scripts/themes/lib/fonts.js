@@ -8,7 +8,7 @@ export const SYSTEM_FONTS = [
   { id: 'system-serif', label: 'System serif', category: 'serif' },
 ];
 
-// `slug` is the Fontsource package name; `weights` are the 400/700 files we load.
+// `slug` is the Fontsource package name; `weights` are the files we load.
 export const WEB_FONTS = [
   { id: 'inter', label: 'Inter', family: 'Inter', category: 'sans', slug: 'inter', weights: [400, 700] },
   { id: 'geist', label: 'Geist', family: 'Geist', category: 'sans', slug: 'geist', weights: [400, 700] },
@@ -21,17 +21,23 @@ export const WEB_FONTS = [
   { id: 'instrument-sans', label: 'Instrument Sans', family: 'Instrument Sans', category: 'sans', slug: 'instrument-sans', weights: [400, 700] },
   { id: 'gentium-book-plus', label: 'Gentium Book Plus', family: 'Gentium Book Plus', category: 'serif', slug: 'gentium-book-plus', weights: [400, 700] },
   { id: 'playfair-display', label: 'Playfair Display', family: 'Playfair Display', category: 'serif', slug: 'playfair-display', weights: [400, 700] },
+  { id: 'fraunces', label: 'Fraunces', family: 'Fraunces', category: 'serif', slug: 'fraunces', weights: [400, 700, 800] },
 ];
 
-export const ALL_FONTS = [...SYSTEM_FONTS, ...WEB_FONTS];
+// Fonts already on most computers: a CSS stack, nothing to download.
+export const LOCAL_FONTS = [
+  { id: 'trebuchet', label: 'Trebuchet', category: 'sans', stack: `'Trebuchet MS', Arial, sans-serif` },
+];
+
+export const ALL_FONTS = [...SYSTEM_FONTS, ...LOCAL_FONTS, ...WEB_FONTS];
 
 /** Resolves ids to catalogue entries, always keeping the two system fonts first. */
 export function pickFonts(ids) {
   if (!ids || ids === 'all') return ALL_FONTS;
   const wanted = new Set(ids);
   const unknown = [...wanted].filter((id) => !ALL_FONTS.some((f) => f.id === id));
-  if (unknown.length) throw new Error(`Unknown font id(s): ${unknown.join(', ')}. Available: ${WEB_FONTS.map((f) => f.id).join(', ')}`);
-  return [...SYSTEM_FONTS, ...WEB_FONTS.filter((f) => wanted.has(f.id))];
+  if (unknown.length) throw new Error(`Unknown font id(s): ${unknown.join(', ')}. Available: ${[...LOCAL_FONTS, ...WEB_FONTS].map((f) => f.id).join(', ')}`);
+  return [...SYSTEM_FONTS, ...[...LOCAL_FONTS, ...WEB_FONTS].filter((f) => wanted.has(f.id))];
 }
 
 const varName = (font) => `var(--font-family-${font.id})`;
@@ -58,8 +64,8 @@ export function fontStacksCss(fonts, { headings, body }) {
     `--font-family-system-sans: var(--font-stack-system-sans);`,
     `--font-family-system-serif: var(--font-stack-system-serif);`,
     ...fonts
-      .filter((f) => f.family)
-      .map((f) => `--font-family-${f.id}: '${f.family}', ${stack(f)};`),
+      .filter((f) => f.family || f.stack)
+      .map((f) => `--font-family-${f.id}: ${f.stack ?? `'${f.family}', ${stack(f)}`};`),
     `--font-headings: var(--font-family-${headings});`,
     `--font-body: var(--font-family-${body});`,
   ];

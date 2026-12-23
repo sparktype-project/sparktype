@@ -11,6 +11,7 @@ import {
 } from '@/core/components/ui/select';
 import { useAppStore } from '@/core/state/useAppStore';
 import { getCollectionContent, getCollections } from '@/core/services/collections.service';
+import { getAvailableCollectionLayouts } from '@/core/services/collectionLayout.service';
 import { getLayoutManifest } from '@/core/services/config/configHelpers.service';
 import { getAppliedTagsForCollection } from '@/core/services/tags.service';
 import { SimpleMultiSelect, type SimpleMultiSelectOption } from '@/features/editor/components/SimpleMultiSelect';
@@ -32,7 +33,8 @@ interface CollectionViewOptions {
   siteId?: string;
 }
 
-const COLLECTION_VIEW_LAYOUT_OPTIONS = [
+/** Work in any theme; the active theme's own list layouts are offered after them. */
+const BUILT_IN_LAYOUT_OPTIONS = [
   { value: 'list-view', label: 'List' },
   { value: 'grid-view', label: 'Grid' },
 ];
@@ -66,6 +68,8 @@ export function CollectionViewNode(props: ReactNodeViewProps<HTMLDivElement>) {
     ? (node.attrs.tagFilters as string[])
     : DEFAULT_COLLECTION_VIEW_ATTRS.tagFilters;
 
+  const [themeLayoutOptions, setThemeLayoutOptions] = useState<Array<{ value: string; label: string }>>([]);
+
   const [availableDisplayTypes, setAvailableDisplayTypes] = useState<Array<{
     value: string;
     label: string;
@@ -97,6 +101,22 @@ export function CollectionViewNode(props: ReactNodeViewProps<HTMLDivElement>) {
       })),
     );
   }, [collectionTagFilters]);
+
+  useEffect(() => {
+    if (!siteData) return;
+    let cancelled = false;
+    void getAvailableCollectionLayouts(siteData).then((layouts) => {
+      if (cancelled) return;
+      setThemeLayoutOptions(
+        layouts
+          .filter((layout) => !BUILT_IN_LAYOUT_OPTIONS.some((option) => option.value === layout.id))
+          .map((layout) => ({ value: layout.id, label: layout.name })),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [siteData]);
 
   useEffect(() => {
     async function loadDisplayTypes() {
@@ -172,7 +192,7 @@ export function CollectionViewNode(props: ReactNodeViewProps<HTMLDivElement>) {
 
       <SegmentedSetting
         label="Layout"
-        options={COLLECTION_VIEW_LAYOUT_OPTIONS}
+        options={[...BUILT_IN_LAYOUT_OPTIONS, ...themeLayoutOptions]}
         value={layoutValue}
         onChange={(value) => updateAttributes({ layout: value })}
       />
