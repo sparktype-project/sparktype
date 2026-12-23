@@ -18,6 +18,7 @@ import { PageType } from '@/core/types';
 import { Button } from '@/core/components/ui/button';
 import { Edit3 } from 'lucide-react';
 import Loader from '@/core/components/ui/Loader';
+import { previewBridgeTag } from './previewBridge';
 
 /** Whether `path` is an in-app route of this site's viewer, without traversal or another site. */
 function isSiteViewPath(path: string, siteId: string): boolean {
@@ -109,91 +110,8 @@ export default function SiteViewer() {
       });
 
       // Virtual site navigation: Handle routing within iframe but sync URL bar
-      const communicationScript = `
-        <script>
-          // Store all site pages for client-side navigation
-          const sitePages = new Map();
-          let currentPath = '${currentRelativePath}';
-
-          // Function to load and render a page within the iframe
-          async function navigateToPage(relativePath) {
-            try {
-              // Normalize the path
-              const normalizedPath = relativePath === '/' ? '' : relativePath.replace(/^\\//, '');
-
-              // Notify parent of navigation for URL bar update
-              window.parent.postMessage({
-                type: 'SIGNUM_NAVIGATE',
-                path: '${viewRootPath}' + (normalizedPath ? '/' + normalizedPath : '')
-              }, '*');
-
-              // For now, let the parent handle the actual page loading
-              // In future we could cache pages and handle navigation entirely in iframe
-
-            } catch (error) {
-              console.error('IFRAME: Navigation error:', error);
-            }
-          }
-
-          // Handle all link clicks
-          document.addEventListener('click', function(e) {
-            const link = e.target.closest('a');
-            if (!link) return;
-
-            // Get the original href attribute (not the resolved URL)
-            const href = link.getAttribute('href') || '';
-            if (!href) return;
-
-            // Skip external links - check original href attribute
-            if (link.target === '_blank' ||
-                href.startsWith('http://') ||
-                href.startsWith('https://')) {
-              return; // Allow default behavior for external links
-            }
-
-            // Handle anchor links on same page
-            if (href.startsWith('#')) {
-              e.preventDefault();
-              const targetId = href.substring(1);
-              const targetElement = document.getElementById(targetId);
-              if (targetElement) {
-                targetElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }
-              return;
-            }
-
-            // Prevent default navigation
-            e.preventDefault();
-
-            // Extract relative path from href
-            let relativePath = href;
-
-            // Handle different URL formats
-            if (relativePath.startsWith('/')) {
-              // Absolute path: /about -> about
-              relativePath = relativePath.substring(1);
-            } else if (relativePath.includes('/')) {
-              // Relative path: portfolio/item-1 -> portfolio/item-1
-              // Keep as is
-            } else {
-              // Simple path: about -> about
-              // Keep as is
-            }
-
-            // Navigate to the page
-            navigateToPage(relativePath || '/');
-          });
-
-          // Handle browser back/forward (if implemented)
-          window.addEventListener('popstate', function(e) {
-            if (e.state && e.state.path) {
-              navigateToPage(e.state.path);
-            }
-          });
-        </script>
-      `;
-
-      const finalHtml = pureHtml.replace('</body>', `${communicationScript}</body>`);
+      const bridge = previewBridgeTag(viewRootPath);
+      const finalHtml = pureHtml.replace('</body>', () => `${bridge}</body>`);
       setHtmlContent(finalHtml);
       setIsLoading(false);
       setIsInitialLoad(false);
@@ -241,11 +159,8 @@ export default function SiteViewer() {
   }, [location.pathname, navigate, siteId]);
 
 
-  // Sandbox attributes remain the same
-  const sandboxAttributes =
-    process.env.NODE_ENV === 'development'
-      ? 'allow-scripts allow-forms allow-same-origin'
-      : 'allow-scripts allow-forms';
+  // Never `allow-same-origin`: theme and content scripts must not reach the editor.
+  const sandboxAttributes = 'allow-scripts allow-forms';
 
   // Initial loading state - only show loader on first load
   if (isInitialLoad && !htmlContent) {

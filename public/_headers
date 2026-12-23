@@ -3,6 +3,9 @@
   X-XSS-Protection: 1; mode=block
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+  # Scripts: the app, the preview's one inline script (by hash), theme CDNs and media players.
+  # 'unsafe-eval' is for Handlebars and Alpine. Preview frames inherit this policy.
+  Content-Security-Policy: script-src 'self' 'unsafe-eval' 'sha256-L/r3kugDZnK24lJ1knKM9koLQlrl/KO/4xeUaqHOwdA=' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://cdn.snipcart.com https://js.stripe.com https://www.paypal.com https://cdn.paddle.com https://www.google-analytics.com https://www.googletagmanager.com https://plausible.io https://cdn.usefathom.com https://js.hcaptcha.com https://www.google.com https://platform.twitter.com https://connect.facebook.net https://kit.fontawesome.com https://use.fontawesome.com https://challenges.cloudflare.com https://static.cloudflareinsights.com https://widget.cloudinary.com https://upload-widget.cloudinary.com https://www.youtube.com https://player.vimeo.com https://fast.wistia.com https://fast.wistia.net https://open.spotify.com https://embed-cdn.spotifycdn.com https://player.twitch.tv https://embed.videodelivery.net https://www.tiktok.com https://www.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable

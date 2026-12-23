@@ -11,6 +11,7 @@ import { assemblePageContext, assembleBaseContext } from './context.service';
 import { imagePreprocessor } from '@/core/services/images/imagePreprocessor.service';
 import { getUrlForNode } from '@/core/services/urlUtils.service';
 import { replaceCloudinaryHostedVideos } from './cloudinaryVideoPlayer';
+import { assertCustomThemeSafe } from './customThemeCheck';
 import { sanitizeHtml } from './sanitize';
 import { renderMarkdownToHtml } from './markdownPipeline';
 import { enrichListLayoutResolution } from './listLayoutEnrichment';
@@ -45,6 +46,8 @@ export async function render(
         const escapedMessage = Handlebars.escapeExpression(resolution.errorMessage);
         return `<h1>404 - Not Found</h1><p>${escapedMessage}</p>`;
     }
+
+    await assertCustomThemeSafe(siteData.siteId, siteData.manifest.theme.name);
 
     // 1. Synchronize Data and Prepare Handlebars Environment
     const { initialConfig: finalMergedConfig } = await getMergedThemeDataForForm(

@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { useAppStore } from '@/core/state/useAppStore';
 import SiteViewer from '../SiteViewer';
 
@@ -91,5 +91,18 @@ describe('SiteViewer message listener', () => {
     });
 
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/sites\/s1\/view$/);
+  });
+});
+
+describe('SiteViewer preview sandbox', () => {
+  test('never grants the preview the app origin, in development either', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    try {
+      renderViewer();
+      const iframe = await screen.findByTitle('Site Preview');
+      expect(iframe.getAttribute('sandbox')).toBe('allow-scripts allow-forms');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
